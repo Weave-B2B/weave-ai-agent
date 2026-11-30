@@ -236,6 +236,56 @@ def test_clarifier_asks_only_blocking_gaps_and_records_assumptions(setup, monkey
     assert len(again.questions) == 1 and len(again.assumptions) == 1
 
 
+class ActionsOnlyLlm(FakeLlm):
+    """실행 선택만 정해 둔 응답으로 답하고, Clarifier 호출(검색 계획·질문 작성)은 실패시켜 기본 문장으로 대체되게 한다."""
+    def complete_structured(self, **kw):
+        if kw.get("tool_name") != "choose_next_action":
+            raise RuntimeError("clarifier fallback")
+        return super().complete_structured(**kw)
+
+
+def test_draft_mode_keeps_questions_as_non_blocking_and_runs_to_final_review(setup, monkeypatch):
+    """초안 모드: 필수 질문이 있어도 멈추지 않고 확인 필요 사항(비차단)으로 남긴 채 최종 검토 대기까지 간다."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    workers = setup[1]
+    original = workers.agent1.run
+    def must_gap(inp):
+        out = original(inp)
+        out.questions = [Question(question_id="must", case_id=inp.context.case_id, stage="agent1", item_ids=[],
+                                  field="target_screen", text="어떤 화면을 변경하면 될까요?", reason="대상 화면 불명",
+                                  target="pm", blocking=True)]
+        out.status = "NEEDS_INPUT"
+        return out
+    workers.agent1.run = must_gap
+    ids = ["CR-A-001-1"]
+    decisions = ActionsOnlyLlm([
+        {"action": "assess_scope", "args": {"item_ids": ids}, "reason": "범위 확인"},
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": ids}, "reason": "견적 연결"},
+        {"action": "estimate_impact", "args": {"item_ids": ids}, "reason": "잠정 산정"},
+        {"action": "draft_documents", "args": {"item_ids": ids + ["CR-A-001-3"], "kind": "negotiation_email"}, "reason": "초안"}])
+    outcome = None
+    for _ in range(12):
+        outcome = RunSupervisorRuntime(setup[0], workers, decisions, setup[3]).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    coord = outcome["run"].coordination
+    assert outcome["status"] == "waiting_final_review", outcome.get("reason")
+    assert [(q.question_id, q.blocking, q.status) for q in coord.questions] == [("must", False, "open")]
+    assert coord.hold_reason is None
+
+
+def test_draft_answers_are_not_used_for_scope_judgment():
+    from app.orchestration.run_coordination import PMQuestion
+    from app.orchestration.run_supervisor import scope_answers
+    from schema.schemas import Answer
+    qs = [PMQuestion(question_id="draft", item_ids=[], field="f", text="?", blocking=False),
+          PMQuestion(question_id="must", item_ids=[], field="g", text="?", blocking=True)]
+    answers = [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("draft", "must", "other")]
+    assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
+
+
 def test_reworded_duplicate_from_another_agent_is_not_asked_again(setup):
     from app.orchestration.run_coordination import PMQuestion, SaveCoordination
     state = setup[0]
