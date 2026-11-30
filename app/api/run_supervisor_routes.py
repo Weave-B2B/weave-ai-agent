@@ -80,7 +80,9 @@ def get_supervisor(run_id: str, svc: RunSupervisorServices = Depends(get_service
     status = {"COMPLETED": "completed", "WAITING_INPUT": "waiting_input",
               "WAITING_PM_REVIEW": "waiting_final_review", "FAILED": "error"}.get(state.status, "ready")
     if any(agent.status == "RUNNING" for agent in state.agents.values()):
-        status = "running"
+        # 점유 기한이 지난 실행은 진행 중이 아니다(비정상 종료). 다음 이어 실행이 회수하도록 ready로 둔다
+        from app.orchestration.run_supervisor import active_executions
+        status = "running" if active_executions(svc.backend.get_coordinated_run(run_id).executions) else status
     return view(svc.backend, run_id, status=status)
 
 

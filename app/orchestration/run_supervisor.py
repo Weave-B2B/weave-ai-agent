@@ -44,6 +44,14 @@ def _question_text_key(text):
 
 
 
+def active_executions(executions) -> dict:
+    """점유 기한이 남은 실행만. 기한이 지난 점유는 앞선 실행이 비정상 종료한 것이라 다음 실행이 회수한다."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    return {agent: lease for agent, lease in (executions or {}).items()
+            if lease.expires_at.astimezone(timezone.utc) > now}
+
+
 def answers_with_questions(answers, questions):
     """에이전트에 넘길 답변에 질문 문장·선택지·고른 선택지의 근거를 붙인다.
 
@@ -286,7 +294,7 @@ class RunSupervisorRuntime:
             return {"status": "waiting_input" if run.state.status == "WAITING_INPUT" else "waiting_final_review", "run": run}
         if run.coordination.hold_reason:
             return {"status": "waiting", "reason": run.coordination.hold_reason, "run": run}
-        if run.executions:
+        if active_executions(run.executions):
             return {"status": "running", "run": run}
         if run.coordination.segment_steps >= 12:
             coord = run.coordination.model_copy(deep=True)

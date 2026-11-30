@@ -557,3 +557,15 @@ def test_supervisor_uses_same_agent1_as_direct_call(setup):
     with pytest.raises(AgentFailure):
         rt._analyze(inp)                                  # 빈 FakeLlm — 호출된 프롬프트만 확인한다
     assert llm.calls[0]["system"] == SYSTEM
+
+
+def test_expired_execution_lease_is_not_treated_as_running():
+    """앞선 실행이 비정상 종료해 점유 기한이 지나면 진행 중으로 보지 않는다 (다음 이어 실행이 회수)."""
+    from datetime import datetime, timedelta, timezone
+    from app.orchestration.run_coordination import ExecutionLease
+    from app.orchestration.run_supervisor import active_executions
+    now = datetime.now(timezone.utc)
+    leases = {"agent3": ExecutionLease(token="old", expires_at=now - timedelta(minutes=5), upstream_result_ids=[]),
+              "agent2": ExecutionLease(token="new", expires_at=now + timedelta(minutes=5), upstream_result_ids=[])}
+    assert list(active_executions(leases)) == ["agent2"]
+    assert active_executions({}) == {}
