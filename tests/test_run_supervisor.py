@@ -135,7 +135,8 @@ def test_agent2_pm_question_stops_before_agent3_and_answer_reaches_new_worker(se
     new_decision = FakeLlm([{"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "답변 반영"}])
     next_runtime = RunSupervisorRuntime(state, workers, new_decision, draft)
     assert next_runtime.step("run-1")["action"] == "assess_scope"
-    assert seen_answers[-1][0].text == req.answer
+    # 에이전트에는 무엇을 물었는지 함께 넘긴다 (저장된 답변은 그대로)
+    assert seen_answers[-1][0].text == "질문: 기존 사진 기능을 재사용할 수 있나요?\n답: " + req.answer
     assert state.get_coordinated_run("run-1").coordination.answers[0].question_id == "reuse-q"
 
 
