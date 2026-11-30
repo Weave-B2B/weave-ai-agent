@@ -129,6 +129,9 @@ class CoordinationState(_M):
     answers: list[Answer] = Field(default_factory=list)
     assumptions: list[Assumption] = Field(default_factory=list)
     hold_reason: str | None = None
+    # PM이 확정한 항목별 범위 판단(항목 ID → in_scope·out_of_scope·unclear). 'AI 재분석' 때 백엔드가 채우며,
+    # 영향 산정은 이 판단을 AI 범위 판단보다 우선한다(범위 판단 자체는 다시 하지 않는다)
+    pm_judgments: dict[str, Literal["in_scope", "out_of_scope", "unclear"]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def distinct_questions(self):

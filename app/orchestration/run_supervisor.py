@@ -44,6 +44,23 @@ def _question_text_key(text):
 
 
 
+def with_pm_judgments(a2, pm_judgments):
+    """PM이 확정한 항목별 범위 판단을 AI 범위 판단보다 우선해 영향 산정 입력으로 쓴다.
+
+    범위 판단을 다시 하지 않고 라벨만 바꾼다. 근거는 AI가 찾은 것을 그대로 두고 판단 이유에 PM 확정을 밝힌다.
+    """
+    if not pm_judgments:
+        return a2
+    out = a2.model_copy(deep=True)
+    for assessment in out.assessments:
+        label = pm_judgments.get(assessment.item_id)
+        if label and label != assessment.label:
+            assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단: {assessment.label}). {assessment.rationale}"
+            assessment.label = label
+            assessment.approved_change_ref = None
+    return out
+
+
 def as_draft(before, after):
     """초안 모드: 새 질문은 실행을 멈추지 않는 '확인 필요 사항'으로, Clarifier의 보류는 두지 않는다.
 
@@ -492,11 +509,11 @@ class RunSupervisorRuntime:
             raise InvalidStateTransition("Agent 1 returned a different request context")
         return output
 
-    def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None):
+    def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None):
         items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
         constraints = [i for i in a1.items if i not in items]
         result = Agent3CaseSnapshot(state_revision=0, a1_input=inp, a1_result_id=a1_id,
-            items=items, constraints=constraints, a2_result=_as(Agent2Output, a2.model_dump()),
+            items=items, constraints=constraints, a2_result=with_pm_judgments(_as(Agent2Output, a2.model_dump()), pm_judgments),
             rate_card_id=rate, answers=inp.answers, quote_links=links).input()
         if calculation_context is not None:
             result.workbook_source_pinned = True
@@ -529,7 +546,8 @@ class RunSupervisorRuntime:
         tools = Agent3Orchestration(self.agents.agent3, draft_llm=self.draft_llm)
         run_inputs = self.state.get_inputs(run.state.run_id)
         current = self._agent3_input(inp, a1, a2, rate, run.coordination.quote_links,
-                                     run.state.agents["agent1"].current_result_id, run_inputs.calculation_context)
+                                     run.state.agents["agent1"].current_result_id, run_inputs.calculation_context,
+                                     pm_judgments=run.coordination.pm_judgments)
         # 진행 자료는 처음 산정 때 고정한 스냅샷을 재산정에서도 그대로 쓴다 (조회는 D단계 조사 단계에서 채운다)
         current.work_activity = old.work_activity if old else None
         if current.work_activity is None and choice.action == "estimate_impact":
