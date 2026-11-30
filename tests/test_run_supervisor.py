@@ -619,3 +619,19 @@ def test_expired_execution_lease_is_not_treated_as_running():
               "agent2": ExecutionLease(token="new", expires_at=now + timedelta(minutes=5), upstream_result_ids=[])}
     assert list(active_executions(leases)) == ["agent2"]
     assert active_executions({}) == {}
+
+
+def test_draft_without_amounts_holds_with_next_step_instead_of_failing(setup, monkeypatch):
+    """초안 모드에서 금액을 계산하지 못하면 실행 오류로 멈추지 않고, PM이 할 일(답변·재분석)을 알려 주며 보류한다."""
+    from app.core.config import settings
+    from app.orchestration import run_supervisor as rs
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    def no_amount(_output):
+        raise rs.InvalidStateTransition("계산식 v1 금액이 없습니다.")
+    monkeypatch.setattr(rs.RunSupervisorRuntime, "_validate_review_pricing", staticmethod(no_amount))
+    outcome = None
+    for _ in range(8):
+        outcome = runtime(setup).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    assert outcome["status"] == "waiting" and "AI 재분석" in outcome["reason"]

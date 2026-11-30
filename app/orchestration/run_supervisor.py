@@ -355,7 +355,16 @@ class RunSupervisorRuntime:
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
                           and a3.source.quote_links == run.coordination.quote_links)
         if a3_current and a3.documents and (settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs)):
-            self._validate_review_pricing(a3)
+            try:
+                self._validate_review_pricing(a3)
+            except InvalidStateTransition:
+                if not settings.supervisor_draft_mode:
+                    raise
+                # 초안 모드: 금액을 계산하지 못한 초안은 최종 검토로 넘기지 않고, PM이 할 일을 알려 주며 멈춘다
+                coord = run.coordination.model_copy(deep=True)
+                coord.hold_reason = ("산정 기준이 부족해 금액을 계산하지 못했습니다. "
+                                     "확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
+                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
             target = ReviewBundle(result_ids={s: a.current_result_id for s, a in run.state.agents.items()},
                 document_fingerprint=payload_fingerprint({k: v.model_dump(mode="json") for k, v in a3.documents.items()}))
             self.state.request_final_review(self._request(RequestFinalReview, run, bundle=target))
