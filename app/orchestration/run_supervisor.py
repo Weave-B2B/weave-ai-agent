@@ -23,7 +23,7 @@ from app.orchestration.run_agent3_payload import Agent2RunOutput, Agent3RunOutpu
 from app.orchestration.run_coordination import (
     AnswerQuestion, FinalReviewDecision, PMQuestion, RequestFinalReview, ReviewBundle,
     SaveCoordination, payload_fingerprint,
-    ReserveLlmAttempt, MAX_QUESTION_CHOICES, clean_choices,
+    ReserveLlmAttempt, MAX_QUESTION_CHOICES, UNKNOWN_ANSWERS, clean_choices,
 )
 from app.orchestration.run_state import InvalidStateTransition, StateRevisionConflict
 from app.orchestration.tool_state import SharedToolState
@@ -42,6 +42,32 @@ def _question_text_key(text):
     """Same question re-worded only by spacing/punctuation is the same question."""
     return "".join(ch for ch in (text or "").casefold() if ch.isalnum())
 
+
+
+def answers_with_questions(answers, questions):
+    """에이전트에 넘길 답변에 질문 문장·선택지·고른 선택지의 근거를 붙인다.
+
+    에이전트는 답변을 question_id와 답 문구로만 받으므로, 무엇을 물어 무엇이 답해졌는지 알 수 없어
+    같은 정보를 다르게 다시 묻게 된다. 저장된 답변은 그대로 두고 에이전트 입력에만 붙인다.
+    """
+    by_id = {q.question_id: q for q in questions}
+    result = []
+    for answer in answers:
+        q = by_id.get(answer.question_id)
+        if q is None:
+            result.append(answer)
+            continue
+        lines = [f"질문: {q.text}"]
+        if q.choices:
+            lines.append("선택지: " + " / ".join(q.choices))
+        lines.append(f"답: {answer.text}")
+        evidence = q.choice_evidence.get(answer.text) or []
+        if evidence:
+            lines.append("답의 근거: " + ", ".join(e.title or e.ref for e in evidence))
+        if q.disposition == "unknown" or " ".join(answer.text.split()).casefold() in UNKNOWN_ANSWERS:
+            lines.append("(답변자가 모른다고 답했습니다. 이 정보는 미확정입니다.)")
+        result.append(answer.model_copy(update={"text": "\n".join(lines)}))
+    return result
 
 class RunSupervisorRuntime:
     def __init__(self, state, agents, llm, draft_llm):
@@ -65,7 +91,8 @@ class RunSupervisorRuntime:
     def _inputs(self, run):
         original = self.state.get_inputs(run.state.run_id)
         unique = {a.answer_id: a for a in original.agent1_input.answers + run.coordination.answers}
-        return original, original.agent1_input.model_copy(update={"answers": list(unique.values())}, deep=True)
+        answers = answers_with_questions(list(unique.values()), run.coordination.questions)
+        return original, original.agent1_input.model_copy(update={"answers": answers}, deep=True)
 
     @staticmethod
     def _research_key(run, item_id):
