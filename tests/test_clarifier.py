@@ -506,3 +506,9 @@ def test_agent1_v4_does_not_ask_rule_details_after_target_is_answered():
     from pathlib import Path
     v4 = (Path(__file__).resolve().parents[1] / "app/agents/agent1/prompts/a1-draft-v4.txt").read_text(encoding="utf-8")
     assert "세부 값(규칙·수치·방식)을 이어서 묻지 않는다" in v4 and "새 규칙의 세부 값이 없으면 blocking=false" in v4
+
+
+def test_agent3_prompt_estimates_with_assumptions_instead_of_detail_questions():
+    from app.agents.agent3.prompts import PLAN_SYSTEM as SYSTEM
+    assert "세부 규칙·값을 몰라도 작업 규모를 가정해 산정한다" in SYSTEM
+    assert "더 세부적인 값을 묻는 후속 질문이나 needs를 만들지 않는다" in SYSTEM
