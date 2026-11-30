@@ -635,3 +635,17 @@ def test_draft_without_amounts_holds_with_next_step_instead_of_failing(setup, mo
         if outcome["status"] != "ready":
             break
     assert outcome["status"] == "waiting" and "AI 재분석" in outcome["reason"]
+
+
+def test_pm_judgments_override_ai_scope_labels_for_impact_input():
+    """AI 재분석: PM이 확정한 항목 판단을 AI 범위 판단보다 우선해 영향 산정에 쓴다 (범위 판단은 다시 하지 않음)."""
+    from app.agents.fixture import load_chain
+    from app.orchestration.run_supervisor import with_pm_judgments
+    from schema.schemas import Agent2Output
+    a2 = Agent2Output.model_validate(load_chain()["CR-A-001"]["agent2_gold"])
+    item, original = a2.assessments[0].item_id, a2.assessments[0].label
+    target = "in_scope" if original != "in_scope" else "out_of_scope"
+    out = with_pm_judgments(a2, {item: target})
+    assert out.assessments[0].label == target and "담당자가" in out.assessments[0].rationale
+    assert a2.assessments[0].label == original  # 원본 결과는 바꾸지 않는다
+    assert with_pm_judgments(a2, {}) is a2
