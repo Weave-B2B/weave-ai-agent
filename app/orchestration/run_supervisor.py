@@ -370,6 +370,7 @@ class RunSupervisorRuntime:
                           and a3.source.a1_result_id == run.state.agents["agent1"].current_result_id
                           and a3.source.a2_result_id == run.state.agents["agent2"].current_result_id
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
+                          and a3.source.pm_judgments == dict(run.coordination.pm_judgments)
                           and a3.source.quote_links == run.coordination.quote_links)
         if a3_current and a3.documents and (settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs)):
             try:
@@ -560,7 +561,7 @@ class RunSupervisorRuntime:
             previous_a2 = _as(Agent2RunOutput, self.state.get_result(run.state.run_id, source.a2_result_id).result_payload)
             previous_inp = inp.model_copy(update={"answers": [a for a in inp.answers if a.answer_id in source.answer_ids]}, deep=True)
             previous = self._agent3_input(previous_inp, previous_a1, previous_a2, source.rate_card_id,
-                                          source.quote_links, source.a1_result_id)
+                                          source.quote_links, source.a1_result_id, pm_judgments=source.pm_judgments)
             previous.workbook_source_pinned = source.workbook_source_pinned
             previous.workbook_source = source.workbook_source
             previous.work_activity = old.work_activity
@@ -604,6 +605,7 @@ class RunSupervisorRuntime:
             calculation_context_revision=run_inputs.calculation_context_revision,
             workbook_source_pinned=current.workbook_source_pinned,
             workbook_source=current.workbook_source,
+            pm_judgments=dict(run.coordination.pm_judgments),
             activity_snapshot_hash=current.work_activity.snapshot_hash if current.work_activity else None).model_dump()
         raw["work_activity"] = current.work_activity.model_dump(mode="json") if current.work_activity else None
         return Agent3RunOutput.model_validate(raw)

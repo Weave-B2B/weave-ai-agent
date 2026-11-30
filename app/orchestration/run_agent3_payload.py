@@ -29,6 +29,7 @@ class Agent3Source(_M):
     workbook_source_pinned: bool = False
     workbook_source: WorkbookReference | None = None
     activity_snapshot_hash: str | None = Field(None, description="산정에 쓴 진행 자료 스냅샷 해시")
+    pm_judgments: dict[str, str] = Field(default_factory=dict, description="산정에 쓴 PM 확정 범위 판단 (항목 ID → 라벨)")
 
 
 class CustomerDocumentDraft(_M):
