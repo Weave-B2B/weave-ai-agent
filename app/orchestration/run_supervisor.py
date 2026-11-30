@@ -44,6 +44,28 @@ def _question_text_key(text):
 
 
 
+def as_draft(before, after):
+    """초안 모드: 새 질문은 실행을 멈추지 않는 '확인 필요 사항'으로, Clarifier의 보류는 두지 않는다.
+
+    질문에 답이 없어도 가정으로 영향 산정·문서 초안까지 간다. PM 답변은 재분석 때 반영한다.
+    """
+    known = {q.question_id for q in before.questions}
+    coord = after.model_copy(deep=True)
+    for q in coord.questions:
+        if q.question_id not in known:
+            q.blocking = False
+    if before.hold_reason is None:
+        coord.hold_reason = None
+    return coord
+
+
+def scope_answers(answers, questions):
+    """범위 판단(Agent 2)이 쓰는 답변. 초안 모드의 확인 필요 사항(비차단 질문) 답변은 영향 산정에만 반영하고
+    범위 판단을 다시 하게 만들지 않는다."""
+    draft_ids = {q.question_id for q in questions if not q.blocking}
+    return [a for a in answers if a.question_id not in draft_ids]
+
+
 def active_executions(executions) -> dict:
     """점유 기한이 남은 실행만. 기한이 지난 점유는 앞선 실행이 비정상 종료한 것이라 다음 실행이 회수한다."""
     from datetime import datetime, timezone
@@ -236,6 +258,8 @@ class RunSupervisorRuntime:
         coord = Clarifier(self.llm, search=search, activity=self._clarifier_activity()).reconcile(
             run.coordination.model_copy(deep=True), collect_gaps(run, outputs),
             item_text=item_text, evidence_context=evidence_context)
+        if settings.supervisor_draft_mode:
+            coord = as_draft(run.coordination, coord)
         if coord == run.coordination:
             return run
         fresh = self.state.get_coordinated_run(run.state.run_id)
@@ -312,7 +336,7 @@ class RunSupervisorRuntime:
         if a2:
             check = Agent2CaseSnapshot(state_revision=0, context=inp.context, message_text=inp.message_text,
                 a1_result_id=run.state.agents["agent1"].current_result_id, items=items,
-                constraints=constraints, answers=inp.answers)
+                constraints=constraints, answers=scope_answers(inp.answers, run.coordination.questions))
             assessed &= {i.item_id for i in items if a2.input_item_hashes.get(i.item_id) == check.item_hash(i)}
         quote_ids = {i.item_id for i in items if i.intent == "estimate_request"}
         unlinked = quote_ids - run.coordination.quote_links.keys()
@@ -330,7 +354,7 @@ class RunSupervisorRuntime:
                           and a3.source.a2_result_id == run.state.agents["agent2"].current_result_id
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
                           and a3.source.quote_links == run.coordination.quote_links)
-        if a3_current and a3.documents and not any(n.blocking for n in a3.needs):
+        if a3_current and a3.documents and (settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs)):
             self._validate_review_pricing(a3)
             target = ReviewBundle(result_ids={s: a.current_result_id for s, a in run.state.agents.items()},
                 document_fingerprint=payload_fingerprint({k: v.model_dump(mode="json") for k, v in a3.documents.items()}))
@@ -357,7 +381,7 @@ class RunSupervisorRuntime:
             if a2_current and scope_ids <= assessed and not unlinked:
                 if not a3_current:
                     allowed.add("estimate_impact") if targets else allowed.add("draft_documents")
-                elif not any(n.blocking for n in a3.needs):
+                elif settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs):
                     allowed.add("draft_documents")
         if not a2 and not scope_ids:
             return self._execute(run, "assess_scope", lambda: Agent2RunOutput(
@@ -442,7 +466,7 @@ class RunSupervisorRuntime:
             previous.questions = [q for q in previous.questions if set(q.item_ids) <= valid]
         snap = Agent2CaseSnapshot(state_revision=0, context=inp.context, message_text=inp.message_text,
             a1_result_id=run.state.agents["agent1"].current_result_id, items=items, constraints=constraints,
-            answers=inp.answers, a2_result=previous,
+            answers=scope_answers(inp.answers, run.coordination.questions), a2_result=previous,
             a2_item_hashes=a2.input_item_hashes if a2 else {})
         local = SharedToolState(snap, inp, self.state.get_inputs(run.state.run_id).rate_card_id)
         result = Agent2OrchestratorAdapter(local.port("agent2"), lambda _: self.agents.agent2).execute(
