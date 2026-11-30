@@ -10,7 +10,7 @@ from app.agents.agent3.contracts import ProvisionalAgent3Output, WorkbookReferen
 from app.agents.agent3.effort import load_effort_rules
 from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments, Reestimate
 from app.agents.agent3.orchestrator_adapter import Agent3CaseSnapshot
-from app.agents.agent3.workflow import _hash, _rate_hash
+from app.agents.agent3.workflow import WorkflowConflict, _hash, _rate_hash
 from app.tools.calculation_snapshot import validate_output_pricing
 from app.tools.errors import ToolInputError
 from app.tools.backend_calc import BackendCalcError
@@ -570,9 +570,14 @@ class RunSupervisorRuntime:
                 or previous.workbook_source_pinned != current.workbook_source_pinned
                 or previous.workbook_source != current.workbook_source)
             if not context_changed and source.rate_hash == _rate_hash(rate) and source.effort_hash == _hash(load_effort_rules()):
-                view = tools.restore_result(previous, _as(ProvisionalAgent3Output, old.model_dump()).model_dump(),
-                    {k: d.model_dump(mode="json") for k, d in old.documents.items()},
-                    rate_hash=source.rate_hash, effort_hash=source.effort_hash)
+                try:
+                    view = tools.restore_result(previous, _as(ProvisionalAgent3Output, old.model_dump()).model_dump(),
+                        {k: d.model_dump(mode="json") for k, d in old.documents.items()},
+                        rate_hash=source.rate_hash, effort_hash=source.effort_hash)
+                except WorkflowConflict:
+                    # 저장된 산정을 그때의 입력으로 재구성하지 못하면(예: 산정 출처에 PM 판단이 기록되기 전 결과)
+                    # 재사용하지 않고 처음부터 다시 산정한다. 실행을 실패시키지 않는다
+                    view, previous = None, None
         if choice.action == "estimate_impact":
             selected = set(choice.args["item_ids"])
             if context_changed:
@@ -588,9 +593,8 @@ class RunSupervisorRuntime:
             if view and previous != current:
                 raise InvalidStateTransition("Re-estimate changed inputs before drafting")
             if not view:
-                if current.target_item_ids:
-                    raise InvalidStateTransition("Current impact required before drafting")
-                view = tools.estimate_impact(current)
+                # 재사용할 산정이 없으면(복원 실패 포함) 현재 입력으로 다시 산정한 뒤 문서를 만든다
+                view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
             view = tools.draft_documents(view["session_id"], DraftDocuments(state_revision=view["state_revision"],
                 kind="bundle" if view["impact"]["estimates"] else "scope_reply"))
         raw = dict(view["impact"])
