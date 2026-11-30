@@ -35,6 +35,8 @@ def index_job(body: dict) -> Job:
 def analysis_job(body: dict) -> Job:
     from app.api import internal_analysis_routes as analysis
 
+    if isinstance(body, dict) and body.get("analysisType") == "ORCHESTRATION":
+        return orchestration_job(body)
     try:
         req = analysis.AnalysisRequest.model_validate(body)
     except ValidationError as e:
@@ -49,3 +51,14 @@ def analysis_job(body: dict) -> Job:
 
     return Job(key=key, run=lambda: task(req.ai_analysis_id, inp),
                give_up=lambda: analysis._report(req.ai_analysis_id, None, ("INTERNAL_ERROR", True)))
+
+
+def orchestration_job(body: dict) -> Job:
+    from app.orchestration.continuation import OrchestrationRequest, continue_run
+
+    try:
+        req = OrchestrationRequest.model_validate(body)
+    except ValidationError as e:
+        raise Unprocessable(f"오케스트레이션 요청 형식 오류: {e.errors()[:3]}") from None
+    # 실패 결과를 보낼 곳이 없다: 상태는 백엔드에 남아 있고, 화면에서 재개하면 다시 실행된다
+    return Job(key=f"orchestration:{req.run_id}:{req.operation_id}", run=lambda: continue_run(req), give_up=lambda: None)
