@@ -72,6 +72,20 @@ def request_analysis(req: AnalysisRequest, background: BackgroundTasks,
     return AnalysisAccepted(ai_analysis_id=req.ai_analysis_id)
 
 
+@router.post("/orchestrations", status_code=202)
+def request_orchestration(body: dict, background: BackgroundTasks,
+                          x_internal_token: Optional[str] = Header(None)) -> dict:
+    """총괄 오케스트레이션 이어 실행 (HTTP 모드). SQS 모드에서는 같은 본문을 분석 요청 큐로 보낸다."""
+    from app.orchestration.continuation import OrchestrationRequest, continue_run
+    _require_token(x_internal_token)
+    try:
+        req = OrchestrationRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(422, str(exc.errors()[:3])) from None
+    background.add_task(continue_run, req)
+    return {"runId": req.run_id, "status": "ACCEPTED"}
+
+
 class InvalidAnalysisRequest(ValueError):
     """다시 보내도 처리할 수 없는 요청 (입력 스키마 불일치 등)"""
 
