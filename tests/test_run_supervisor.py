@@ -649,3 +649,23 @@ def test_pm_judgments_override_ai_scope_labels_for_impact_input():
     assert out.assessments[0].label == target and "담당자가" in out.assessments[0].rationale
     assert a2.assessments[0].label == original  # 원본 결과는 바꾸지 않는다
     assert with_pm_judgments(a2, {}) is a2
+
+
+def test_pm_judgments_are_recorded_in_impact_source_so_document_step_reuses_estimate(setup):
+    """PM 판단으로 산정한 결과를 문서 작성 단계가 다시 쓸 때, 같은 판단으로 입력을 재구성해야 충돌하지 않는다."""
+    from app.orchestration.run_coordination import SaveCoordination
+    state = setup[0]
+    run = state.get_coordinated_run("run-1")
+    coord = run.coordination.model_copy(deep=True)
+    coord.pm_judgments = {"CR-A-001-1": "out_of_scope"}
+    state.save_coordination(SaveCoordination(run_id="run-1", expected_state_revision=run.state.state_revision,
+                                             operation_id="pm", state=coord))
+    outcome = None
+    for _ in range(8):
+        outcome = runtime(setup).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    assert outcome["status"] == "waiting_final_review"
+    from app.orchestration.run_agent3_payload import Agent3RunOutput
+    a3 = state.get_result("run-1", outcome["run"].state.agents["agent3"].current_result_id).result_payload
+    assert Agent3RunOutput.model_validate(a3).source.pm_judgments == {"CR-A-001-1": "out_of_scope"}
