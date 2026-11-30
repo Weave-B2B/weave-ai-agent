@@ -220,11 +220,11 @@ export function createAnalysisDemo({ records, storage, render, updateProgress = 
     const refs = q?.choice_evidence?.[value] || [];
     return refs.length ? `<small class="caption" style="display:block">근거: ${esc(refs.map(e => `${SOURCE_LABEL[e.source_type] || '근거'} ${e.title || e.ref}`).join(' / '))}</small>` : '';
   }
-  // 질문하지 않고 진행한 조건 — 최종 검토에서 PM이 확인한다
+  // 확인 없이 진행한 조건 (묻지 않음·문서로 채움·'모름' 답변) — 최종 검토에서 PM이 확인한다
   function assumptionsSummary(s) {
     const rows = s?.assumptions || [];
     if (!rows.length) return '';
-    return `<div class="notice"><strong>질문하지 않고 진행한 조건 ${rows.length}건</strong><ul>${rows.map(a => `<li>${esc(a.text)}${a.kind === 'resolved' && a.evidence?.length ? ` <span class="caption">(근거: ${esc(a.evidence.map(e => e.title || e.ref).join(', '))})</span>` : ''}</li>`).join('')}</ul></div>`;
+    return `<div class="notice"><strong>확인 없이 진행한 조건 ${rows.length}건</strong><ul>${rows.map(a => `<li>${a.kind === 'unknown' ? '<span class="caption">[미확정 답변]</span> ' : ''}${esc(a.text)}${a.kind === 'resolved' && a.evidence?.length ? ` <span class="caption">(근거: ${esc(a.evidence.map(e => e.title || e.ref).join(', '))})</span>` : ''}</li>`).join('')}</ul></div>`;
   }
   // 영향 산정이 참고한 작업 진행 자료(Jira·GitHub). 계약 근거가 아니라 진행 상황 참고 자료다.
   const ACTIVITY_STATUS = { done: '완료', in_progress: '진행 중', todo: '할 일', unknown: '상태 미확인' };

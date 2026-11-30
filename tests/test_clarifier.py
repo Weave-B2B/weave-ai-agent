@@ -148,6 +148,97 @@ def test_answered_unknown_blocking_gap_holds_instead_of_asking_again():
     assert "모름" in coord.hold_reason
 
 
+def _answered(g, answer, disposition=None, **kw):
+    return PMQuestion(question_id="A1Q1", item_ids=["R1"], field="deadline_fixed", slot="deadline_fixed",
+                      text=g.missing, status="resolved", answer=answer, disposition=disposition, **kw)
+
+
+def test_unknown_blocking_gap_with_assumption_proceeds_as_unconfirmed_assumption():
+    g = gap(blocking=True, question_id="A1Q1", assumption_if_unknown="12월 31일 검수를 확정으로 가정")
+    llm = StubLlm()
+    coord = run(Clarifier(llm, search=SEARCH), [g], CoordinationState(questions=[_answered(g, "모름", "unknown")]))
+    assert coord.hold_reason is None and len(coord.questions) == 1 and not llm.calls
+    assert [(a.kind, a.text) for a in coord.assumptions] == [("unknown", "12월 31일 검수를 확정으로 가정")]
+    # 다음 단계에서 같은 gap이 다시 와도 가정을 중복 기록하지 않는다
+    again = run(Clarifier(llm, search=SEARCH), [g], coord)
+    assert len(again.assumptions) == 1 and again.hold_reason is None
+
+
+def test_unknown_answer_text_counts_when_disposition_missing():
+    g = gap(blocking=True, question_id="A1Q1", assumption_if_unknown="확정으로 가정")
+    coord = run(Clarifier(StubLlm(), search=SEARCH), [g], CoordinationState(questions=[_answered(g, "현재 확인 불가")]))
+    assert coord.hold_reason is None and coord.assumptions[0].kind == "unknown"
+
+
+def test_unknown_agent3_need_still_holds():
+    g = gap(stage="agent3", blocking=True, question_id="A1Q1", assumption_if_unknown="가정")
+    coord = run(Clarifier(StubLlm(), search=SEARCH), [g], CoordinationState(questions=[_answered(g, "모름", "unknown")]))
+    assert "모름" in coord.hold_reason and not coord.assumptions
+
+
+def test_unresolved_answer_is_rechecked_once_with_previous_answer():
+    g = gap(blocking=True, question_id="A1Q1")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "검수 마감일은 정확히 언제인가요?",
+                                  "choices": []}]})
+    coord = run(Clarifier(llm, search=SEARCH), [g], CoordinationState(questions=[_answered(g, "적절히 조정")]))
+    assert coord.hold_reason is None
+    recheck = coord.questions[-1]
+    assert (recheck.question_id, recheck.field, recheck.status) == ("A1Q1-recheck", "deadline_fixed:recheck", "open")
+    assert recheck.text == "검수 마감일은 정확히 언제인가요?" and "적절히 조정" in recheck.reason
+    sent = json.loads(llm.calls[0]["user"])["gaps"][0]
+    assert (sent["previous_question"], sent["previous_answer"]) == (g.missing, "적절히 조정")
+    # 재확인 질문이 열려 있는 동안에는 다시 만들지 않는다
+    assert len(run(Clarifier(llm, search=SEARCH), [g], coord).questions) == 2
+
+
+def test_recheck_still_unresolved_holds_without_new_questions():
+    g = gap(blocking=True, question_id="A1Q1")
+    other = gap(blocking=True, slot="photo_limit", missing="사진은 몇 장까지인가요?")
+    first = _answered(g, "적절히 조정")
+    recheck = PMQuestion(question_id="A1Q1-recheck", item_ids=["R1"], field="deadline_fixed:recheck",
+                         slot="deadline_fixed", gap_ids=[g.gap_id], text="검수 마감일은 언제인가요?",
+                         status="resolved", answer="나중에 정함")
+    llm = StubLlm()
+    coord = run(Clarifier(llm, search=SEARCH), [g, other], CoordinationState(questions=[first, recheck]))
+    assert "해소되지 않았습니다" in coord.hold_reason
+    assert len(coord.questions) == 2 and not llm.calls and not llm.plan_calls
+
+
+def _cr17_answered(qid, field, answer, stage="agent2", **kw):
+    return PMQuestion(question_id=qid, item_ids=["R1"], field=field, slot=field, stage=stage,
+                      text=f"{field} 질문?", status="resolved", answer=answer, **kw)
+
+
+def test_follow_up_from_same_agent_and_item_counts_as_recheck():
+    """CR-17: Agent 2가 답을 받을 때마다 ID·필드를 바꿔 더 세부적인 필수 질문을 이어 냈다."""
+    first = _cr17_answered("A2Q-1", "question:A2Q-1", "거리 자료의 점수·순위 반영")
+    narrower = gap(stage="agent2", blocking=True, slot="expected_result", question_id="A2Q-2",
+                   missing="거리 기반 추천에서 어떤 점수·순위 규칙을 적용해야 하나요?")
+    llm = StubLlm({"questions": [{"gap_id": narrower.gap_id, "action": "ask", "question": narrower.missing, "choices": []}]})
+    coord = run(Clarifier(llm, search=SEARCH), [narrower], CoordinationState(questions=[first]))
+    recheck = coord.questions[-1]
+    assert (recheck.question_id, recheck.field) == ("A2Q-1-recheck", "question:A2Q-1:recheck")
+    # 재확인에도 또 다른 세부 질문이 오면 더 묻지 않고 보류한다
+    recheck.status, recheck.answer = "resolved", "반경 3km"
+    even_narrower = gap(stage="agent2", blocking=True, slot="weight", question_id="A2Q-3", missing="가중치는 몇 %인가요?")
+    held = run(Clarifier(StubLlm(), search=SEARCH), [even_narrower], coord)
+    assert "해소되지 않았습니다" in held.hold_reason and len(held.questions) == 2
+
+
+def test_follow_up_from_other_agent_or_item_is_a_new_question():
+    a3 = _cr17_answered("A3Q1", "question:A3Q1", "위치·거리", stage="agent3")
+    g = gap(stage="agent2", blocking=True, slot="expected_result", question_id="A2Q-1", missing="어떤 규칙인가요?")
+    coord = run(Clarifier(StubLlm(error=RuntimeError()), search=SEARCH), [g], CoordinationState(questions=[a3]))
+    assert coord.questions[-1].question_id == "A2Q-1" and coord.hold_reason is None
+
+
+def test_follow_up_unknown_does_not_borrow_previous_questions_assumption():
+    first = _cr17_answered("A2Q-1", "question:A2Q-1", "모름", assumption_if_unknown="앞 질문의 가정")
+    g = gap(stage="agent2", blocking=True, slot="expected_result", question_id="A2Q-2", missing="규칙은?")
+    coord = run(Clarifier(StubLlm(), search=SEARCH), [g], CoordinationState(questions=[first]))
+    assert "모름" in coord.hold_reason and not coord.assumptions
+
+
 def test_open_question_is_not_duplicated():
     g = gap(blocking=True)
     prior = PMQuestion(question_id="x", item_ids=["R1"], field="deadline_fixed", text="다른 표현의 질문?")
@@ -386,3 +477,32 @@ def test_model_chosen_sources_limit_lookups(sources, docs_called, jira_called):
 def test_search_prompt_explains_source_choice():
     from app.orchestration.clarifier import SEARCH_SYSTEM
     assert "sources" in SEARCH_SYSTEM and '"docs"' in SEARCH_SYSTEM and '"jira"' in SEARCH_SYSTEM
+
+
+def test_scope_prompt_judges_condition_changes_without_rule_values():
+    from app.agents.agent2.prompts import JUDGE_SYSTEM, _JUDGE_RULES
+    for prompt in (JUDGE_SYSTEM, _JUDGE_RULES):
+        assert "세부 값(수치·가중치·정렬 방식 등)을 몰라도 판정한다" in prompt
+        assert "후속 질문을 이어서 만들지 않는다" in prompt
+        assert "'모름'은 선택지가 아니므로" in prompt
+
+
+def test_agents_receive_answers_with_question_choices_and_evidence():
+    from app.orchestration.run_supervisor import answers_with_questions
+    from schema.schemas import Answer, EvidenceRef
+    ev = EvidenceRef(source_type="contract", system="doc", ref="FSP-1:B1", title="기능명세 B1")
+    q = PMQuestion(question_id="A1Q1", item_ids=["R1"], field="target", text="변경할 조건은 무엇인가요?",
+                   choices=["조회 조건", "순위 조건"], choice_evidence={"순위 조건": [ev]}, status="resolved", answer="순위 조건")
+    answers = [Answer(answer_id="a1", question_id="A1Q1", text="순위 조건", answered_by="pm", answered_at="t"),
+               Answer(answer_id="a2", question_id="other", text="그대로", answered_by="pm", answered_at="t")]
+    out = answers_with_questions(answers, [q])
+    assert out[0].text == "질문: 변경할 조건은 무엇인가요?\n선택지: 조회 조건 / 순위 조건\n답: 순위 조건\n답의 근거: 기능명세 B1"
+    assert out[1].text == "그대로" and answers[0].text == "순위 조건"  # 질문이 없는 답, 원본은 그대로
+    unknown = answers_with_questions([answers[0].model_copy(update={"text": "모름"})], [q])[0].text
+    assert "미확정" in unknown
+
+
+def test_agent1_v4_does_not_ask_rule_details_after_target_is_answered():
+    from pathlib import Path
+    v4 = (Path(__file__).resolve().parents[1] / "app/agents/agent1/prompts/a1-draft-v4.txt").read_text(encoding="utf-8")
+    assert "세부 값(규칙·수치·방식)을 이어서 묻지 않는다" in v4 and "새 규칙의 세부 값이 없으면 blocking=false" in v4
