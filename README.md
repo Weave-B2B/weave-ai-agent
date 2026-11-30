@@ -123,6 +123,12 @@ uvicorn app.main:app --reload
 
 워커와 LocalStack 없이 개발하려면 AI `.env`에서 `RESULT_TRANSPORT=http`, 백엔드에서 `SQS_ENABLED=false`로 함께 바꿉니다. 이 경우 백엔드가 AI 내부 API를 직접 호출합니다.
 
+총괄 오케스트레이션도 같은 분석 요청 큐를 씁니다. 백엔드는 분석 시작·질문 답변·재개 뒤 실행을 기다리지 않고
+`{"analysisType": "ORCHESTRATION", "runId", "actorMemberId", "expectedStateRevision", "operationId"}`를 보냅니다.
+워커는 그 run을 다음 질문·보류·최종 검토 대기까지 실행하며, 상태는 단계마다 백엔드에 저장되므로 결과 큐로 보내지 않습니다.
+HTTP 모드에서는 같은 본문을 `POST /internal/v1/orchestrations`로 받아 백그라운드로 실행합니다.
+화면을 닫거나 다른 화면으로 가도 실행은 계속되며, 화면은 상태 조회로 진행을 표시합니다.
+
 기본 `AGENT_MODE=fixture`에서는 평가 데이터셋에 정의된 케이스의 고정 결과로 API와 오케스트레이션 흐름을 확인합니다. 등록되지 않은 케이스도 Agent 1은 원문을 간단히 나눈 기능 항목으로, Agent 2는 근거 없는 범위 미확정 결과로, Agent 3은 산정 대상 없음(`NOT_REQUIRED`)으로 반환합니다. 이 대체 결과는 흐름 테스트용이며 실제 분석·견적 결과가 아닙니다. 실제 모델 분석은 `AGENT_MODE=llm`으로 실행합니다.
 
 Agent1 입력과 구조화 출력을 확인하는 Streamlit 데모는 별도 터미널에서 실행합니다.
