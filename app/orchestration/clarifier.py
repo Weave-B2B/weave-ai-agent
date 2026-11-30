@@ -19,6 +19,7 @@ from typing import Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.gaps import gaps_from_output, normalize_slot, stage_order
+from app.core.config import settings
 from app.orchestration.evidence import parse_basis_refs
 from app.orchestration.run_coordination import (
     Assumption, MAX_QUESTION_CHOICES, PMQuestion, UNKNOWN_ANSWERS, clean_choices,
@@ -66,6 +67,7 @@ def is_single_fact(text: str) -> bool:
 
 
 YES_NO_CHOICES = ("예", "아니요")
+ANSWER_FORM_MAX_CHARS = 15  # '포함/제외'처럼 답의 형태만 담은 선택지. 길면 사실을 담은 것으로 보고 근거를 요구한다
 REASON_MAX_CHARS = 80
 _WH_WORDS = ("어떤", "어떻게", "무엇", "무슨", "어느", "언제", "어디", "누가", "누구", "몇", "얼마", "왜")
 
@@ -194,6 +196,8 @@ def merge_gaps(gaps: list[InfoGap]) -> list[MergedGap]:
 class _DraftChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str
+    # fact: 문서·Jira에 나오는 기능·조건·값(근거 필수). answer_form: 예/아니요·포함/제외처럼 답의 형태(근거 불필요)
+    kind: Literal["fact", "answer_form"] = "fact"
     evidence_refs: list[str] = Field(default_factory=list)
 
 
@@ -261,18 +265,22 @@ WRITER_SYSTEM = """\
   문서·조항을 인용하거나 판정 과정을 설명하지 않고, 결론(범위 밖 등)을 미리 말하지 않습니다. 근거는 화면이 따로 보여 줍니다.
 - question도 한 문장으로 짧게 씁니다. 계약 용어를 늘어놓지 않고 PM이 바로 답할 수 있게 씁니다.
   예: "양측이 서명한 변경합의서가 있나요?" (O) / "~에 대해 양측 승인 권한자가 서명하고 효력일이 도래한 변경합의서가 있나요?" (X)
+- 질문과 선택지는 함께 만듭니다. PM은 선택지를 고르기만 하면 되어야 합니다(화면이 '기타 · 직접 입력'을 붙여 최대 4개).
 - answer_type: 있다/없다·맞다/아니다로 답하는 질문은 yes_no입니다(choices는 비웁니다. 화면이 예/아니요를 붙입니다).
-  금액·날짜·수량·문구처럼 목록에서 고를 수 없는 값은 free, 그 외에는 choice입니다.
-  가능하면 PM이 고르기만 하면 되도록 yes_no나 choice로 묻습니다. 서술형 답을 요구하는 질문("어떤 기준을 적용하나요?")은
-  고를 수 있는 후보를 choices로 주거나, 후보가 없으면 yes_no로 확인할 수 있는 질문으로 바꿉니다.
+  금액·날짜·수량·문구처럼 목록에서 고를 수 없는 값만 free입니다. 그 외에는 choice이고 choices를 2~3개 씁니다.
+  서술형 답을 요구하는 질문("어떤 기준을 적용하나요?")은 만들지 않습니다. 고를 수 있는 후보를 choices로 주거나,
+  후보가 없으면 yes_no로 확인할 수 있는 질문으로 바꿉니다. 선택지를 하나도 만들 수 없으면 묻지 않아도 됩니다.
+- choices의 kind: candidates에 나오는 기능·화면·조건·값을 담은 선택지는 fact이고 evidence_refs가 필요합니다.
+  포함/제외, 적용/미적용, 이번 배포/다음 배포처럼 특정 문서 내용 없이 답의 형태만 나타내는 짧은 선택지는 answer_form이고 근거가 필요 없습니다.
+  answer_form에 문서에 없는 기능명·조건·수치를 넣지 않습니다.
 - 서로 다른 gap이 사실상 같은 정보를 묻는다면, 뒤의 gap에 same_as로 앞 gap의 gap_id를 씁니다(그 gap은 따로 묻지 않습니다).
 - recorded_assumptions 중 이 질문과 같은 정보를 담은 것이 있으면 supersedes에 그 gap_id를 씁니다(질문으로 대체되어 가정은 철회됩니다).
-- choices는 서로 겹치지 않는 구체 선택지 0~3개입니다. 각 선택지의 evidence_refs에는 candidates에 있는 ref만 씁니다.
+- choices는 서로 겹치지 않는 선택지 0~3개입니다. fact 선택지의 evidence_refs에는 candidates에 있는 ref만 씁니다.
   근거 없는 선택지는 gap의 suggested_options에 있는 것만 씁니다. '기타·직접 입력'은 화면이 붙이고 '모름'은 선택지가 아니므로 둘 다 넣지 않습니다.
   candidates에 이 정보와 관련된 대상(화면·기능·조건의 종류·작업 영역)이 나오면, 답을 고객·PM이 새로 정하는 정보여도
   그 대상 중 무엇에 해당하는지 고르게 묻고 choices를 채웁니다. 예: "무엇으로 바꿀지" 대신 "어느 조건을 바꾸는지"를 묻습니다.
   질문 문장과 choices는 같은 것을 가리켜야 합니다. 질문이 묻는 것과 다른 종류의 선택지를 넣지 않습니다.
-  choices=[] (직접 입력)는 관련 후보도 제안도 없거나, 금액·날짜·수량처럼 목록에서 고를 수 없는 값일 때만 씁니다.
+  choices=[]는 yes_no이거나 free(금액·날짜·수량·문구)일 때만 씁니다.
 - candidates의 source는 contract(기준선 계약 문서) 또는 activity(Jira 진행 자료)입니다.
   activity는 진행 상황 참고 자료입니다. 화면·기능 이름(에픽)이나 이미 완료·진행 중인 작업을 선택지로 제시하는 데 쓰고, 계약 범위의 근거로 쓰지 않습니다.
 - candidates가 이미 답을 분명히 담고 있으면 action=resolved, resolved_answer에 그 내용을, resolved_refs에 ref를 씁니다.
@@ -338,8 +346,11 @@ class ActivityCandidates:
 
 
 class Clarifier:
-    def __init__(self, llm, *, search: Callable[[str], list[dict]] | None = None, activity: "ActivityCandidates | None" = None):
+    def __init__(self, llm, *, search: Callable[[str], list[dict]] | None = None, activity: "ActivityCandidates | None" = None,
+                 require_choices: bool | None = None):
         self.llm, self.search, self.activity = llm, search, activity
+        # 선택지 없는 질문을 PM에게 보내지 않는다. 기본은 초안 모드(질문이 진행을 막지 않음)일 때 켜진다
+        self.require_choices = settings.supervisor_draft_mode if require_choices is None else require_choices
 
     # ---- 근거 후보 ----
     def _candidates(self, gap: MergedGap, item_text: dict[str, str], plan: "_SearchPlan | None" = None) -> list[dict]:
@@ -397,8 +408,9 @@ class Clarifier:
         for choice in (draft.choices if draft else []):
             refs = [r for r in choice.evidence_refs if r in allowed]
             label = (clean_choices([choice.label]) or [None])[0]
-            if not label or (not refs and label not in gap.suggested_options):
-                continue  # 근거도 에이전트 제안도 없는 선택지는 만들지 않는다
+            form = choice.kind == "answer_form" and label and len(label) <= ANSWER_FORM_MAX_CHARS
+            if not label or (not refs and not form and label not in gap.suggested_options):
+                continue  # 사실을 담은 선택지는 근거나 에이전트 제안이 있어야 한다(답의 형태는 근거 없이 허용)
             labels.append(label)
             if refs:
                 evidence[label] = to_evidence(refs)
@@ -538,6 +550,15 @@ class Clarifier:
                 coord.hold_reason = "추가 질문 한도에 도달했습니다. 담당자 검토가 필요합니다."
                 break
             labels, choice_evidence = self._choices(gap, draft, allowed, to_evidence)
+            if not labels and draft is not None and draft.answer_type != "free" and self.require_choices:
+                # 고를 선택지를 하나도 만들 수 없는 질문은 PM에게 서술형으로 묻지 않고 가정으로 두고 진행한다
+                key = _item_slot_key(gap.item_ids, gap.slot)
+                if key not in known_assumptions:
+                    known_assumptions.add(key)
+                    coord.assumptions.append(Assumption(
+                        gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids, stage=gap.stage, kind="unasked",
+                        text=gap.assumption or unasked_assumption_text(gap.lead.missing)))
+                continue
             refs = list(dict.fromkeys(gap.basis_refs + [r for refs in choice_evidence.values() for r in (e.ref for e in refs)]))
             prior = rechecks.get(gap.key)
             why = short_reason((draft.reason if draft else None) or gap.lead.impact)

@@ -561,3 +561,46 @@ def test_writer_prompt_asks_for_short_reason_and_selectable_answers():
     assert "60자 이내" in WRITER_SYSTEM and "yes_no" in WRITER_SYSTEM
     assert is_yes_no("변경합의서가 있나요?") and is_yes_no("확정 일정인가요?")
     assert not is_yes_no("어떤 기준을 적용하나요?") and not is_yes_no("몇 장인가요?")
+
+
+# ---- 질문과 선택지를 함께: 답의 형태는 근거 없이, 사실은 근거와 함께 ----
+def test_answer_form_choices_need_no_evidence_but_facts_do():
+    g = gap(blocking=True, missing="휴무일 문구를 운영시간보다 먼저 보여 줄까요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "휴무일 문구를 운영시간보다 먼저 보여 줄까요?",
+        "answer_type": "choice", "choices": [
+            {"label": "먼저 표시", "kind": "answer_form"},
+            {"label": "지금처럼 뒤에 표시", "kind": "answer_form"},
+            {"label": "공휴일 전용 배너 신설 후 상단 고정 노출", "kind": "answer_form"},  # 길면 사실을 담은 것으로 본다
+            {"label": "근거 없는 지어낸 기능", "kind": "fact"}]}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.choices == ["먼저 표시", "지금처럼 뒤에 표시"]
+
+
+def test_question_without_any_choice_becomes_assumption_when_choices_are_required():
+    g = gap(blocking=True, missing="챗봇 응답 변경의 BE 공수 산정에는 어떤 기준을 적용하나요?",
+            assumption_if_unknown="유사 기능의 과거 공수를 기준으로 산정합니다")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing,
+                                  "answer_type": "choice", "choices": [{"label": "지어낸 기준", "kind": "fact"}]}]})
+    coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g])
+    assert coord.questions == []  # 서술형으로 묻지 않는다
+    assert [(a.kind, a.text) for a in coord.assumptions] == [("unasked", "유사 기능의 과거 공수를 기준으로 산정합니다")]
+
+
+def test_free_value_questions_are_still_asked_without_choices():
+    g = gap(blocking=True, missing="변경 반영 희망일은 언제인가요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing, "answer_type": "free", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH, require_choices=True), [g]).questions[0]
+    assert q.choices == []
+
+
+def test_agent2_prompt_asks_for_choices_with_the_question():
+    from app.agents.agent2.prompts import _JUDGE_RULES
+    assert '["예", "아니요"]' in _JUDGE_RULES and "서술형 답을 요구하는 질문은 만들지 않는다" in _JUDGE_RULES
+
+
+def test_draft_mode_requires_choices_by_default(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    assert Clarifier(StubLlm(), search=SEARCH).require_choices is True
+    monkeypatch.setattr(settings, "supervisor_draft_mode", False)
+    assert Clarifier(StubLlm(), search=SEARCH).require_choices is False
