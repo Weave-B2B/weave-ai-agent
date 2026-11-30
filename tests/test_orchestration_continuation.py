@@ -49,7 +49,6 @@ def test_continue_run_runs_until_wait_point_as_the_actor(runtime):
 
 
 @pytest.mark.parametrize("error,status", [
-    (StateRevisionConflict("moved", run_id="run-1", expected_revision=7, actual_revision=8), "skipped"),
     (InvalidStateTransition("done", run_id="run-1"), "invalid_state"),
 ])
 def test_repeat_safe_failures_end_without_retry(runtime, error, status):
@@ -105,3 +104,24 @@ def test_http_entry_accepts_and_runs_in_background(runtime, monkeypatch):
     assert runtime["runtime"].calls == [("run-1", 7)]   # TestClient는 응답 뒤 백그라운드 작업까지 실행한다
     bad = client.post("/internal/v1/orchestrations", json={"runId": "x"}, headers={"X-Internal-Token": "secret"})
     assert bad.status_code == 422
+
+
+class RevisionMovedRuntime(FakeRuntime):
+    """요청 리비전 이후 상태가 바뀐 경우: 첫 호출만 충돌하고 최신 상태 호출은 진행한다."""
+    def run(self, run_id, *, expected_revision=None):
+        self.calls.append((run_id, expected_revision))
+        if expected_revision is not None:
+            raise StateRevisionConflict("moved", run_id=run_id, expected_revision=expected_revision, actual_revision=9)
+        return {"status": "waiting_final_review"}
+
+
+def test_retry_after_partial_progress_continues_from_latest_state(runtime):
+    """재시도 메시지가 지난 리비전을 들고 와도 건너뛰지 않는다 (건너뛰면 run이 멈춘다)."""
+    runtime["runtime"] = RevisionMovedRuntime()
+    assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "waiting_final_review"
+    assert runtime["runtime"].calls == [("run-1", 7), ("run-1", None)]
+
+
+def test_conflict_even_from_latest_state_ends_quietly(runtime):
+    runtime["runtime"] = FakeRuntime(error=StateRevisionConflict("moved", run_id="run-1", expected_revision=7, actual_revision=8))
+    assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "skipped"
