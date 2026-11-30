@@ -523,3 +523,41 @@ def test_existing_question_with_same_id_or_key_is_not_added_again():
     coord = run(Clarifier(llm, search=SEARCH), [g], CoordinationState(questions=[first, existing]))
     CoordinationState.model_validate(coord.model_dump())  # 저장 검증(고유 ID·키)을 통과한다
     assert [q.question_id for q in coord.questions] == ["A1Q1", "A1Q1-recheck"]
+
+
+# ---- 질문 형태: 짧은 사유, 고를 수 있는 답 ----
+LONG_IMPACT = ("기능명세서는 장소 정보 질의에서 운영시간을 특정 정보 유형으로 우선 표시하도록 정하고 있어 운영시간 안내 기능 자체는 "
+               "기준선에 포함됩니다. 다만 입장 마감 표시와 휴무일 문구의 우선 표시를 추가하는 것은 기존 응답 동작을 바꾸는 요청입니다. "
+               "현재 제공된 유효 문서에서 이 응답 변경이 승인된 근거가 확인되지 않으므로 범위 밖으로 판단합니다.")
+
+
+def test_question_reason_is_one_short_sentence_from_the_writer():
+    g = gap(blocking=True, impact=LONG_IMPACT)
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "양측이 서명한 변경합의서가 있나요?",
+                                  "reason": "입장 마감 표시가 계약 범위에 포함되는지 판단하는 데 필요합니다.",
+                                  "answer_type": "yes_no", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.reason == "입장 마감 표시가 계약 범위에 포함되는지 판단하는 데 필요합니다."
+    assert q.choices == ["예", "아니요"]  # 서술형 대신 예/아니요로 고른다
+
+
+def test_long_agent_reason_is_shortened_when_the_writer_gives_none():
+    g = gap(blocking=True, impact=LONG_IMPACT)
+    q = run(Clarifier(StubLlm(error=RuntimeError("timeout")), search=SEARCH), [g]).questions[0]
+    assert len(q.reason) <= 80 and "\n" not in q.reason
+    assert q.reason.startswith("기능명세서는 장소 정보 질의에서")
+    # 모델이 없어도 '~인가요?' 질문은 예/아니요로 고르게 한다
+    assert q.choices == ["예", "아니요"]
+
+
+def test_open_question_without_candidates_stays_free_text():
+    g = gap(blocking=True, missing="챗봇 응답 변경의 BE 공수 산정에는 어떤 기준을 적용하나요?")
+    q = run(Clarifier(StubLlm(error=RuntimeError("timeout")), search=SEARCH), [g]).questions[0]
+    assert q.choices == []  # 의문사가 있는 질문에 예/아니요를 붙이지 않는다
+
+
+def test_writer_prompt_asks_for_short_reason_and_selectable_answers():
+    from app.orchestration.clarifier import WRITER_SYSTEM, is_yes_no
+    assert "60자 이내" in WRITER_SYSTEM and "yes_no" in WRITER_SYSTEM
+    assert is_yes_no("변경합의서가 있나요?") and is_yes_no("확정 일정인가요?")
+    assert not is_yes_no("어떤 기준을 적용하나요?") and not is_yes_no("몇 장인가요?")

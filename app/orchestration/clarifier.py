@@ -65,6 +65,27 @@ def is_single_fact(text: str) -> bool:
     return text.count("?") <= 1 and not _COMPOUND.search(text)
 
 
+YES_NO_CHOICES = ("예", "아니요")
+REASON_MAX_CHARS = 80
+_WH_WORDS = ("어떤", "어떻게", "무엇", "무슨", "어느", "언제", "어디", "누가", "누구", "몇", "얼마", "왜")
+
+
+def is_yes_no(text: str | None) -> bool:
+    """예/아니요로 답할 질문인가(의문사 없이 '~있나요?/~인가요?'로 끝남). 모델 응답이 없을 때만 쓰는 대체 판단."""
+    t = (text or "").strip()
+    return t.endswith("?") and not any(w in t for w in _WH_WORDS) and t.rstrip("?").endswith(
+        ("나요", "까요", "습니까", "가요", "는지요"))
+
+
+def short_reason(text: str | None) -> str:
+    """질문 사유는 첫 문장만, 길면 줄여서 보인다. 긴 판정 설명은 근거 영역이 따로 보여 준다."""
+    t = " ".join((text or "").split())
+    if not t:
+        return t
+    first = re.split(r"(?<=[.!?。])\s+|(?<=다\.)", t, maxsplit=1)[0].strip()
+    return first if len(first) <= REASON_MAX_CHARS else first[:REASON_MAX_CHARS - 1].rstrip() + "…"
+
+
 def unasked_assumption_text(missing: str) -> str:
     missing = " ".join((missing or "").split()).rstrip(".")
     return f"확인 전까지 미확정으로 두고 진행합니다 (확인할 내용: {missing})"
@@ -181,6 +202,10 @@ class _DraftQuestion(BaseModel):
     gap_id: str
     action: Literal["ask", "resolved"]
     question: str
+    # PM에게 보이는 '사유' 한 문장. 비면 에이전트가 보고한 영향(impact)을 짧게 줄여 쓴다
+    reason: str | None = None
+    # yes_no: 있다/없다·맞다/아니다로 답하는 질문(화면에 예/아니요). free: 금액·날짜·수량·문구처럼 고를 수 없는 값
+    answer_type: Literal["yes_no", "choice", "free"] = "choice"
     # 개수 제한은 검증 단계에서 자른다 — 모델이 4개를 내도 응답 전체를 버리지 않게
     choices: list[_DraftChoice] = Field(default_factory=list)
     resolved_answer: str | None = None
@@ -232,6 +257,14 @@ WRITER_SYSTEM = """\
 - gap마다 하나씩 반환합니다. gap_id는 그대로 씁니다.
 - question은 답변자가 알고 있는 사실·조건 하나를 묻는 의문문(?로 끝남)입니다. 가능 여부·일정 영향·공수처럼 분석할 일을 답변자에게 검토해 달라고 쓰지 않습니다.
   두 가지 이상을 묻지 않습니다("~이며, ~은 각각 무엇인가요?" 금지). 여럿이 빠졌으면 가장 먼저 알아야 할 하나만 묻습니다.
+- reason은 이 질문이 왜 필요한지 PM이 바로 이해할 한 문장(60자 이내)입니다. 예: "입장 마감 표시가 계약 범위에 포함되는지 판단하는 데 필요합니다."
+  문서·조항을 인용하거나 판정 과정을 설명하지 않고, 결론(범위 밖 등)을 미리 말하지 않습니다. 근거는 화면이 따로 보여 줍니다.
+- question도 한 문장으로 짧게 씁니다. 계약 용어를 늘어놓지 않고 PM이 바로 답할 수 있게 씁니다.
+  예: "양측이 서명한 변경합의서가 있나요?" (O) / "~에 대해 양측 승인 권한자가 서명하고 효력일이 도래한 변경합의서가 있나요?" (X)
+- answer_type: 있다/없다·맞다/아니다로 답하는 질문은 yes_no입니다(choices는 비웁니다. 화면이 예/아니요를 붙입니다).
+  금액·날짜·수량·문구처럼 목록에서 고를 수 없는 값은 free, 그 외에는 choice입니다.
+  가능하면 PM이 고르기만 하면 되도록 yes_no나 choice로 묻습니다. 서술형 답을 요구하는 질문("어떤 기준을 적용하나요?")은
+  고를 수 있는 후보를 choices로 주거나, 후보가 없으면 yes_no로 확인할 수 있는 질문으로 바꿉니다.
 - 서로 다른 gap이 사실상 같은 정보를 묻는다면, 뒤의 gap에 same_as로 앞 gap의 gap_id를 씁니다(그 gap은 따로 묻지 않습니다).
 - recorded_assumptions 중 이 질문과 같은 정보를 담은 것이 있으면 supersedes에 그 gap_id를 씁니다(질문으로 대체되어 가정은 철회됩니다).
 - choices는 서로 겹치지 않는 구체 선택지 0~3개입니다. 각 선택지의 evidence_refs에는 candidates에 있는 ref만 씁니다.
@@ -371,6 +404,8 @@ class Clarifier:
                 evidence[label] = to_evidence(refs)
         if not labels:
             labels = gap.suggested_options
+        if not labels and ((draft.answer_type == "yes_no") if draft else is_yes_no(gap.source_question or gap.lead.missing)):
+            labels = list(YES_NO_CHOICES)  # 서술형 대신 예/아니요로 고르게 한다
         labels = labels[:MAX_QUESTION_CHOICES]
         return labels, {k: v for k, v in evidence.items() if k in labels}
 
@@ -505,8 +540,9 @@ class Clarifier:
             labels, choice_evidence = self._choices(gap, draft, allowed, to_evidence)
             refs = list(dict.fromkeys(gap.basis_refs + [r for refs in choice_evidence.values() for r in (e.ref for e in refs)]))
             prior = rechecks.get(gap.key)
-            reason = (f"앞선 답변({prior.answer})으로 필수 정보가 해소되지 않아 다시 확인합니다. {gap.lead.impact}".strip()
-                      if prior else gap.lead.impact)
+            why = short_reason((draft.reason if draft else None) or gap.lead.impact)
+            reason = (f"앞선 답변({prior.answer})으로 필수 정보가 해소되지 않아 다시 확인합니다. {why}".strip()
+                      if prior else why)
             question_id = f"{prior.question_id}-recheck" if prior else gap.question_id
             field_key = f"{prior.field}{RECHECK_FIELD_SUFFIX}" if prior else gap.slot
             if any(q.question_id == question_id or _item_slot_key(q.item_ids, q.field) == _item_slot_key(gap.item_ids, field_key)
