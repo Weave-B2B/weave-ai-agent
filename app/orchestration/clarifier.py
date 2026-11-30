@@ -507,10 +507,15 @@ class Clarifier:
             prior = rechecks.get(gap.key)
             reason = (f"앞선 답변({prior.answer})으로 필수 정보가 해소되지 않아 다시 확인합니다. {gap.lead.impact}".strip()
                       if prior else gap.lead.impact)
+            question_id = f"{prior.question_id}-recheck" if prior else gap.question_id
+            field_key = f"{prior.field}{RECHECK_FIELD_SUFFIX}" if prior else gap.slot
+            if any(q.question_id == question_id or _item_slot_key(q.item_ids, q.field) == _item_slot_key(gap.item_ids, field_key)
+                   for q in coord.questions):
+                continue  # 같은 ID·항목·정보의 질문이 이미 있다(이미 재확인했거나 다른 표현으로 물음). 새로 만들지 않는다
             coord.questions.append(PMQuestion(
-                question_id=f"{prior.question_id}-recheck" if prior else gap.question_id,
+                question_id=question_id,
                 gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids,
-                field=f"{prior.field}{RECHECK_FIELD_SUFFIX}" if prior else gap.slot,
+                field=field_key,
                 text=self._question_text(gap, draft), reason=reason,
                 basis_refs=refs, evidence=to_evidence(refs), target=gap.target, choices=labels,
                 choice_evidence=choice_evidence, assumption_if_unknown=gap.assumption, stage=gap.stage))

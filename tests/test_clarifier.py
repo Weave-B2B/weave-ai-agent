@@ -512,3 +512,14 @@ def test_agent3_prompt_estimates_with_assumptions_instead_of_detail_questions():
     from app.agents.agent3.prompts import PLAN_SYSTEM as SYSTEM
     assert "세부 규칙·값을 몰라도 작업 규모를 가정해 산정한다" in SYSTEM
     assert "더 세부적인 값을 묻는 후속 질문이나 needs를 만들지 않는다" in SYSTEM
+
+
+def test_existing_question_with_same_id_or_key_is_not_added_again():
+    """재확인 질문이 이미 있으면 다시 만들지 않는다 (중복 ID·키로 조율 상태 저장이 실패하던 문제)."""
+    g = gap(blocking=True, question_id="A1Q1")
+    first = _answered(g, "적절히 조정")
+    existing = PMQuestion(question_id="A1Q1-recheck", item_ids=["R2"], field="other", slot="other", text="다른 질문?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "검수 마감일은 언제인가요?", "choices": []}]})
+    coord = run(Clarifier(llm, search=SEARCH), [g], CoordinationState(questions=[first, existing]))
+    CoordinationState.model_validate(coord.model_dump())  # 저장 검증(고유 ID·키)을 통과한다
+    assert [q.question_id for q in coord.questions] == ["A1Q1", "A1Q1-recheck"]
