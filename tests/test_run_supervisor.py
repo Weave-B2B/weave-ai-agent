@@ -336,6 +336,17 @@ def test_api_step_chain_and_no_execution_token_leak(api):
     assert approved.status_code == 200 and approved.json()["status"] == "completed"
 
 
+def test_api_view_includes_recorded_assumptions(api, setup):
+    """총괄이 기록한 가정(묻지 않은 조건·문서로 채운 조건·모름 답변)을 화면 응답에 싣는다."""
+    from app.orchestration.run_coordination import Assumption, SaveCoordination
+    state = setup[0]
+    coord = state.get_coordinated_run("run-1").coordination.model_copy(deep=True)
+    coord.assumptions = [Assumption(slot="photo_order", stage="agent1", kind="unasked", text="업로드 순서대로 표시")]
+    state.save_coordination(SaveCoordination(run_id="run-1", expected_state_revision=0, operation_id="assume", state=coord))
+    body = api.get("/api/v2/runs/run-1/supervisor", headers={"X-Actor-Member-Id": "member-1"}).json()
+    assert [(a["kind"], a["text"]) for a in body["assumptions"]] == [("unasked", "업로드 순서대로 표시")]
+
+
 def test_api_requires_actor_and_rejects_actor_spoofing(api):
     assert api.get("/api/v2/runs/run-1/supervisor").status_code == 422
     response = api.post("/api/v2/runs/run-1/supervisor/answers", headers={"X-Actor-Member-Id": "member-1"},
