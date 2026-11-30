@@ -111,7 +111,8 @@ class Assumption(_M):
     slot: str
     item_ids: list[str] = Field(default_factory=list)
     stage: Stage
-    kind: Literal["unasked", "resolved"] = Field(description="unasked=필수가 아니라 묻지 않음, resolved=문서 근거로 채움")
+    kind: Literal["unasked", "resolved", "unknown"] = Field(
+        description="unasked=필수가 아니라 묻지 않음, resolved=문서 근거로 채움, unknown=필수 정보를 PM이 '모름'으로 답해 가정으로 진행")
     text: str = Field(min_length=1)
     evidence: list[EvidenceRef] = Field(default_factory=list)
 
