@@ -1,0 +1,60 @@
+"""오케스트레이션 이어 실행: 백엔드가 보낸 요청으로 run을 다음 대기 지점까지 실행한다.
+
+시작·답변·재개 후 백엔드는 실행을 직접 기다리지 않고 이 요청을 보낸다.
+- SQS: 분석 요청 큐에 {"analysisType": "ORCHESTRATION", ...}로 보내면 워커가 처리한다.
+- HTTP: POST /internal/v1/orchestrations 로 보내면 접수(202) 후 백그라운드로 처리한다.
+상태는 단계마다 백엔드에 저장되므로 결과 큐로 결과를 보내지 않는다. 화면은 상태를 조회한다.
+
+같은 run에 요청이 겹치거나 이미 진행된 뒤 도착한 요청은 상태 리비전 검사에서 걸러지며, 그냥 끝낸다.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from app.agents.base import AgentFailure
+from app.orchestration.run_state import InvalidStateTransition, StateRevisionConflict
+
+log = logging.getLogger(__name__)
+
+
+class OrchestrationRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+    analysis_type: Literal["ORCHESTRATION"] = "ORCHESTRATION"
+    run_id: str = Field(min_length=1)
+    actor_member_id: str = Field(min_length=1)
+    # 백엔드가 요청을 보낼 때의 상태 리비전. 그 사이 다른 실행이 진행했으면 이 요청은 건너뛴다.
+    expected_state_revision: int | None = Field(None, ge=0)
+    operation_id: str = Field(min_length=1)
+
+
+def continue_run(req: OrchestrationRequest) -> str:
+    """run을 질문·보류·최종 검토 대기까지 실행하고 마지막 상태를 돌려준다.
+
+    다시 보내도 결과가 같은 실패(리비전 충돌, 이미 끝났거나 실행할 수 없는 상태, 에이전트 실패)는
+    예외로 올리지 않는다 — 큐가 같은 요청을 되풀이해 모델을 다시 호출하지 않게 한다.
+    백엔드 연결 실패처럼 일시적인 오류만 올려서 큐가 다시 시도하게 한다.
+    """
+    from app.orchestration.services import build_run_supervisor_services
+
+    services = build_run_supervisor_services(req.actor_member_id)
+    svc = next(services)
+    try:
+        outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
+        log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
+        return outcome["status"]
+    except StateRevisionConflict:
+        log.info("다른 실행이 먼저 진행해 건너뜀 run=%s revision=%s", req.run_id, req.expected_state_revision)
+        return "skipped"
+    except InvalidStateTransition as exc:
+        log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc)
+        return "invalid_state"
+    except AgentFailure as exc:
+        # 실패는 run 상태에 기록된다. 사용자가 재개하면 다시 실행한다.
+        log.warning("에이전트 실패로 멈춤 run=%s code=%s", req.run_id, exc.error.code)
+        return "agent_failed"
+    finally:
+        services.close()
