@@ -274,6 +274,28 @@ def test_draft_mode_keeps_questions_as_non_blocking_and_runs_to_final_review(set
     assert outcome["status"] == "waiting_final_review", outcome.get("reason")
     assert [(q.question_id, q.blocking, q.status) for q in coord.questions] == [("must", False, "open")]
     assert coord.hold_reason is None
+    assert coord.draft_ready  # 1차 초안 완료를 기록한다(이후 재분석은 새 질문을 만들지 않는다)
+
+
+def test_reanalysis_after_first_draft_asks_no_new_questions(setup, monkeypatch):
+    """1차 초안 뒤 AI 재분석: 영향 산정이 새로 빠진 정보를 보고해도 질문을 만들지 않고 가정으로 기록한다."""
+    from app.core.config import settings
+    from app.orchestration import clarifier as cl
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    seen = []
+    original = cl.Clarifier.reconcile
+    def spy(self, coord, gaps, **kw):
+        seen.append(kw.get("ask_new", True))
+        return original(self, coord, gaps, **kw)
+    monkeypatch.setattr(cl.Clarifier, "reconcile", spy)
+    rt = runtime(setup)
+    run = setup[0].get_coordinated_run("run-1")
+    assert rt._clarify(run, {}) is not None and seen == [True]  # 1차 분석: 물을 수 있다
+    ready = run.coordination.model_copy(deep=True)
+    ready.draft_ready = True
+    run = rt._save(run, ready)
+    rt._clarify(run, {})
+    assert seen[-1] is False  # 재분석: 새 질문 없음
 
 
 def test_draft_answers_are_not_used_for_scope_judgment():
@@ -676,6 +698,7 @@ def test_draft_without_amounts_holds_with_next_step_instead_of_failing(setup, mo
         if outcome["status"] != "ready":
             break
     assert outcome["status"] == "waiting" and "AI 재분석" in outcome["reason"]
+    assert outcome["run"].coordination.draft_ready  # 금액 미산정 보류도 1차 초안 완료로 본다
 
 
 def test_pm_judgments_override_ai_scope_labels_for_impact_input():

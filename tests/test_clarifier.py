@@ -101,9 +101,10 @@ def test_blocking_gap_is_written_with_grounded_choices_only():
                     {"label": "모름", "evidence_refs": ["SOW-1:4.2"]}]}]})
     coord = run(Clarifier(llm, search=SEARCH), [g])
     q = coord.questions[0]
-    assert q.text == "12월 말 검수일은 변경할 수 없는 확정 일정인가요?"
-    assert q.choices == ["확정 일정이며 변경 불가", "협의해 조정 가능"]  # 근거·제안 없는 것, '모름'은 제외
-    assert q.choice_evidence["확정 일정이며 변경 불가"][0].title == "과업지시서 · 4.2"
+    # 정보가 필요한 에이전트의 질문을 그대로 묻는다(작성 모델이 바꾼 문장을 쓰지 않는다)
+    assert q.text == g.missing == "12월 말 검수일은 확정 일정인가요?"
+    # 예/아니요 질문에는 에이전트가 준 선택지와 예/아니요만 붙는다. 문서 내용을 담은 선택지는 다른 것을 묻게 하므로 뺀다
+    assert q.choices == ["예", "아니요", "협의해 조정 가능"]
     assert (q.gap_ids, q.slot, q.stage) == ([g.gap_id], "deadline_fixed", "agent1")
     assert len(llm.calls) == 1
 
@@ -604,3 +605,60 @@ def test_draft_mode_requires_choices_by_default(monkeypatch):
     assert Clarifier(StubLlm(), search=SEARCH).require_choices is True
     monkeypatch.setattr(settings, "supervisor_draft_mode", False)
     assert Clarifier(StubLlm(), search=SEARCH).require_choices is False
+
+
+
+# ---- 실제 에이전트가 묻는 방식: 묻는 쪽의 질문 그대로, 처음에만, 정리된 것은 다시 묻지 않음 ----
+def test_agent_question_is_asked_as_is_and_unrelated_document_choices_are_dropped():
+    """CR-42: 영향 산정이 '산정 기준이 있나요?'를 물었는데 작성 모델이 '순위 기준은 무엇인가요?'로 바꾸고
+    문서의 순위 요소를 선택지로 붙였던 문제."""
+    g = gap(stage="agent3", slot="need:missing_standard:be", blocking=True,
+            missing="추천 정렬 알고리즘 변경 BE 작업에 적용할 산정 기준이 있나요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "추천 결과 순위에 반영할 기준은 무엇인가요?",
+        "answer_type": "choice", "choices": [{"label": "운영시간", "kind": "fact", "evidence_refs": ["SOW-1:4.2"]},
+                                            {"label": "날씨", "kind": "fact", "evidence_refs": ["SOW-1:4.2"]}]}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.text == "추천 정렬 알고리즘 변경 BE 작업에 적용할 산정 기준이 있나요?"
+    assert q.choices == ["예", "아니요"]
+
+
+def test_long_agent_question_uses_the_shortened_sentence():
+    long = "입장 마감 시간 표시와 휴무일 우선 안내 변경에 대해 양측 승인 권한자가 서명하고 효력일이 도래한 변경합의서가 있나요?"
+    g = gap(blocking=True, missing=long)
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "양측이 서명한 변경합의서가 있나요?",
+                                  "answer_type": "yes_no", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.text == "양측이 서명한 변경합의서가 있나요?" and q.choices == ["예", "아니요"]
+
+
+def test_reanalysis_records_assumptions_instead_of_new_questions():
+    g = gap(blocking=True, assumption_if_unknown="검수일은 확정 일정으로 가정합니다")
+    llm = StubLlm()
+    coord = Clarifier(llm, search=SEARCH).reconcile(CoordinationState(), [g], item_text={}, evidence_context=CONTEXT,
+                                                     ask_new=False)
+    assert coord.questions == [] and not llm.calls and not llm.plan_calls
+    assert [(a.kind, a.text) for a in coord.assumptions] == [("unasked", "검수일은 확정 일정으로 가정합니다")]
+
+
+def test_already_assumed_information_is_not_asked_again_in_draft_mode():
+    from app.orchestration.run_coordination import Assumption
+    g = gap(blocking=True)
+    earlier = Assumption(gap_ids=["other"], slot=g.slot, item_ids=list(g.item_ids), stage="agent1", kind="unasked",
+                         text="검수일은 확정으로 가정")
+    llm = StubLlm()
+    coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g], CoordinationState(assumptions=[earlier]))
+    assert coord.questions == [] and not llm.calls
+    assert [a.text for a in coord.assumptions] == ["검수일은 확정으로 가정"]
+
+
+def test_model_marked_duplicate_of_recorded_assumption_is_not_asked_in_draft_mode():
+    from app.orchestration.run_coordination import Assumption
+    g = gap(blocking=True, slot="sort_rule", missing="추천 정렬 기준은 무엇으로 바꾸나요?")
+    earlier = Assumption(gap_ids=["gap-old"], slot="sort_default", item_ids=["R1"], stage="agent1", kind="unasked",
+                         text="기준이 정해지지 않으면 인기순으로 가정")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing, "answer_type": "choice",
+                                  "choices": [{"label": "인기순", "kind": "answer_form"}, {"label": "평점순", "kind": "answer_form"}],
+                                  "supersedes": ["gap-old"]}]})
+    coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g], CoordinationState(assumptions=[earlier]))
+    assert coord.questions == []
+    assert [a.text for a in coord.assumptions] == ["기준이 정해지지 않으면 인기순으로 가정"]
