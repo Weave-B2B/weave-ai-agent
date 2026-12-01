@@ -73,11 +73,16 @@ REASON_MAX_CHARS = 80
 _WH_WORDS = ("어떤", "어떻게", "무엇", "무슨", "어느", "언제", "어디", "누가", "누구", "몇", "얼마", "왜")
 
 
+_QUESTION_ENDINGS = ("나요", "까요", "습니까", "가요", "는지요")
+_ALTERNATIVE = re.compile(r"아니면|또는|혹은|중 (?:어느|무엇)|(?:나요|까요|가요|습니까)\s*[,，]")
+
+
 def is_yes_no(text: str | None) -> bool:
-    """예/아니요로 답할 질문인가(의문사 없이 '~있나요?/~인가요?'로 끝남). 모델 응답이 없을 때만 쓰는 대체 판단."""
+    """예/아니요로 답할 질문인가(의문사 없이 '~있나요?/~인가요?'로 끝남).
+    '비회원도 되나요, 회원만 되나요?'처럼 둘 중 하나를 고르는 질문은 예/아니요 질문이 아니다."""
     t = (text or "").strip()
-    return t.endswith("?") and not any(w in t for w in _WH_WORDS) and t.rstrip("?").endswith(
-        ("나요", "까요", "습니까", "가요", "는지요"))
+    return (t.endswith("?") and not any(w in t for w in _WH_WORDS) and not _ALTERNATIVE.search(t)
+            and t.rstrip("?").endswith(_QUESTION_ENDINGS))
 
 
 def short_reason(text: str | None) -> str:
@@ -276,6 +281,7 @@ WRITER_SYSTEM = """\
   예: "BE 작업에 적용할 산정 기준이 있나요?"를 "순위에 반영할 기준은 무엇인가요?"로 바꾸지 않습니다.
 - 질문과 선택지는 함께 만듭니다. PM은 선택지를 고르기만 하면 되어야 합니다(화면이 '기타 · 직접 입력'을 붙여 최대 4개).
 - answer_type: 있다/없다·맞다/아니다로 답하는 질문은 yes_no입니다(choices는 비웁니다. 화면이 예/아니요를 붙입니다).
+  "A인가요, B인가요?"처럼 둘 이상 중 하나를 고르는 질문은 yes_no가 아니라 choice이고, 그 A·B를 choices(answer_form)로 씁니다.
   금액·날짜·수량·문구처럼 목록에서 고를 수 없는 값만 free입니다. 그 외에는 choice이고 choices를 2~3개 씁니다.
   서술형 답을 요구하는 질문("어떤 기준을 적용하나요?")은 만들지 않습니다. 고를 수 있는 후보를 choices로 주거나,
   후보가 없으면 yes_no로 확인할 수 있는 질문으로 바꿉니다. 선택지를 하나도 만들 수 없으면 묻지 않아도 됩니다.
@@ -293,6 +299,8 @@ WRITER_SYSTEM = """\
 - candidates의 source는 contract(기준선 계약 문서) 또는 activity(Jira 진행 자료)입니다.
   activity는 진행 상황 참고 자료입니다. 화면·기능 이름(에픽)이나 이미 완료·진행 중인 작업을 선택지로 제시하는 데 쓰고, 계약 범위의 근거로 쓰지 않습니다.
 - candidates가 이미 답을 분명히 담고 있으면 action=resolved, resolved_answer에 그 내용을, resolved_refs에 ref를 씁니다.
+  resolved_answer는 agent_question(또는 missing)에 대한 직접적인 답이어야 합니다. 같은 기능·단어가 나올 뿐 묻는 것에
+  답하지 않는 문서(예: 공수 산정 기준을 묻는데 추천 순위 요소를 설명하는 조항)는 답이 아니므로 ask입니다.
   contract로는 can_resolve_with_docs, activity로는 can_resolve_with_activity가 true일 때만 resolved로 씁니다.
   둘 다 false면(고객 의도 등 사람만 아는 정보) 항상 ask입니다.
   확실하지 않으면 action=ask입니다.
@@ -436,8 +444,8 @@ class Clarifier:
             labels = gap.suggested_options
         if agent_yes_no and len(labels) < 2:
             labels = list(YES_NO_CHOICES) + [l for l in labels if l not in YES_NO_CHOICES]  # 선택지 하나만 보이지 않게
-        elif not labels and ((draft.answer_type == "yes_no") if draft else is_yes_no(gap.agent_question or gap.lead.missing)):
-            labels = list(YES_NO_CHOICES)  # 서술형 대신 예/아니요로 고르게 한다
+        elif not labels and is_yes_no(text or gap.agent_question or gap.lead.missing):
+            labels = list(YES_NO_CHOICES)  # 화면에 보일 질문이 예/아니요 질문일 때만 예/아니요를 붙인다
         labels = labels[:MAX_QUESTION_CHOICES]
         return labels, {k: v for k, v in evidence.items() if k in labels}
 
@@ -591,6 +599,12 @@ class Clarifier:
                 break
             text = self._question_text(gap, draft, recheck=gap.key in rechecks)
             labels, choice_evidence = self._choices(gap, draft, allowed, to_evidence, text)
+            written = draft.question.strip() if draft and is_question_sentence(draft.question) else None
+            if not labels and written and written != text and is_single_fact(written):
+                # 에이전트 질문에 맞는 선택지를 만들 수 없으면, 작성 모델이 같은 뜻으로 고쳐 쓴 질문과 그 선택지를 함께 쓴다
+                alt = self._choices(gap, draft, allowed, to_evidence, written)
+                if alt[0]:
+                    text, (labels, choice_evidence) = written, alt
             if not labels and draft is not None and draft.answer_type != "free" and self.require_choices:
                 # 고를 선택지를 하나도 만들 수 없는 질문은 PM에게 서술형으로 묻지 않고 가정으로 두고 진행한다
                 key = _item_slot_key(gap.item_ids, gap.slot)
