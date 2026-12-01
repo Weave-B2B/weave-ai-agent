@@ -10,7 +10,7 @@ from app.agents.agent3.contracts import ProvisionalAgent3Output, WorkbookReferen
 from app.agents.agent3.effort_questions import FIELD_PREFIX, RATE_GRADE_PREFIX, has_unresolved_effort_questions
 from app.agents.agent3.prompts import effort_standard, prompt_version_for_card
 from app.kb.loader import rate_cards
-from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments, Reestimate
+from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments, FullReestimationRequired, Reestimate
 from app.agents.agent3.orchestrator_adapter import Agent3CaseSnapshot
 from app.agents.agent3.workflow import WorkflowConflict, _hash, _rate_hash
 from app.tools.calculation_snapshot import validate_output_pricing
@@ -597,8 +597,13 @@ class RunSupervisorRuntime:
                     raise InvalidStateTransition("First estimation requires all targets")
                 view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
             else:
-                view = tools.reestimate(view["session_id"], Reestimate(state_revision=view["state_revision"],
-                    input=current, item_ids=choice.args["item_ids"]))
+                try:
+                    view = tools.reestimate(view["session_id"], Reestimate(state_revision=view["state_revision"],
+                        input=current, item_ids=choice.args["item_ids"]))
+                except FullReestimationRequired:
+                    # 답변·판단처럼 요청 전체에 걸린 입력이 바뀌면 일부 항목만 다시 산정할 수 없다(재분석에서 흔함).
+                    # 실행을 실패시키지 않고 전체 항목을 다시 산정한다
+                    view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
         else:
             if view and previous != current:
                 raise InvalidStateTransition("Re-estimate changed inputs before drafting")
