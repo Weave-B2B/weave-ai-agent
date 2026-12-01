@@ -1,8 +1,8 @@
 {
-  "recorded_at": "2026-11-27",
+  "recorded_at": "2026-11-30",
   "schema_path": "schema/schemas.py",
   "schema_version": "0.3.0",
-  "schema_sha256": "a8c493144e22c1d61c96227a28a0255132e9f4d647e3822f453bdf4a07f6eaa9",
+  "schema_sha256": "f7ea8d6eb656862fef3d59586d5c7fc41ee6f253b92773a0a32c4b31ec603ac1",
   "source_commit": "aff0a109f08a94e949f48f11c94e96a9ced34040",
   "dataset_baseline": {
     "manifest_path": "eval/dataset/manifest.json",
@@ -49,6 +49,10 @@
     {
       "commit": "feat/#20-clarifier-evidence-ref",
       "summary": "InfoGap 추가, Agent1·2·3 출력에 gaps 선택 필드, Question.assumption_if_unknown 선택 필드 추가 (기존 필드 변경 없음)"
+    },
+    {
+      "commit": "fix/#20-clarifier-followup-questions",
+      "summary": "Agent 3 Line에 grade와 role_rate_id 선택 필드를 추가해 적용 단가 행을 전달"
     }
   ]
 }

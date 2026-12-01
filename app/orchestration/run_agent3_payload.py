@@ -23,6 +23,7 @@ class Agent3Source(_M):
     quote_links: dict[str, list[str]] = Field(default_factory=dict)
     rate_hash: str
     effort_hash: str
+    effort_prompt_version: str | None = None
     policy_hash: str | None = None
     pm_edit_id: str | None = None
     calculation_context_revision: int | None = None

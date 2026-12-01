@@ -67,7 +67,7 @@ def test_progress_estimates_and_done_tasks():
     est = {e["task"]: e for e in data["estimates"]}
     # 계획 9/14~10/8 근무일 16일(추석·개천절 대체공휴일 제외) × 8h = 128h, 진척률 90% → 12.8h → 13h
     assert est["로그인·상품 목록/상세 API"] == {"task": "로그인·상품 목록/상세 API", "basis": "progress", "progress": 0.9,
-                                           "planned_hours": 128.0, "remaining_hours": 13.0}
+                                           "planned_hours": 128.0, "remaining_hours": 13.0, "row": 12, "role": "BE"}
     assert est["결함 수정 (BE)"]["basis"] == "direct" and est["결함 수정 (BE)"]["remaining_hours"] == 24
     assert {e["task"] for e in data["estimates"] if e["basis"] == "done"} == {"착수·요구사항 확정 (M1)", "화면 설계", "기능 설계 승인 (M2)"}
     names = {t["name"] for t in data["tasks"]}
@@ -360,3 +360,28 @@ def test_empty_inline_string_cell_is_read_as_blank():
                 body = body.replace(b"</row>", b'<c r="Z1" t="inlineStr"/></row>', 1)
             z.writestr(info, body)
     assert parse_workbook(out.getvalue())["format"] == "wbs-v1"
+
+
+def test_optional_staffing_grade_does_not_shift_month_or_capacity():
+    sheets = _sheets(example_bytes())
+    before = wbs_workbook.parse(sheets)
+    edited = []
+    at_staffing_table = False
+    for row, cells in sheets["인력 투입 계획"]:
+        if wbs_workbook._cell(cells, "A") == "담당자":
+            at_staffing_table = True
+            value = "등급"
+        else:
+            value = "미들" if at_staffing_table and wbs_workbook._cell(cells, "B") == "BE" else ""
+        if at_staffing_table and wbs_workbook._cell(cells, "A") == "월별 투입규모 합계":
+            at_staffing_table = False
+        if at_staffing_table:
+            cells = {wbs_workbook._column(i if i < 2 else i + 1): cells[column]
+                     for i in range(16) if (column := wbs_workbook._column(i)) in cells}
+            cells["C"] = (value, False)
+        edited.append((row, cells))
+    sheets["인력 투입 계획"] = edited
+    after = wbs_workbook.parse(sheets)
+    assert after["staffing"] == before["staffing"]
+    assert after["tasks"] == before["tasks"]
+    assert any(person.get("grade") == "MID" for person in after["people"])

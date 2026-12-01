@@ -386,6 +386,9 @@ class EffortRule(_M):
     version: str = Field(min_length=1, max_length=256)
 
 
+RateGrade = Literal["UNSPECIFIED", "JUNIOR", "MID", "SENIOR"]
+
+
 class Line(_M):
     task: str
     item_ids: list[str]
@@ -393,6 +396,8 @@ class Line(_M):
     md: float = Field(ge=0, description="0.25 MD 단위. 0 허용. PM 시간 수정 포함")
     assumption: str = ""
     effort_rule: EffortRule | None = None
+    grade: RateGrade | None = None
+    role_rate_id: str | None = None
     billable: bool = True
 
 
