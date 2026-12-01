@@ -521,6 +521,41 @@ def test_pm_answer_after_impact_researches_reestimates_and_drafts_same_run(setup
     assert len(workers.agent2.calls) == 2 and len(draft.calls) == 1
 
 
+def test_partial_reestimate_falls_back_to_full_estimate_when_shared_inputs_changed(setup, monkeypatch):
+    """재분석에서 총괄이 일부 항목만 다시 산정하라고 골라도, 답변처럼 요청 전체 입력이 바뀌었으면 실패하지 않고 전체를 다시 산정한다."""
+    from app.agents.agent3.contracts import Agent3Need
+    from app.agents.agent3.orchestration import Agent3Orchestration, FullReestimationRequired
+    state, workers, decisions, draft = setup
+    original = workers.agent3.run
+    inputs = []
+    def need_once(inp):
+        inputs.append(inp.model_copy(deep=True))
+        out = original(inp)
+        if len(inputs) == 1:
+            out.status = "NEEDS_INPUT"
+            out.needs = [Agent3Need(kind="client_input", item_ids=["CR-A-001-1"], topic="사진 업로드 재사용 가능 여부")]
+        return out
+    workers.agent3.run = need_once
+    waiting = runtime(setup).run("run-1", expected_revision=0)["run"]
+    qid = waiting.coordination.questions[0].question_id
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=waiting.state.state_revision,
+        operation_id="reuse-answer", question_id=qid, answer="재사용할 수 있습니다", answered_by="pm"))
+    calls = []
+    def refuse_partial(self, *args, **kwargs):
+        calls.append(1)
+        raise FullReestimationRequired("global or other-item changes require reestimating all items")
+    monkeypatch.setattr(Agent3Orchestration, "reestimate", refuse_partial)
+    followup = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "답변 반영"},
+        {"action": "estimate_impact", "args": {"item_ids": ["CR-A-001-3"]}, "reason": "일부만 재산정"},
+        {"action": "draft_documents", "args": {"item_ids": ["CR-A-001-1", "CR-A-001-3"], "kind": "negotiation_email"}, "reason": "초안"},
+    ])
+    resumed = RunSupervisorRuntime(state, workers, followup, draft).run("run-1")
+    assert resumed["status"] == "waiting_final_review", resumed.get("reason")
+    assert calls, "일부 재산정 경로를 지나야 한다"
+    assert len(inputs) == 2 and inputs[-1].answers[0].question_id == qid  # 전체 항목으로 다시 산정했다
+
+
 def test_optional_agent3_suggestion_does_not_restart_pm_round(setup):
     original = setup[1].agent3.run
     def with_suggestion(inp):
