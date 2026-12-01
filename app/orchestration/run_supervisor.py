@@ -7,7 +7,9 @@ from uuid import uuid4
 
 from app.agents.agent2.orchestrator_adapter import Agent2CaseSnapshot, Agent2OrchestratorAdapter, SCOPE_INTENTS
 from app.agents.agent3.contracts import ProvisionalAgent3Output, WorkbookReference
-from app.agents.agent3.effort import load_effort_rules
+from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, has_unresolved_effort_questions
+from app.agents.agent3.prompts import effort_standard, prompt_version_for_card
+from app.kb.loader import rate_cards
 from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments, Reestimate
 from app.agents.agent3.orchestrator_adapter import Agent3CaseSnapshot
 from app.agents.agent3.workflow import _hash, _rate_hash
@@ -317,11 +319,18 @@ class RunSupervisorRuntime:
             a3_current = (a3.source.rate_card_id == original.rate_card_id
                           and a3.source.calculation_context_revision == original.calculation_context_revision
                           and a3.source.rate_hash == _rate_hash(original.rate_card_id)
-                          and a3.source.effort_hash == _hash(load_effort_rules())
+                          and a3.source.effort_hash == _hash(effort_standard(rate_cards()[original.rate_card_id]))
                           and a3.source.a1_result_id == run.state.agents["agent1"].current_result_id
                           and a3.source.a2_result_id == run.state.agents["agent2"].current_result_id
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
                           and a3.source.quote_links == run.coordination.quote_links)
+        if a3_current and a3.documents:
+            grade_pending = has_unresolved_effort_questions(a3, RATE_GRADE_PREFIX)
+            if grade_pending or has_unresolved_effort_questions(a3):
+                coord = run.coordination.model_copy(deep=True)
+                coord.hold_reason = ("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요." if grade_pending else
+                                     "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요.")
+                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
         if a3_current and a3.documents and not any(n.blocking for n in a3.needs):
             self._validate_review_pricing(a3)
             target = ReviewBundle(result_ids={s: a.current_result_id for s, a in run.state.agents.items()},
@@ -509,7 +518,7 @@ class RunSupervisorRuntime:
                 or source.calculation_context_revision != run_inputs.calculation_context_revision
                 or previous.workbook_source_pinned != current.workbook_source_pinned
                 or previous.workbook_source != current.workbook_source)
-            if not context_changed and source.rate_hash == _rate_hash(rate) and source.effort_hash == _hash(load_effort_rules()):
+            if not context_changed and source.rate_hash == _rate_hash(rate) and source.effort_hash == _hash(effort_standard(rate_cards()[rate])):
                 view = tools.restore_result(previous, _as(ProvisionalAgent3Output, old.model_dump()).model_dump(),
                     {k: d.model_dump(mode="json") for k, d in old.documents.items()},
                     rate_hash=source.rate_hash, effort_hash=source.effort_hash)
@@ -540,7 +549,8 @@ class RunSupervisorRuntime:
         raw["source"] = Agent3Source(a1_result_id=run.state.agents["agent1"].current_result_id,
             a2_result_id=run.state.agents["agent2"].current_result_id, answer_ids=[a.answer_id for a in inp.answers],
             rate_card_id=rate, quote_links=run.coordination.quote_links, rate_hash=_rate_hash(rate),
-            effort_hash=_hash(load_effort_rules()), policy_hash=(raw.get("pricing") or {}).get("policy_hash"),
+            effort_hash=_hash(effort_standard(rate_cards()[rate])), effort_prompt_version=prompt_version_for_card(rate_cards()[rate]),
+            policy_hash=(raw.get("pricing") or {}).get("policy_hash"),
             pm_edit_id=old.source.pm_edit_id if old and old.source else None,
             calculation_context_revision=run_inputs.calculation_context_revision,
             workbook_source_pinned=current.workbook_source_pinned,
@@ -574,12 +584,16 @@ class RunSupervisorRuntime:
         run = self.state.get_coordinated_run(request.run_id)
         output = self._result(run, "agent3", Agent3RunOutput)
         if request.decision == "approve" and output:
+            if has_unresolved_effort_questions(output, RATE_GRADE_PREFIX):
+                raise InvalidStateTransition("투입 인력 등급을 확인하고 재산정해 주세요.", run_id=request.run_id)
+            if has_unresolved_effort_questions(output):
+                raise InvalidStateTransition("추가 공수 조건을 확인하고 재산정해 주세요.", run_id=request.run_id)
             self._validate_review_pricing(output)
         if output and output.source:
             original = self.state.get_inputs(request.run_id)
             if (output.source.rate_card_id != original.rate_card_id
                     or output.source.calculation_context_revision != original.calculation_context_revision
                     or output.source.rate_hash != _rate_hash(output.source.rate_card_id)
-                    or output.source.effort_hash != _hash(load_effort_rules())):
+                    or output.source.effort_hash != _hash(effort_standard(rate_cards()[output.source.rate_card_id]))):
                 raise InvalidStateTransition("산정 기준이 변경되었습니다. 재산정 후 검토해 주세요.", run_id=request.run_id)
         return self.state.final_review(request)

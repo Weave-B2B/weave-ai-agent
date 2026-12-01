@@ -165,7 +165,7 @@ def test_changed_effort_rules_block_approval(workflow, a3_input, monkeypatch):
     view = workflow.prepare(a3_input)
     changed = load_effort_rules()
     changed["version"] = "changed"
-    monkeypatch.setattr(workflow_module, "load_effort_rules", lambda: changed)
+    monkeypatch.setattr(workflow_module, "effort_standard", lambda _card: changed)
     with pytest.raises(WorkflowConflict, match="changed"):
         workflow.review(view["session_id"], review_request(view))
 

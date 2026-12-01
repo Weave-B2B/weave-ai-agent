@@ -14,8 +14,11 @@ from pydantic import Field, field_validator
 
 from app.agents.agent3.contracts import (ProvisionalAgent3Input, upstream_ids, Agent3Need,
     ProvisionalAgent3Output as Agent3Output, ProvisionalEstimate as Estimate, PricingSnapshot)
+from app.agents.agent3.effort_questions import FIELD_PREFIX, effort_questions
 from app.agents.agent3.guards import finalize_estimates
-from app.agents.agent3.effort import load_effort_rules
+from app.agents.gaps import gaps_from_output
+from app.agents.agent3.prompts import effort_standard
+from app.kb.loader import rate_cards
 from app.agents.agent3.workflow import (
     _Request, _hash, _rate_hash, DraftNarrative, WorkflowConflict,
 )
@@ -99,7 +102,8 @@ def _request_pricing(out, rate_id, previous=None):
     out.pricing, out.schedule_detail, out.plan_detail = None, None, None
     if not out.estimates or any(e.status != "draft" or e.totals is None for e in out.estimates):
         return out
-    lines = [{"key": f"E{n + 1}L{m + 1}", "role": line.role, "md": line.md}
+    lines = [{"key": f"E{n + 1}L{m + 1}", "role": line.role, "md": line.md,
+              **({"role_rate_id": line.role_rate_id} if line.role_rate_id else {})}
              for n, e in enumerate(out.estimates) for m, line in enumerate(e.lines)]
     before = None if previous is None else {"total_md": getattr(previous, "total_md", None),
                                             "supply_amount": previous.supply_amount}
@@ -159,6 +163,13 @@ def _finalize_partial(out, rate_id, previous=None):
         for question in piece.questions:
             question.question_id += f"-{n}"
             out.questions.append(question)
+    if any(line.effort_prediction is not None for e in out.estimates for line in e.lines):
+        out.questions = [q for q in out.questions if not (q.field or "").startswith(FIELD_PREFIX)]
+        out.questions.extend(effort_questions(out.context.case_id, (
+            (line.item_ids, line.shared_work_key, line.effort_prediction)
+            for estimate in out.estimates for line in estimate.lines
+        )))
+        out.gaps = []
     out.status = "NEEDS_INPUT" if any(q.blocking and q.status in ("open", "answered") for q in out.questions) or any(n.blocking for n in out.needs) else "IMPACT_DRAFT_READY" if out.estimates else "NOT_REQUIRED"
     # Identity follows the question's meaning and scope, never its list position.
     questions = {}
@@ -175,6 +186,7 @@ def _finalize_partial(out, rate_id, previous=None):
             questions[q.question_id] = q
     out.questions = list(questions.values())
     out = Agent3Output.model_validate(out.model_dump())
+    out.gaps = gaps_from_output("agent3", out)
     # 그룹별 계산이 끝난 뒤 요청 전체 집계를 한 번만 다시 만든다(부분 재산정·재계산 포함).
     return Agent3Output.model_validate(_request_pricing(out, rate_id, previous).model_dump())
 
@@ -208,7 +220,8 @@ def _combine(estimates: list[Estimate]) -> list[Estimate]:
             key = line.shared_work_key
             if key and key in shared:
                 old = shared[key]
-                if (old.task, old.role, old.md, old.assumption) != (line.task, line.role, line.md, line.assumption):
+                if (old.task, old.role, old.md, old.assumption, old.effort_prediction, old.role_rate_id) != (
+                        line.task, line.role, line.md, line.assumption, line.effort_prediction, line.role_rate_id):
                     raise ValueError("shared work key has conflicting task, role, MD or assumption")
                 old.item_ids = sorted(set(old.item_ids + line.item_ids))
             else:
@@ -335,11 +348,11 @@ class Agent3Orchestration:
                     # An earlier request revision finished after a newer one; keep the newer one current.
                     self._sessions[sid] = {"input": inp, "impact": out, "deferred": deferred,
                         "state_revision": 1, "documents": {}, "approval": None, "history": [],
-                        "rate_hash": before, "effort_hash": _hash(load_effort_rules()), "last_review": None}
+                        "rate_hash": before, "effort_hash": _hash(effort_standard(rate_cards()[inp.rate_card_id])), "last_review": None}
                     return self.get(sid)
             self._sessions[sid] = {"input": inp, "impact": out, "deferred": deferred,
                 "state_revision": 1, "documents": {}, "approval": None, "history": [],
-                "rate_hash": before, "effort_hash": _hash(load_effort_rules()), "last_review": None,
+                "rate_hash": before, "effort_hash": _hash(effort_standard(rate_cards()[inp.rate_card_id])), "last_review": None,
                 "processed_item_ids": list(inp.target_item_ids)}
             self._current[key] = sid
             return self.get(sid)
@@ -371,7 +384,7 @@ class Agent3Orchestration:
         the stored upstream result IDs and answer IDs, never from a new prompt.
         """
         inp, allowed, deferred = self._selection(raw)
-        if rate_hash != _rate_hash(inp.rate_card_id) or effort_hash != _hash(load_effort_rules()):
+        if rate_hash != _rate_hash(inp.rate_card_id) or effort_hash != _hash(effort_standard(rate_cards()[inp.rate_card_id])):
             raise WorkflowConflict("stored standards changed; full re-estimation required")
         out = Agent3Output.model_validate(impact)
         if out.context != inp.context or sorted(i for e in out.estimates for i in e.item_ids) != sorted(allowed):
@@ -451,15 +464,15 @@ class Agent3Orchestration:
     def recalculate(self, sid, req: Recalculate):
         with self._lock:
             s = self._load(sid, req.state_revision, standards=False)
-            if s["effort_hash"] != _hash(load_effort_rules()):
+            if s["effort_hash"] != _hash(effort_standard(rate_cards()[s["input"].rate_card_id])):
                 raise WorkflowConflict("effort rules changed; start a new estimation")
             out = s["impact"].model_copy(deep=True)
             rows = {f"{n}:{m}": line for n, e in enumerate(out.estimates) for m, line in enumerate(e.lines)}
             if len({e.work_id for e in req.edits}) != len(req.edits):
                 raise ValueError("duplicate work edits")
             for edit in req.edits:
-                if edit.work_id not in rows or edit.md * 2 % 1:
-                    raise ValueError("unknown work or MD not in 0.5 steps")
+                if edit.work_id not in rows or edit.md * 4 % 1:
+                    raise ValueError("unknown work or MD not in 0.25 steps")
                 rows[edit.work_id].md = edit.md
             rate_id = req.rate_card_id or s["input"].rate_card_id
             rate_hash = _rate_hash(rate_id)

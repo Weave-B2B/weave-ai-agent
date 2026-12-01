@@ -14,6 +14,16 @@ import httpx
 from app.indexing.backend import TOKEN_HEADER
 
 ROLES = {"PM", "UX", "FE", "BE", "QA"}
+GRADE_LABELS = {"UNSPECIFIED": "등급 미구분", "JUNIOR": "초급", "MID": "중급", "SENIOR": "고급"}
+_GRADE_ALIASES = {"주니어": "JUNIOR", "초급": "JUNIOR", "미들": "MID", "미드": "MID", "중급": "MID",
+                  "시니어": "SENIOR", "고급": "SENIOR", "MIDDLE": "MID", "등급미구분": "UNSPECIFIED",
+                  "미구분": "UNSPECIFIED"}
+
+
+def normalize_grade(raw: str) -> str | None:
+    key = "".join(raw.split()).upper()
+    return key if key in GRADE_LABELS else _GRADE_ALIASES.get(key)
+
 
 
 class BackendRateError(RuntimeError):
@@ -91,17 +101,32 @@ def to_card(resp: dict) -> dict:
     """백엔드 RateCardResponse → loader.rate_cards() 딕셔너리 포맷."""
     currency = resp.get("rateCurrency", "KRW")
     unit = f"{currency}/MD"
-    rates = {}
-    for r in resp.get("roleRates", []):
-        role_code = r.get("jobRoleCode")
-        if role_code in ROLES:
-            rates[role_code] = {
-                "cost": _rate_number(r.get("internalRate")),
-                "price": _rate_number(r.get("sellingRate")),
-                "unit": unit,
-                "currency": currency,
-                "vat_included": False
-            }
+    by_role = {}
+    for row in resp.get("roleRates", []):
+        role = row.get("jobRoleCode")
+        if role not in ROLES:
+            continue
+        grade = row.get("grade") or "UNSPECIFIED"
+        if grade not in GRADE_LABELS:
+            raise BackendRateError(f"지원하지 않는 단가표 등급: {grade}")
+        by_role.setdefault(role, []).append({
+            "grade": grade,
+            "role_rate_id": row.get("roleRateId"),
+            "cost": _rate_number(row.get("internalRate")),
+            "price": _rate_number(row.get("sellingRate")),
+            "unit": unit,
+            "currency": currency,
+            "vat_included": False,
+        })
+    rates = {
+        role: {key: value for key, value in single[0].items() if key not in ("role_rate_id", "grade")}
+        for role, single in by_role.items() if len(single) == 1
+    }
+    has_grades = any(len(rows) > 1 or rows[0]["grade"] != "UNSPECIFIED" for rows in by_role.values())
+    if has_grades:
+        for rows in by_role.values():
+            if any(not row["role_rate_id"] for row in rows) or len({row["grade"] for row in rows}) != len(rows):
+                raise BackendRateError("단가표의 직군별 등급과 단가 행 ID를 확인해주세요.")
     return {
         "unit": unit,
         "currency": currency,
@@ -110,5 +135,6 @@ def to_card(resp: dict) -> dict:
         "hours_per_md": str(resp["hoursPerMd"]) if resp.get("hoursPerMd") is not None else None,
         "rate_card_version_no": resp.get("rateCardVersionNo"),
         "rate_effective_date": resp.get("rateEffectiveDate"),
-        "rates": rates
+        "rates": rates,
+        **({"grade_rates": by_role} if has_grades else {}),
     }

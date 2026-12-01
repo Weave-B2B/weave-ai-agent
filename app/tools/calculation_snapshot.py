@@ -72,8 +72,12 @@ def validate_output_pricing(output, *, require_confirmed=False, current=True):
     rate = output.source.rate_card_id if getattr(output, 'source', None) else output.estimates[0].rate_card_id
     validate_pricing(output.pricing, rate, require_confirmed=require_confirmed, current=current)
     p = output.pricing.model_dump()
-    expected = sorted((x['role'], Decimal(str(x['md']))) for x in p['inputs']['request']['lines'])
-    actual = sorted((x.role, Decimal(str(x.md))) for e in output.estimates for x in e.lines)
+    actual_lines = [line for estimate in output.estimates for line in estimate.lines]
+    priced_lines = p['inputs']['request']['lines']
+    uses_grade_rates = any(line.role_rate_id for line in actual_lines)
+    expected = sorted((x['role'], Decimal(str(x['md'])),
+                       (x.get('role_rate_id') or '') if uses_grade_rates else '') for x in priced_lines)
+    actual = sorted((x.role, Decimal(str(x.md)), x.role_rate_id or '') for x in actual_lines)
     if expected != actual or p['inputs'].get('project_id') != output.context.project_id:
         raise ToolInputError('산정 항목과 계산 입력이 다릅니다. 재계산해주세요.')
     validate_plan(getattr(output, 'plan_detail', None), rate)

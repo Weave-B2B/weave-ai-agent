@@ -230,8 +230,10 @@ def parse(sheets: dict) -> dict:
         raise ToolInputError("1 MD 기준 시간은 0보다 커야 합니다.")
     head, rows = _table(sheets["인력 투입 계획"], lambda a, c: a == "담당자" and "직군" in _cell(c, "B"),
                         "인력 투입 계획", stop_labels=("월별 투입규모 합계",))
-    cols = []  # C열부터 빈 칸 전까지가 월 열이다(오른쪽 안내 문구는 빈 열 하나를 띄운다)
-    for i in range(2, 2 + MAX_MONTHS + 1):
+    grade_column = _key(_cell(head, "C")) == "등급"
+    first_month = 3 if grade_column else 2
+    cols = []  # 직군·선택 등급 열 다음부터 빈 칸 전까지가 월 열이다.
+    for i in range(first_month, first_month + MAX_MONTHS + 1):
         col = _column(i)
         if not _cell(head, col):
             break
@@ -241,17 +243,23 @@ def parse(sheets: dict) -> dict:
     months = [_month(_cell(head, c), f"인력 투입 계획 {c}열 제목") for c in cols]
     if months != sorted(set(months)) or any((b[0] * 12 + b[1]) - (a[0] * 12 + a[1]) != 1 for a, b in zip(months, months[1:])):
         raise ToolInputError("인력 투입 계획의 월은 빠짐없이 순서대로 적어주세요.")
+    from app.kb.backend_rates import normalize_grade
+
     people, rates = [], {}
     for row, cells in rows:
         name = _cell(cells, "A")
         if not name:
-            if any(_cell(cells, c) for c in ["B", *cols]):
+            if any(_cell(cells, c) for c in ["B", *(["C"] if grade_column else []), *cols]):
                 raise ToolInputError(f"인력 투입 계획 {row}행: 담당자가 없습니다.")
             continue
         if name in rates:
             raise ToolInputError(f"인력 투입 계획 {row}행: 담당자가 중복되었습니다.")
         rates[name] = [_ratio(_cell(cells, c), f"인력 투입 계획 {row}행 {c}열 투입률") for c in cols]
-        people.append({"name": name, "role": _cell(cells, "B")})
+        raw_grade = _cell(cells, "C") if grade_column else ""
+        grade = normalize_grade(raw_grade) if raw_grade else None
+        if raw_grade and grade is None:
+            raise ToolInputError(f"인력 투입 계획 {row}행 등급을 확인해주세요.")
+        people.append({"name": name, "role": _cell(cells, "B"), **({"grade": grade} if grade else {})})
 
     exceptions = []
     if "휴무" in sheets:
@@ -296,6 +304,7 @@ def parse(sheets: dict) -> dict:
     if len(names) != len(set(names)):
         raise ToolInputError("WBS 작업명은 중복될 수 없습니다.")
 
+    roles = {person["name"]: person["role"] for person in people}
     tasks, estimates, done, periods = [], [], set(), []
     for row, name, cells in raw:
         owner = _cell(cells, "B")
@@ -321,7 +330,8 @@ def parse(sheets: dict) -> dict:
             if direct and _number(direct, f"WBS {row}행 남은 시간") > 0:
                 raise ToolInputError(f"WBS {row}행: 완료된 작업에 남은 시간이 있습니다.")
             done.add(name)
-            estimates.append({"task": name, "basis": "done", "progress": 1.0, "remaining_hours": 0.0})
+            estimates.append({"task": name, "basis": "done", "progress": 1.0, "remaining_hours": 0.0,
+                              "row": row, "role": roles.get(owner)})
             continue
         if not owner:
             raise ToolInputError(f"WBS {row}행: 담당자가 없습니다.")
@@ -330,14 +340,16 @@ def parse(sheets: dict) -> dict:
         periods.append((row, name, owner, plan_start, plan_end, bool(direct)))
         if direct:
             remaining = _number(direct, f"WBS {row}행 남은 시간")
-            estimates.append({"task": name, "basis": "direct", "progress": progress, "remaining_hours": remaining})
+            estimates.append({"task": name, "basis": "direct", "progress": progress, "remaining_hours": remaining,
+                              "row": row, "role": roles.get(owner)})
         else:
             planned = sum((cap.hours(owner, plan_start + timedelta(days=i)) for i in range((plan_end - plan_start).days + 1)), Decimal(0))
             if planned <= 0:
                 raise ToolInputError(f"WBS {row}행: 계획 기간에 {owner}의 투입 시간이 없어 남은 시간을 추정할 수 없습니다. 남은 시간을 직접 입력해주세요.")
             remaining = _half_up(planned * (Decimal(1) - Decimal(str(progress))))
             estimates.append({"task": name, "basis": "progress", "progress": progress,
-                              "planned_hours": float(planned), "remaining_hours": remaining})
+                              "planned_hours": float(planned), "remaining_hours": remaining,
+                              "row": row, "role": roles.get(owner)})
         tasks.append({"name": name, "owner": owner, "remaining_hours": remaining, "predecessors": preds,
                       "plan_end": plan_end and plan_end.isoformat()})
     # 월 투입률은 담당자 전체의 가용시간이다. 겹친 각 작업에 전부 중복 배정하지 않는다.
@@ -387,7 +399,8 @@ def parse(sheets: dict) -> dict:
         "format": FORMAT,
         "tasks": tasks,
         "people": [{"name": p["name"], "role": p["role"], "daily_hours": start_rates[p["name"]],
-                    "available_from": start.isoformat()} for p in people],
+                    "available_from": start.isoformat(), **({"grade": p["grade"]} if "grade" in p else {})}
+                   for p in people],
         "calendar": calendar,
         "staffing": staffing,
         "estimates": estimates,
