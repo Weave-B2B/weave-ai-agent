@@ -43,11 +43,17 @@ def continue_run(req: OrchestrationRequest) -> str:
     services = build_run_supervisor_services(req.actor_member_id)
     svc = next(services)
     try:
-        outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
+        try:
+            outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
+        except StateRevisionConflict:
+            # 요청 이후 상태가 바뀌었다(앞선 시도가 일부 진행했거나 다른 요청이 먼저 진행). 건너뛰면 run이 멈출 수 있으므로
+            # 최신 상태에서 이어 간다. 이미 대기 지점이거나 다른 실행이 점유 중이면 runtime이 바로 돌아온다.
+            log.info("요청 리비전 이후 상태가 바뀌어 최신 상태에서 이어 감 run=%s revision=%s", req.run_id, req.expected_state_revision)
+            outcome = svc.runtime.run(req.run_id)
         log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
         return outcome["status"]
     except StateRevisionConflict:
-        log.info("다른 실행이 먼저 진행해 건너뜀 run=%s revision=%s", req.run_id, req.expected_state_revision)
+        log.info("다른 실행과 겹쳐 이번 요청은 끝냄 run=%s", req.run_id)
         return "skipped"
     except InvalidStateTransition as exc:
         log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc)

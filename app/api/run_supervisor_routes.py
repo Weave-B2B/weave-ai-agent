@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.run_routes import actor_member_id
 from app.agents.base import AgentFailure
 from app.orchestration.run_coordination import (
-    AnswerQuestion, FinalReviewDecision, PMQuestion, ReviewBundle,
+    AnswerQuestion, Assumption, FinalReviewDecision, PMQuestion, ReviewBundle,
     ResumeRun,
 )
 from app.orchestration.run_state import RunStateSnapshot
@@ -51,6 +51,7 @@ class SupervisorView(BaseModel):
     questions: list[PMQuestion]
     documents: dict
     review_bundle: ReviewBundle | None = None
+    assumptions: list[Assumption] = Field(default_factory=list)
 
 
 def get_services(actor: str = Depends(actor_member_id)):
@@ -69,7 +70,8 @@ def view(backend, run_id, *, status="ready", action=None, reason=None):
         documents = backend.get_result(run_id, result.current_result_id).result_payload.get("documents", {})
     # Do not expose execution lease tokens or internal host state to a browser.
     return SupervisorView(status=status, action=action, reason=reason, state=run.state,
-                          questions=run.coordination.questions, documents=documents, review_bundle=run.review_bundle)
+                          questions=run.coordination.questions, documents=documents, review_bundle=run.review_bundle,
+                          assumptions=run.coordination.assumptions)
 
 
 @router.get("", response_model=SupervisorView)
@@ -78,7 +80,9 @@ def get_supervisor(run_id: str, svc: RunSupervisorServices = Depends(get_service
     status = {"COMPLETED": "completed", "WAITING_INPUT": "waiting_input",
               "WAITING_PM_REVIEW": "waiting_final_review", "FAILED": "error"}.get(state.status, "ready")
     if any(agent.status == "RUNNING" for agent in state.agents.values()):
-        status = "running"
+        # 점유 기한이 지난 실행은 진행 중이 아니다(비정상 종료). 다음 이어 실행이 회수하도록 ready로 둔다
+        from app.orchestration.run_supervisor import active_executions
+        status = "running" if active_executions(svc.backend.get_coordinated_run(run_id).executions) else status
     return view(svc.backend, run_id, status=status)
 
 

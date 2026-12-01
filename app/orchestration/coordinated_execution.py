@@ -34,9 +34,10 @@ class CoordinatedAgentRunner:
         if expected_revision is not None and initial.state_revision != expected_revision:
             raise StateRevisionConflict("Run changed after tool selection", run_id=run_id,
                 expected_revision=expected_revision, actual_revision=initial.state_revision)
+        # 앞선 실행이 비정상 종료해 점유 기한이 지난 경우에만 백엔드가 회수를 허용한다(기한 전이면 거부)
         acquired = self._write(self.state.acquire_execution, AcquireExecution(
             run_id=run_id, agent_type=agent_type, expected_state_revision=initial.state_revision,
-            operation_id=uuid4().hex))
+            operation_id=uuid4().hex, recover_expired=True))
         owned = self.state.get_coordinated_run(run_id)
         lease = owned.executions[agent_type]
         result_id = uuid4().hex

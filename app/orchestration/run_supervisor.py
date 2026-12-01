@@ -7,12 +7,12 @@ from uuid import uuid4
 
 from app.agents.agent2.orchestrator_adapter import Agent2CaseSnapshot, Agent2OrchestratorAdapter, SCOPE_INTENTS
 from app.agents.agent3.contracts import ProvisionalAgent3Output, WorkbookReference
-from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, has_unresolved_effort_questions
+from app.agents.agent3.effort_questions import FIELD_PREFIX, RATE_GRADE_PREFIX, has_unresolved_effort_questions
 from app.agents.agent3.prompts import effort_standard, prompt_version_for_card
 from app.kb.loader import rate_cards
-from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments, Reestimate
+from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments, FullReestimationRequired, Reestimate
 from app.agents.agent3.orchestrator_adapter import Agent3CaseSnapshot
-from app.agents.agent3.workflow import _hash, _rate_hash
+from app.agents.agent3.workflow import WorkflowConflict, _hash, _rate_hash
 from app.tools.calculation_snapshot import validate_output_pricing
 from app.tools.errors import ToolInputError
 from app.tools.backend_calc import BackendCalcError
@@ -44,6 +44,54 @@ def _question_text_key(text):
     """Same question re-worded only by spacing/punctuation is the same question."""
     return "".join(ch for ch in (text or "").casefold() if ch.isalnum())
 
+
+
+def with_pm_judgments(a2, pm_judgments):
+    """PM이 확정한 항목별 범위 판단을 AI 범위 판단보다 우선해 영향 산정 입력으로 쓴다.
+
+    범위 판단을 다시 하지 않고 라벨만 바꾼다. 근거는 AI가 찾은 것을 그대로 두고 판단 이유에 PM 확정을 밝힌다.
+    """
+    if not pm_judgments:
+        return a2
+    out = a2.model_copy(deep=True)
+    for assessment in out.assessments:
+        label = pm_judgments.get(assessment.item_id)
+        if label and label != assessment.label:
+            assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단: {assessment.label}). {assessment.rationale}"
+            assessment.label = label
+            assessment.approved_change_ref = None
+    return out
+
+
+def as_draft(before, after):
+    """초안 모드: 새 질문은 실행을 멈추지 않는 '확인 필요 사항'으로, Clarifier의 보류는 두지 않는다.
+
+    질문에 답이 없어도 가정으로 영향 산정·문서 초안까지 간다. PM 답변은 재분석 때 반영한다.
+    """
+    known = {q.question_id for q in before.questions}
+    coord = after.model_copy(deep=True)
+    for q in coord.questions:
+        if q.question_id not in known:
+            q.blocking = False
+    if before.hold_reason is None:
+        coord.hold_reason = None
+    return coord
+
+
+def scope_answers(answers, questions):
+    """범위 판단(Agent 2)이 쓰는 답변. 초안 모드의 확인 필요 사항(비차단 질문) 답변은 영향 산정에만 반영하고
+    범위 판단을 다시 하게 만들지 않는다. 영향 산정의 공수 조건·인력 등급 질문 답변도 범위 판단에는 쓰지 않는다."""
+    draft_ids = {q.question_id for q in questions
+                 if not q.blocking or (q.slot or q.field).startswith((FIELD_PREFIX, RATE_GRADE_PREFIX))}
+    return [a for a in answers if a.question_id not in draft_ids]
+
+
+def active_executions(executions) -> dict:
+    """점유 기한이 남은 실행만. 기한이 지난 점유는 앞선 실행이 비정상 종료한 것이라 다음 실행이 회수한다."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    return {agent: lease for agent, lease in (executions or {}).items()
+            if lease.expires_at.astimezone(timezone.utc) > now}
 
 
 def answers_with_questions(answers, questions):
@@ -227,9 +275,13 @@ class RunSupervisorRuntime:
             baseline = (request or self.state.get_inputs(run.state.run_id).agent1_input).context.baseline_id
             return search_docs(query, baseline, top_k=3)
 
+        # 1차 초안이 나온 뒤의 재분석은 PM이 이미 본 질문·답변·판단으로 다시 산정만 한다. 새 질문을 만들지 않는다
+        ask_new = not (settings.supervisor_draft_mode and run.coordination.draft_ready)
         coord = Clarifier(self.llm, search=search, activity=self._clarifier_activity()).reconcile(
             run.coordination.model_copy(deep=True), collect_gaps(run, outputs),
-            item_text=item_text, evidence_context=evidence_context)
+            item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
+        if settings.supervisor_draft_mode:
+            coord = as_draft(run.coordination, coord)
         if coord == run.coordination:
             return run
         fresh = self.state.get_coordinated_run(run.state.run_id)
@@ -288,7 +340,7 @@ class RunSupervisorRuntime:
             return {"status": "waiting_input" if run.state.status == "WAITING_INPUT" else "waiting_final_review", "run": run}
         if run.coordination.hold_reason:
             return {"status": "waiting", "reason": run.coordination.hold_reason, "run": run}
-        if run.executions:
+        if active_executions(run.executions):
             return {"status": "running", "run": run}
         if run.coordination.segment_steps >= 12:
             coord = run.coordination.model_copy(deep=True)
@@ -306,7 +358,7 @@ class RunSupervisorRuntime:
         if a2:
             check = Agent2CaseSnapshot(state_revision=0, context=inp.context, message_text=inp.message_text,
                 a1_result_id=run.state.agents["agent1"].current_result_id, items=items,
-                constraints=constraints, answers=inp.answers)
+                constraints=constraints, answers=scope_answers(inp.answers, run.coordination.questions))
             assessed &= {i.item_id for i in items if a2.input_item_hashes.get(i.item_id) == check.item_hash(i)}
         quote_ids = {i.item_id for i in items if i.intent == "estimate_request"}
         unlinked = quote_ids - run.coordination.quote_links.keys()
@@ -323,16 +375,32 @@ class RunSupervisorRuntime:
                           and a3.source.a1_result_id == run.state.agents["agent1"].current_result_id
                           and a3.source.a2_result_id == run.state.agents["agent2"].current_result_id
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
+                          and a3.source.pm_judgments == dict(run.coordination.pm_judgments)
                           and a3.source.quote_links == run.coordination.quote_links)
         if a3_current and a3.documents:
             grade_pending = has_unresolved_effort_questions(a3, RATE_GRADE_PREFIX)
             if grade_pending or has_unresolved_effort_questions(a3):
                 coord = run.coordination.model_copy(deep=True)
+                coord.draft_ready = True
                 coord.hold_reason = ("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요." if grade_pending else
                                      "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요.")
                 return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
-        if a3_current and a3.documents and not any(n.blocking for n in a3.needs):
-            self._validate_review_pricing(a3)
+        if a3_current and a3.documents and (settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs)):
+            try:
+                self._validate_review_pricing(a3)
+            except InvalidStateTransition:
+                if not settings.supervisor_draft_mode:
+                    raise
+                # 초안 모드: 금액을 계산하지 못한 초안은 최종 검토로 넘기지 않고, PM이 할 일을 알려 주며 멈춘다
+                coord = run.coordination.model_copy(deep=True)
+                coord.draft_ready = True
+                coord.hold_reason = ("산정 기준이 부족해 금액을 계산하지 못했습니다. "
+                                     "확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
+                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+            if not run.coordination.draft_ready:
+                ready = run.coordination.model_copy(deep=True)
+                ready.draft_ready = True
+                run = self._save(run, ready)
             target = ReviewBundle(result_ids={s: a.current_result_id for s, a in run.state.agents.items()},
                 document_fingerprint=payload_fingerprint({k: v.model_dump(mode="json") for k, v in a3.documents.items()}))
             self.state.request_final_review(self._request(RequestFinalReview, run, bundle=target))
@@ -358,7 +426,7 @@ class RunSupervisorRuntime:
             if a2_current and scope_ids <= assessed and not unlinked:
                 if not a3_current:
                     allowed.add("estimate_impact") if targets else allowed.add("draft_documents")
-                elif not any(n.blocking for n in a3.needs):
+                elif settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs):
                     allowed.add("draft_documents")
         if not a2 and not scope_ids:
             return self._execute(run, "assess_scope", lambda: Agent2RunOutput(
@@ -443,7 +511,7 @@ class RunSupervisorRuntime:
             previous.questions = [q for q in previous.questions if set(q.item_ids) <= valid]
         snap = Agent2CaseSnapshot(state_revision=0, context=inp.context, message_text=inp.message_text,
             a1_result_id=run.state.agents["agent1"].current_result_id, items=items, constraints=constraints,
-            answers=inp.answers, a2_result=previous,
+            answers=scope_answers(inp.answers, run.coordination.questions), a2_result=previous,
             a2_item_hashes=a2.input_item_hashes if a2 else {})
         local = SharedToolState(snap, inp, self.state.get_inputs(run.state.run_id).rate_card_id)
         result = Agent2OrchestratorAdapter(local.port("agent2"), lambda _: self.agents.agent2).execute(
@@ -460,11 +528,11 @@ class RunSupervisorRuntime:
             raise InvalidStateTransition("Agent 1 returned a different request context")
         return output
 
-    def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None):
+    def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None):
         items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
         constraints = [i for i in a1.items if i not in items]
         result = Agent3CaseSnapshot(state_revision=0, a1_input=inp, a1_result_id=a1_id,
-            items=items, constraints=constraints, a2_result=_as(Agent2Output, a2.model_dump()),
+            items=items, constraints=constraints, a2_result=with_pm_judgments(_as(Agent2Output, a2.model_dump()), pm_judgments),
             rate_card_id=rate, answers=inp.answers, quote_links=links).input()
         if calculation_context is not None:
             result.workbook_source_pinned = True
@@ -497,7 +565,8 @@ class RunSupervisorRuntime:
         tools = Agent3Orchestration(self.agents.agent3, draft_llm=self.draft_llm)
         run_inputs = self.state.get_inputs(run.state.run_id)
         current = self._agent3_input(inp, a1, a2, rate, run.coordination.quote_links,
-                                     run.state.agents["agent1"].current_result_id, run_inputs.calculation_context)
+                                     run.state.agents["agent1"].current_result_id, run_inputs.calculation_context,
+                                     pm_judgments=run.coordination.pm_judgments)
         # 진행 자료는 처음 산정 때 고정한 스냅샷을 재산정에서도 그대로 쓴다 (조회는 D단계 조사 단계에서 채운다)
         current.work_activity = old.work_activity if old else None
         if current.work_activity is None and choice.action == "estimate_impact":
@@ -510,7 +579,7 @@ class RunSupervisorRuntime:
             previous_a2 = _as(Agent2RunOutput, self.state.get_result(run.state.run_id, source.a2_result_id).result_payload)
             previous_inp = inp.model_copy(update={"answers": [a for a in inp.answers if a.answer_id in source.answer_ids]}, deep=True)
             previous = self._agent3_input(previous_inp, previous_a1, previous_a2, source.rate_card_id,
-                                          source.quote_links, source.a1_result_id)
+                                          source.quote_links, source.a1_result_id, pm_judgments=source.pm_judgments)
             previous.workbook_source_pinned = source.workbook_source_pinned
             previous.workbook_source = source.workbook_source
             previous.work_activity = old.work_activity
@@ -519,9 +588,14 @@ class RunSupervisorRuntime:
                 or previous.workbook_source_pinned != current.workbook_source_pinned
                 or previous.workbook_source != current.workbook_source)
             if not context_changed and source.rate_hash == _rate_hash(rate) and source.effort_hash == _hash(effort_standard(rate_cards()[rate])):
-                view = tools.restore_result(previous, _as(ProvisionalAgent3Output, old.model_dump()).model_dump(),
-                    {k: d.model_dump(mode="json") for k, d in old.documents.items()},
-                    rate_hash=source.rate_hash, effort_hash=source.effort_hash)
+                try:
+                    view = tools.restore_result(previous, _as(ProvisionalAgent3Output, old.model_dump()).model_dump(),
+                        {k: d.model_dump(mode="json") for k, d in old.documents.items()},
+                        rate_hash=source.rate_hash, effort_hash=source.effort_hash)
+                except WorkflowConflict:
+                    # 저장된 산정을 그때의 입력으로 재구성하지 못하면(예: 산정 출처에 PM 판단이 기록되기 전 결과)
+                    # 재사용하지 않고 처음부터 다시 산정한다. 실행을 실패시키지 않는다
+                    view, previous = None, None
         if choice.action == "estimate_impact":
             selected = set(choice.args["item_ids"])
             if context_changed:
@@ -531,15 +605,19 @@ class RunSupervisorRuntime:
                     raise InvalidStateTransition("First estimation requires all targets")
                 view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
             else:
-                view = tools.reestimate(view["session_id"], Reestimate(state_revision=view["state_revision"],
-                    input=current, item_ids=choice.args["item_ids"]))
+                try:
+                    view = tools.reestimate(view["session_id"], Reestimate(state_revision=view["state_revision"],
+                        input=current, item_ids=choice.args["item_ids"]))
+                except FullReestimationRequired:
+                    # 답변·판단처럼 요청 전체에 걸린 입력이 바뀌면 일부 항목만 다시 산정할 수 없다(재분석에서 흔함).
+                    # 실행을 실패시키지 않고 전체 항목을 다시 산정한다
+                    view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
         else:
             if view and previous != current:
                 raise InvalidStateTransition("Re-estimate changed inputs before drafting")
             if not view:
-                if current.target_item_ids:
-                    raise InvalidStateTransition("Current impact required before drafting")
-                view = tools.estimate_impact(current)
+                # 재사용할 산정이 없으면(복원 실패 포함) 현재 입력으로 다시 산정한 뒤 문서를 만든다
+                view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
             view = tools.draft_documents(view["session_id"], DraftDocuments(state_revision=view["state_revision"],
                 kind="bundle" if view["impact"]["estimates"] else "scope_reply"))
         raw = dict(view["impact"])
@@ -555,6 +633,7 @@ class RunSupervisorRuntime:
             calculation_context_revision=run_inputs.calculation_context_revision,
             workbook_source_pinned=current.workbook_source_pinned,
             workbook_source=current.workbook_source,
+            pm_judgments=dict(run.coordination.pm_judgments),
             activity_snapshot_hash=current.work_activity.snapshot_hash if current.work_activity else None).model_dump()
         raw["work_activity"] = current.work_activity.model_dump(mode="json") if current.work_activity else None
         return Agent3RunOutput.model_validate(raw)

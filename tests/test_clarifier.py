@@ -101,9 +101,10 @@ def test_blocking_gap_is_written_with_grounded_choices_only():
                     {"label": "모름", "evidence_refs": ["SOW-1:4.2"]}]}]})
     coord = run(Clarifier(llm, search=SEARCH), [g])
     q = coord.questions[0]
-    assert q.text == "12월 말 검수일은 변경할 수 없는 확정 일정인가요?"
-    assert q.choices == ["확정 일정이며 변경 불가", "협의해 조정 가능"]  # 근거·제안 없는 것, '모름'은 제외
-    assert q.choice_evidence["확정 일정이며 변경 불가"][0].title == "과업지시서 · 4.2"
+    # 정보가 필요한 에이전트의 질문을 그대로 묻는다(작성 모델이 바꾼 문장을 쓰지 않는다)
+    assert q.text == g.missing == "12월 말 검수일은 확정 일정인가요?"
+    # 예/아니요 질문에는 에이전트가 준 선택지와 예/아니요만 붙는다. 문서 내용을 담은 선택지는 다른 것을 묻게 하므로 뺀다
+    assert q.choices == ["예", "아니요", "협의해 조정 가능"]
     assert (q.gap_ids, q.slot, q.stage) == ([g.gap_id], "deadline_fixed", "agent1")
     assert len(llm.calls) == 1
 
@@ -506,3 +507,182 @@ def test_agent1_v4_does_not_ask_rule_details_after_target_is_answered():
     from pathlib import Path
     v4 = (Path(__file__).resolve().parents[1] / "app/agents/agent1/prompts/a1-draft-v4.txt").read_text(encoding="utf-8")
     assert "세부 값(규칙·수치·방식)을 이어서 묻지 않는다" in v4 and "새 규칙의 세부 값이 없으면 blocking=false" in v4
+
+
+def test_agent3_prompt_estimates_with_assumptions_instead_of_detail_questions():
+    from app.agents.agent3.prompts import PLAN_SYSTEM as SYSTEM
+    assert "세부 규칙·값을 몰라도 작업 규모를 가정해 산정한다" in SYSTEM
+    assert "더 세부적인 값을 묻는 후속 질문이나 needs를 만들지 않는다" in SYSTEM
+
+
+def test_existing_question_with_same_id_or_key_is_not_added_again():
+    """재확인 질문이 이미 있으면 다시 만들지 않는다 (중복 ID·키로 조율 상태 저장이 실패하던 문제)."""
+    g = gap(blocking=True, question_id="A1Q1")
+    first = _answered(g, "적절히 조정")
+    existing = PMQuestion(question_id="A1Q1-recheck", item_ids=["R2"], field="other", slot="other", text="다른 질문?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "검수 마감일은 언제인가요?", "choices": []}]})
+    coord = run(Clarifier(llm, search=SEARCH), [g], CoordinationState(questions=[first, existing]))
+    CoordinationState.model_validate(coord.model_dump())  # 저장 검증(고유 ID·키)을 통과한다
+    assert [q.question_id for q in coord.questions] == ["A1Q1", "A1Q1-recheck"]
+
+
+# ---- 질문 형태: 짧은 사유, 고를 수 있는 답 ----
+LONG_IMPACT = ("기능명세서는 장소 정보 질의에서 운영시간을 특정 정보 유형으로 우선 표시하도록 정하고 있어 운영시간 안내 기능 자체는 "
+               "기준선에 포함됩니다. 다만 입장 마감 표시와 휴무일 문구의 우선 표시를 추가하는 것은 기존 응답 동작을 바꾸는 요청입니다. "
+               "현재 제공된 유효 문서에서 이 응답 변경이 승인된 근거가 확인되지 않으므로 범위 밖으로 판단합니다.")
+
+
+def test_question_reason_is_one_short_sentence_from_the_writer():
+    g = gap(blocking=True, impact=LONG_IMPACT)
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "양측이 서명한 변경합의서가 있나요?",
+                                  "reason": "입장 마감 표시가 계약 범위에 포함되는지 판단하는 데 필요합니다.",
+                                  "answer_type": "yes_no", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.reason == "입장 마감 표시가 계약 범위에 포함되는지 판단하는 데 필요합니다."
+    assert q.choices == ["예", "아니요"]  # 서술형 대신 예/아니요로 고른다
+
+
+def test_long_agent_reason_is_shortened_when_the_writer_gives_none():
+    g = gap(blocking=True, impact=LONG_IMPACT)
+    q = run(Clarifier(StubLlm(error=RuntimeError("timeout")), search=SEARCH), [g]).questions[0]
+    assert len(q.reason) <= 80 and "\n" not in q.reason
+    assert q.reason.startswith("기능명세서는 장소 정보 질의에서")
+    # 모델이 없어도 '~인가요?' 질문은 예/아니요로 고르게 한다
+    assert q.choices == ["예", "아니요"]
+
+
+def test_open_question_without_candidates_stays_free_text():
+    g = gap(blocking=True, missing="챗봇 응답 변경의 BE 공수 산정에는 어떤 기준을 적용하나요?")
+    q = run(Clarifier(StubLlm(error=RuntimeError("timeout")), search=SEARCH), [g]).questions[0]
+    assert q.choices == []  # 의문사가 있는 질문에 예/아니요를 붙이지 않는다
+
+
+def test_writer_prompt_asks_for_short_reason_and_selectable_answers():
+    from app.orchestration.clarifier import WRITER_SYSTEM, is_yes_no
+    assert "60자 이내" in WRITER_SYSTEM and "yes_no" in WRITER_SYSTEM
+    assert is_yes_no("변경합의서가 있나요?") and is_yes_no("확정 일정인가요?")
+    assert not is_yes_no("어떤 기준을 적용하나요?") and not is_yes_no("몇 장인가요?")
+
+
+# ---- 질문과 선택지를 함께: 답의 형태는 근거 없이, 사실은 근거와 함께 ----
+def test_answer_form_choices_need_no_evidence_but_facts_do():
+    g = gap(blocking=True, missing="휴무일 문구를 운영시간보다 먼저 보여 줄까요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "휴무일 문구를 운영시간보다 먼저 보여 줄까요?",
+        "answer_type": "choice", "choices": [
+            {"label": "먼저 표시", "kind": "answer_form"},
+            {"label": "지금처럼 뒤에 표시", "kind": "answer_form"},
+            {"label": "공휴일 전용 배너 신설 후 상단 고정 노출", "kind": "answer_form"},  # 길면 사실을 담은 것으로 본다
+            {"label": "근거 없는 지어낸 기능", "kind": "fact"}]}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.choices == ["먼저 표시", "지금처럼 뒤에 표시"]
+
+
+def test_question_without_any_choice_becomes_assumption_when_choices_are_required():
+    g = gap(blocking=True, missing="챗봇 응답 변경의 BE 공수 산정에는 어떤 기준을 적용하나요?",
+            assumption_if_unknown="유사 기능의 과거 공수를 기준으로 산정합니다")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing,
+                                  "answer_type": "choice", "choices": [{"label": "지어낸 기준", "kind": "fact"}]}]})
+    coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g])
+    assert coord.questions == []  # 서술형으로 묻지 않는다
+    assert [(a.kind, a.text) for a in coord.assumptions] == [("unasked", "유사 기능의 과거 공수를 기준으로 산정합니다")]
+
+
+def test_free_value_questions_are_still_asked_without_choices():
+    g = gap(blocking=True, missing="변경 반영 희망일은 언제인가요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing, "answer_type": "free", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH, require_choices=True), [g]).questions[0]
+    assert q.choices == []
+
+
+def test_agent2_prompt_asks_for_choices_with_the_question():
+    from app.agents.agent2.prompts import _JUDGE_RULES
+    assert '["예", "아니요"]' in _JUDGE_RULES and "서술형 답을 요구하는 질문은 만들지 않는다" in _JUDGE_RULES
+
+
+def test_draft_mode_requires_choices_by_default(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    assert Clarifier(StubLlm(), search=SEARCH).require_choices is True
+    monkeypatch.setattr(settings, "supervisor_draft_mode", False)
+    assert Clarifier(StubLlm(), search=SEARCH).require_choices is False
+
+
+
+# ---- 실제 에이전트가 묻는 방식: 묻는 쪽의 질문 그대로, 처음에만, 정리된 것은 다시 묻지 않음 ----
+def test_agent_question_is_asked_as_is_and_unrelated_document_choices_are_dropped():
+    """CR-42: 영향 산정이 '산정 기준이 있나요?'를 물었는데 작성 모델이 '순위 기준은 무엇인가요?'로 바꾸고
+    문서의 순위 요소를 선택지로 붙였던 문제."""
+    g = gap(stage="agent3", slot="need:missing_standard:be", blocking=True,
+            missing="추천 정렬 알고리즘 변경 BE 작업에 적용할 산정 기준이 있나요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "추천 결과 순위에 반영할 기준은 무엇인가요?",
+        "answer_type": "choice", "choices": [{"label": "운영시간", "kind": "fact", "evidence_refs": ["SOW-1:4.2"]},
+                                            {"label": "날씨", "kind": "fact", "evidence_refs": ["SOW-1:4.2"]}]}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.text == "추천 정렬 알고리즘 변경 BE 작업에 적용할 산정 기준이 있나요?"
+    assert q.choices == ["예", "아니요"]
+
+
+def test_long_agent_question_uses_the_shortened_sentence():
+    long = "입장 마감 시간 표시와 휴무일 우선 안내 변경에 대해 양측 승인 권한자가 서명하고 효력일이 도래한 변경합의서가 있나요?"
+    g = gap(blocking=True, missing=long)
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "양측이 서명한 변경합의서가 있나요?",
+                                  "answer_type": "yes_no", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.text == "양측이 서명한 변경합의서가 있나요?" and q.choices == ["예", "아니요"]
+
+
+def test_reanalysis_records_assumptions_instead_of_new_questions():
+    g = gap(blocking=True, assumption_if_unknown="검수일은 확정 일정으로 가정합니다")
+    llm = StubLlm()
+    coord = Clarifier(llm, search=SEARCH).reconcile(CoordinationState(), [g], item_text={}, evidence_context=CONTEXT,
+                                                     ask_new=False)
+    assert coord.questions == [] and not llm.calls and not llm.plan_calls
+    assert [(a.kind, a.text) for a in coord.assumptions] == [("unasked", "검수일은 확정 일정으로 가정합니다")]
+
+
+def test_already_assumed_information_is_not_asked_again_in_draft_mode():
+    from app.orchestration.run_coordination import Assumption
+    g = gap(blocking=True)
+    earlier = Assumption(gap_ids=["other"], slot=g.slot, item_ids=list(g.item_ids), stage="agent1", kind="unasked",
+                         text="검수일은 확정으로 가정")
+    llm = StubLlm()
+    coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g], CoordinationState(assumptions=[earlier]))
+    assert coord.questions == [] and not llm.calls
+    assert [a.text for a in coord.assumptions] == ["검수일은 확정으로 가정"]
+
+
+def test_model_marked_duplicate_of_recorded_assumption_is_not_asked_in_draft_mode():
+    from app.orchestration.run_coordination import Assumption
+    g = gap(blocking=True, slot="sort_rule", missing="추천 정렬 기준은 무엇으로 바꾸나요?")
+    earlier = Assumption(gap_ids=["gap-old"], slot="sort_default", item_ids=["R1"], stage="agent1", kind="unasked",
+                         text="기준이 정해지지 않으면 인기순으로 가정")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing, "answer_type": "choice",
+                                  "choices": [{"label": "인기순", "kind": "answer_form"}, {"label": "평점순", "kind": "answer_form"}],
+                                  "supersedes": ["gap-old"]}]})
+    coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g], CoordinationState(assumptions=[earlier]))
+    assert coord.questions == []
+    assert [a.text for a in coord.assumptions] == ["기준이 정해지지 않으면 인기순으로 가정"]
+
+
+
+def test_alternative_question_is_not_yes_no():
+    from app.orchestration.clarifier import is_yes_no
+    assert not is_yes_no("찜 목록 기능은 비회원도 쓸 수 있어야 하나요, 회원만 쓰면 되나요?")
+    assert not is_yes_no("이번 배포에 넣을까요 아니면 다음 배포에 넣을까요?")
+    assert is_yes_no("변경합의서가 있나요?")
+    g = gap(blocking=True, slot="이용_대상", missing="찜 목록 기능은 비회원도 쓸 수 있어야 하나요, 회원만 쓰면 되나요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing, "answer_type": "choice",
+        "choices": [{"label": "비회원도 사용", "kind": "answer_form"}, {"label": "회원만 사용", "kind": "answer_form"}]}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.text == g.missing and q.choices == ["비회원도 사용", "회원만 사용"]
+
+
+
+def test_question_and_choices_are_chosen_as_a_pair():
+    """에이전트의 '둘 중 하나' 질문에 선택지가 없고 작성 모델이 예/아니요 질문으로 고쳐 썼다면,
+    고쳐 쓴 질문과 예/아니요를 함께 쓴다(원래 질문에 예/아니요를 붙이지 않는다)."""
+    g = gap(blocking=True, slot="이용_대상", missing="찜 목록 기능은 비회원도 쓸 수 있어야 하나요, 회원만 쓰면 되나요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "비회원도 찜 목록을 사용할 수 있어야 하나요?",
+                                  "answer_type": "yes_no", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert (q.text, q.choices) == ("비회원도 찜 목록을 사용할 수 있어야 하나요?", ["예", "아니요"])

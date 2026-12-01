@@ -236,6 +236,84 @@ def test_clarifier_asks_only_blocking_gaps_and_records_assumptions(setup, monkey
     assert len(again.questions) == 1 and len(again.assumptions) == 1
 
 
+class ActionsOnlyLlm(FakeLlm):
+    """실행 선택만 정해 둔 응답으로 답하고, Clarifier 호출(검색 계획·질문 작성)은 실패시켜 기본 문장으로 대체되게 한다."""
+    def complete_structured(self, **kw):
+        if kw.get("tool_name") != "choose_next_action":
+            raise RuntimeError("clarifier fallback")
+        return super().complete_structured(**kw)
+
+
+def test_draft_mode_keeps_questions_as_non_blocking_and_runs_to_final_review(setup, monkeypatch):
+    """초안 모드: 필수 질문이 있어도 멈추지 않고 확인 필요 사항(비차단)으로 남긴 채 최종 검토 대기까지 간다."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    workers = setup[1]
+    original = workers.agent1.run
+    def must_gap(inp):
+        out = original(inp)
+        out.questions = [Question(question_id="must", case_id=inp.context.case_id, stage="agent1", item_ids=[],
+                                  field="target_screen", text="어떤 화면을 변경하면 될까요?", reason="대상 화면 불명",
+                                  target="pm", blocking=True)]
+        out.status = "NEEDS_INPUT"
+        return out
+    workers.agent1.run = must_gap
+    ids = ["CR-A-001-1"]
+    decisions = ActionsOnlyLlm([
+        {"action": "assess_scope", "args": {"item_ids": ids}, "reason": "범위 확인"},
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": ids}, "reason": "견적 연결"},
+        {"action": "estimate_impact", "args": {"item_ids": ids}, "reason": "잠정 산정"},
+        {"action": "draft_documents", "args": {"item_ids": ids + ["CR-A-001-3"], "kind": "negotiation_email"}, "reason": "초안"}])
+    outcome = None
+    for _ in range(12):
+        outcome = RunSupervisorRuntime(setup[0], workers, decisions, setup[3]).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    coord = outcome["run"].coordination
+    assert outcome["status"] == "waiting_final_review", outcome.get("reason")
+    assert [(q.question_id, q.blocking, q.status) for q in coord.questions] == [("must", False, "open")]
+    assert coord.hold_reason is None
+    assert coord.draft_ready  # 1차 초안 완료를 기록한다(이후 재분석은 새 질문을 만들지 않는다)
+
+
+def test_reanalysis_after_first_draft_asks_no_new_questions(setup, monkeypatch):
+    """1차 초안 뒤 AI 재분석: 영향 산정이 새로 빠진 정보를 보고해도 질문을 만들지 않고 가정으로 기록한다."""
+    from app.core.config import settings
+    from app.orchestration import clarifier as cl
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    seen = []
+    original = cl.Clarifier.reconcile
+    def spy(self, coord, gaps, **kw):
+        seen.append(kw.get("ask_new", True))
+        return original(self, coord, gaps, **kw)
+    monkeypatch.setattr(cl.Clarifier, "reconcile", spy)
+    rt = runtime(setup)
+    run = setup[0].get_coordinated_run("run-1")
+    assert rt._clarify(run, {}) is not None and seen == [True]  # 1차 분석: 물을 수 있다
+    ready = run.coordination.model_copy(deep=True)
+    ready.draft_ready = True
+    run = rt._save(run, ready)
+    rt._clarify(run, {})
+    assert seen[-1] is False  # 재분석: 새 질문 없음
+
+
+def test_draft_answers_are_not_used_for_scope_judgment():
+    from app.orchestration.run_coordination import PMQuestion
+    from app.orchestration.run_supervisor import scope_answers
+    from schema.schemas import Answer
+    qs = [PMQuestion(question_id="draft", item_ids=[], field="f", text="?", blocking=False),
+          PMQuestion(question_id="must", item_ids=[], field="g", text="?", blocking=True)]
+    answers = [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("draft", "must", "other")]
+    assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
+    # 영향 산정의 공수 조건·인력 등급 질문은 막는 질문이어도 범위 판단 답변으로 쓰지 않는다
+    from app.agents.agent3.effort_questions import FIELD_PREFIX, RATE_GRADE_PREFIX
+    qs += [PMQuestion(question_id="effort", item_ids=[], field=FIELD_PREFIX + "x", text="?", blocking=True),
+           PMQuestion(question_id="grade", item_ids=[], field=RATE_GRADE_PREFIX + "be", text="?", blocking=True)]
+    answers += [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("effort", "grade")]
+    assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
+
+
 def test_reworded_duplicate_from_another_agent_is_not_asked_again(setup):
     from app.orchestration.run_coordination import PMQuestion, SaveCoordination
     state = setup[0]
@@ -334,6 +412,17 @@ def test_api_step_chain_and_no_execution_token_leak(api):
         json={"expected_state_revision": final["state"]["state_revision"], "operation_id": "pm-approve",
               "bundle": final["review_bundle"], "decision": "approve"})
     assert approved.status_code == 200 and approved.json()["status"] == "completed"
+
+
+def test_api_view_includes_recorded_assumptions(api, setup):
+    """총괄이 기록한 가정(묻지 않은 조건·문서로 채운 조건·모름 답변)을 화면 응답에 싣는다."""
+    from app.orchestration.run_coordination import Assumption, SaveCoordination
+    state = setup[0]
+    coord = state.get_coordinated_run("run-1").coordination.model_copy(deep=True)
+    coord.assumptions = [Assumption(slot="photo_order", stage="agent1", kind="unasked", text="업로드 순서대로 표시")]
+    state.save_coordination(SaveCoordination(run_id="run-1", expected_state_revision=0, operation_id="assume", state=coord))
+    body = api.get("/api/v2/runs/run-1/supervisor", headers={"X-Actor-Member-Id": "member-1"}).json()
+    assert [(a["kind"], a["text"]) for a in body["assumptions"]] == [("unasked", "업로드 순서대로 표시")]
 
 
 def test_api_requires_actor_and_rejects_actor_spoofing(api):
@@ -454,6 +543,41 @@ def test_pm_answer_after_impact_researches_reestimates_and_drafts_same_run(setup
     assert len(workers.agent2.calls) == 2 and len(draft.calls) == 1
 
 
+def test_partial_reestimate_falls_back_to_full_estimate_when_shared_inputs_changed(setup, monkeypatch):
+    """재분석에서 총괄이 일부 항목만 다시 산정하라고 골라도, 답변처럼 요청 전체 입력이 바뀌었으면 실패하지 않고 전체를 다시 산정한다."""
+    from app.agents.agent3.contracts import Agent3Need
+    from app.agents.agent3.orchestration import Agent3Orchestration, FullReestimationRequired
+    state, workers, decisions, draft = setup
+    original = workers.agent3.run
+    inputs = []
+    def need_once(inp):
+        inputs.append(inp.model_copy(deep=True))
+        out = original(inp)
+        if len(inputs) == 1:
+            out.status = "NEEDS_INPUT"
+            out.needs = [Agent3Need(kind="client_input", item_ids=["CR-A-001-1"], topic="사진 업로드 재사용 가능 여부")]
+        return out
+    workers.agent3.run = need_once
+    waiting = runtime(setup).run("run-1", expected_revision=0)["run"]
+    qid = waiting.coordination.questions[0].question_id
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=waiting.state.state_revision,
+        operation_id="reuse-answer", question_id=qid, answer="재사용할 수 있습니다", answered_by="pm"))
+    calls = []
+    def refuse_partial(self, *args, **kwargs):
+        calls.append(1)
+        raise FullReestimationRequired("global or other-item changes require reestimating all items")
+    monkeypatch.setattr(Agent3Orchestration, "reestimate", refuse_partial)
+    followup = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "답변 반영"},
+        {"action": "estimate_impact", "args": {"item_ids": ["CR-A-001-3"]}, "reason": "일부만 재산정"},
+        {"action": "draft_documents", "args": {"item_ids": ["CR-A-001-1", "CR-A-001-3"], "kind": "negotiation_email"}, "reason": "초안"},
+    ])
+    resumed = RunSupervisorRuntime(state, workers, followup, draft).run("run-1")
+    assert resumed["status"] == "waiting_final_review", resumed.get("reason")
+    assert calls, "일부 재산정 경로를 지나야 한다"
+    assert len(inputs) == 2 and inputs[-1].answers[0].question_id == qid  # 전체 항목으로 다시 산정했다
+
+
 def test_optional_agent3_suggestion_does_not_restart_pm_round(setup):
     original = setup[1].agent3.run
     def with_suggestion(inp):
@@ -546,3 +670,66 @@ def test_supervisor_uses_same_agent1_as_direct_call(setup):
     with pytest.raises(AgentFailure):
         rt._analyze(inp)                                  # 빈 FakeLlm — 호출된 프롬프트만 확인한다
     assert llm.calls[0]["system"] == SYSTEM
+
+
+def test_expired_execution_lease_is_not_treated_as_running():
+    """앞선 실행이 비정상 종료해 점유 기한이 지나면 진행 중으로 보지 않는다 (다음 이어 실행이 회수)."""
+    from datetime import datetime, timedelta, timezone
+    from app.orchestration.run_coordination import ExecutionLease
+    from app.orchestration.run_supervisor import active_executions
+    now = datetime.now(timezone.utc)
+    leases = {"agent3": ExecutionLease(token="old", expires_at=now - timedelta(minutes=5), upstream_result_ids=[]),
+              "agent2": ExecutionLease(token="new", expires_at=now + timedelta(minutes=5), upstream_result_ids=[])}
+    assert list(active_executions(leases)) == ["agent2"]
+    assert active_executions({}) == {}
+
+
+def test_draft_without_amounts_holds_with_next_step_instead_of_failing(setup, monkeypatch):
+    """초안 모드에서 금액을 계산하지 못하면 실행 오류로 멈추지 않고, PM이 할 일(답변·재분석)을 알려 주며 보류한다."""
+    from app.core.config import settings
+    from app.orchestration import run_supervisor as rs
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    def no_amount(_output):
+        raise rs.InvalidStateTransition("계산식 v1 금액이 없습니다.")
+    monkeypatch.setattr(rs.RunSupervisorRuntime, "_validate_review_pricing", staticmethod(no_amount))
+    outcome = None
+    for _ in range(8):
+        outcome = runtime(setup).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    assert outcome["status"] == "waiting" and "AI 재분석" in outcome["reason"]
+    assert outcome["run"].coordination.draft_ready  # 금액 미산정 보류도 1차 초안 완료로 본다
+
+
+def test_pm_judgments_override_ai_scope_labels_for_impact_input():
+    """AI 재분석: PM이 확정한 항목 판단을 AI 범위 판단보다 우선해 영향 산정에 쓴다 (범위 판단은 다시 하지 않음)."""
+    from app.agents.fixture import load_chain
+    from app.orchestration.run_supervisor import with_pm_judgments
+    from schema.schemas import Agent2Output
+    a2 = Agent2Output.model_validate(load_chain()["CR-A-001"]["agent2_gold"])
+    item, original = a2.assessments[0].item_id, a2.assessments[0].label
+    target = "in_scope" if original != "in_scope" else "out_of_scope"
+    out = with_pm_judgments(a2, {item: target})
+    assert out.assessments[0].label == target and "담당자가" in out.assessments[0].rationale
+    assert a2.assessments[0].label == original  # 원본 결과는 바꾸지 않는다
+    assert with_pm_judgments(a2, {}) is a2
+
+
+def test_pm_judgments_are_recorded_in_impact_source_so_document_step_reuses_estimate(setup):
+    """PM 판단으로 산정한 결과를 문서 작성 단계가 다시 쓸 때, 같은 판단으로 입력을 재구성해야 충돌하지 않는다."""
+    from app.orchestration.run_coordination import SaveCoordination
+    state = setup[0]
+    run = state.get_coordinated_run("run-1")
+    coord = run.coordination.model_copy(deep=True)
+    coord.pm_judgments = {"CR-A-001-1": "out_of_scope"}
+    state.save_coordination(SaveCoordination(run_id="run-1", expected_state_revision=run.state.state_revision,
+                                             operation_id="pm", state=coord))
+    outcome = None
+    for _ in range(8):
+        outcome = runtime(setup).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    assert outcome["status"] == "waiting_final_review"
+    from app.orchestration.run_agent3_payload import Agent3RunOutput
+    a3 = state.get_result("run-1", outcome["run"].state.agents["agent3"].current_result_id).result_payload
+    assert Agent3RunOutput.model_validate(a3).source.pm_judgments == {"CR-A-001-1": "out_of_scope"}
