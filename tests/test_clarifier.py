@@ -662,3 +662,27 @@ def test_model_marked_duplicate_of_recorded_assumption_is_not_asked_in_draft_mod
     coord = run(Clarifier(llm, search=SEARCH, require_choices=True), [g], CoordinationState(assumptions=[earlier]))
     assert coord.questions == []
     assert [a.text for a in coord.assumptions] == ["기준이 정해지지 않으면 인기순으로 가정"]
+
+
+
+def test_alternative_question_is_not_yes_no():
+    from app.orchestration.clarifier import is_yes_no
+    assert not is_yes_no("찜 목록 기능은 비회원도 쓸 수 있어야 하나요, 회원만 쓰면 되나요?")
+    assert not is_yes_no("이번 배포에 넣을까요 아니면 다음 배포에 넣을까요?")
+    assert is_yes_no("변경합의서가 있나요?")
+    g = gap(blocking=True, slot="이용_대상", missing="찜 목록 기능은 비회원도 쓸 수 있어야 하나요, 회원만 쓰면 되나요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing, "answer_type": "choice",
+        "choices": [{"label": "비회원도 사용", "kind": "answer_form"}, {"label": "회원만 사용", "kind": "answer_form"}]}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert q.text == g.missing and q.choices == ["비회원도 사용", "회원만 사용"]
+
+
+
+def test_question_and_choices_are_chosen_as_a_pair():
+    """에이전트의 '둘 중 하나' 질문에 선택지가 없고 작성 모델이 예/아니요 질문으로 고쳐 썼다면,
+    고쳐 쓴 질문과 예/아니요를 함께 쓴다(원래 질문에 예/아니요를 붙이지 않는다)."""
+    g = gap(blocking=True, slot="이용_대상", missing="찜 목록 기능은 비회원도 쓸 수 있어야 하나요, 회원만 쓰면 되나요?")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": "비회원도 찜 목록을 사용할 수 있어야 하나요?",
+                                  "answer_type": "yes_no", "choices": []}]})
+    q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
+    assert (q.text, q.choices) == ("비회원도 찜 목록을 사용할 수 있어야 하나요?", ["예", "아니요"])
