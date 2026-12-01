@@ -284,6 +284,12 @@ def test_draft_answers_are_not_used_for_scope_judgment():
           PMQuestion(question_id="must", item_ids=[], field="g", text="?", blocking=True)]
     answers = [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("draft", "must", "other")]
     assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
+    # 영향 산정의 공수 조건·인력 등급 질문은 막는 질문이어도 범위 판단 답변으로 쓰지 않는다
+    from app.agents.agent3.effort_questions import FIELD_PREFIX, RATE_GRADE_PREFIX
+    qs += [PMQuestion(question_id="effort", item_ids=[], field=FIELD_PREFIX + "x", text="?", blocking=True),
+           PMQuestion(question_id="grade", item_ids=[], field=RATE_GRADE_PREFIX + "be", text="?", blocking=True)]
+    answers += [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("effort", "grade")]
+    assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
 
 
 def test_reworded_duplicate_from_another_agent_is_not_asked_again(setup):

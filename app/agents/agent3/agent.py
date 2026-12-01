@@ -4,10 +4,19 @@ from collections.abc import Callable
 
 from app.agents.agent3.contracts import (ProvisionalAgent3Input, ProvisionalLine,
     ProvisionalEstimate, ProvisionalAgent3Output, Agent3Need, ScheduleHint)
-from app.agents.agent3.draft import Agent3ImpactDraft
+from app.agents.agent3.draft import (
+    Agent3GradedImpactDraft, Agent3ImpactDraft, Agent3WbsImpactDraft, EffortPrediction, ProposedWbsLine,
+)
 from app.agents.agent3.effort import load_effort_rules, matches_rule as _matches_rule
+from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, effort_questions
 from app.agents.agent3.guards import finalize_estimates
-from app.agents.agent3.prompts import PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt
+from app.agents.agent3.prompts import (
+    GRADED_PROMPT_VERSION, PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt, load_prompt,
+    prompt_version_for_card, uses_wbs_estimation,
+)
+from app.kb.backend_rates import GRADE_LABELS
+from app.kb.loader import rate_cards
+from app.agents.agent3.wbs_evidence import build_wbs_evidence
 from app.agents.base import AgentFailure
 from app.llm.client import LlmClient
 from app.orchestration.preflight import preflight_a3
@@ -61,30 +70,47 @@ class LlmAgent3:
                 expected_source=inp.workbook_source.model_dump() if inp.workbook_source else None)
         else:
             workbook = load_workbook(inp.context.project_id)
-        prompt = build_user_prompt(inp, schedule_context=workbook)
+        card = rate_cards().get(inp.rate_card_id) or {}
+        grade_rates = card.get("grade_rates", {})
+        prompt_version = prompt_version_for_card(card)
+        system = PLAN_SYSTEM if prompt_version == PROMPT_VERSION else load_prompt(prompt_version)
+        use_wbs = uses_wbs_estimation(prompt_version)
+        evidence = build_wbs_evidence(workbook, [item.text for item in targets]) if use_wbs else None
+        schema = Agent3GradedImpactDraft if prompt_version == GRADED_PROMPT_VERSION else (
+            Agent3WbsImpactDraft if use_wbs else Agent3ImpactDraft)
+        prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
+                                   wbs_evidence=evidence, grade_rates=grade_rates)
+        schedule_data = workbook["data"] if workbook and grade_rates else {}
+        people = {row["name"]: row for row in schedule_data.get("people", [])}
+        owners = {row["name"]: row.get("owner") for row in schedule_data.get("tasks", [])}
         result = self.llm.complete_structured(
-            system=PLAN_SYSTEM, user=prompt,
-            schema=Agent3ImpactDraft, tool_name="submit_impact",
+            system=system, user=prompt, schema=schema, tool_name="submit_impact",
         )
         proposal = result.parsed
-        effort_rules = load_effort_rules()
-        rule_retry = False
-        assumption_retry = False
-        rule_retry = _retryable_rule_error(proposal, inp, effort_rules["rules"])
+        effort_rules = None if use_wbs else load_effort_rules()
+        rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
         assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
         if rule_retry or assumption_retry:
+            retry_instruction = (
+                "미산정 항목의 범위와 WBS 근거를 다시 확인하세요. 작업을 구체적으로 나눌 수 있으면 "
+                "가정과 추가 공수 범위를 함께 제안하세요. 정말 필요한 정보가 부족하면 미산정을 유지하세요."
+                if use_wbs else
+                "이전 응답에 미산정 항목 또는 중복·잘못된 공수 기준 ID가 있습니다. 제공된 rules의 키와 직군만 사용하고, "
+                "세부 조건을 합리적으로 가정해 작업 유형별 임시 기준으로 산정할 수 있는지 다시 확인하세요. "
+                "확인되지 않은 내용은 각 작업의 assumption에 명시하고 PM 확인 질문으로 남기세요. "
+                "가정으로도 규모를 판단할 수 없거나 기준이 없으면 미산정을 유지하세요. 같은 기준은 하나의 작업 행으로 합치세요."
+            )
             try:
                 corrected = self.llm.complete_structured(
-                    system=PLAN_SYSTEM,
-                    user=prompt + "\n이전 응답에 미산정 항목 또는 중복·잘못된 공수 기준 ID가 있습니다. 제공된 rules의 키와 직군만 사용하고, 세부 조건을 합리적으로 가정해 작업 유형별 임시 기준으로 산정할 수 있는지 다시 확인하세요. 확인되지 않은 내용은 각 작업의 assumption에 명시하고 PM 확인 질문으로 남기세요. 가정으로도 규모를 판단할 수 없거나 기준이 없으면 미산정을 유지하세요. 같은 기준은 하나의 작업 행으로 합치세요.",
-                    schema=Agent3ImpactDraft, tool_name="submit_impact",
+                    system=system, user=prompt + "\n" + retry_instruction,
+                    schema=schema, tool_name="submit_impact",
                 )
                 corrected.usage.input_tokens += result.usage.input_tokens
                 corrected.usage.output_tokens += result.usage.output_tokens
                 corrected.latency_ms += result.latency_ms
                 result, proposal = corrected, corrected.parsed
             except AgentFailure:
-                # Keep the first response and report the missing rule instead of inventing MD.
+                # Keep the first response and report the missing information.
                 pass
 
         def ids(numbers):
@@ -106,43 +132,81 @@ class LlmAgent3:
 
         estimates = []
         missing_rules = []
+        effort_candidates = []
+        missing_grades = {}
         for estimate in proposal.estimates:
             item_ids = ids(estimate.item_numbers)
             lines = []
             used_rules = set()
             invalid_rule = False
+            invalid_grade = False
             for line in estimate.lines:
                 line_ids = ids(line.item_numbers)
                 if not set(line_ids) <= set(item_ids):
                     self._invalid("task references a different estimate")
-                rule = effort_rules["rules"].get(line.rule_id)
-                matched_targets = {t.item_id: t.text for t in targets if t.item_id in line_ids}
-                sample_matches = bool(rule) and _matches_rule(rule, inp, matched_targets)
-                if not sample_matches or not rule or rule["role"] != line.role or line.rule_id in used_rules:
-                    invalid_rule = True
-                    continue
-                used_rules.add(line.rule_id)
-                effort_rule = EffortRule(
-                    kind="general_test" if rule.get("kind") == "general_test" else "matched_test",
-                    id=line.rule_id,
-                    version=effort_rules["version"],
-                )
                 extra = {"shared_work_key": line.shared_work_key} if provisional else {}
+                effort_rule, assumption = None, line.assumption
+                if isinstance(line, ProposedWbsLine):
+                    rate_options = grade_rates.get(line.role, [])
+                    proposed_grade = getattr(line, "grade", None)
+                    if rate_options or proposed_grade is not None:
+                        person = people.get(line.assignee or owners.get(line.extends_task), {})
+                        assigned_grade = person.get("grade") if person.get("role") == line.role else None
+                        if assigned_grade == "UNSPECIFIED":
+                            assigned_grade = None
+                        effective_grade = assigned_grade or proposed_grade
+                        if effective_grade is None and len(rate_options) == 1:
+                            effective_grade = rate_options[0]["grade"]
+                        rate = next((row for row in rate_options if row["grade"] == effective_grade), None)
+                        if rate is None or (assigned_grade and proposed_grade and assigned_grade != proposed_grade):
+                            missing_grades.setdefault(line.role, set()).update(line_ids)
+                            invalid_grade = True
+                            continue
+                        extra.update(grade=effective_grade, role_rate_id=rate["role_rate_id"])
+                    allowed_refs = {ref for n in line.item_numbers for ref in evidence["candidates"].get(str(n), [])}
+                    if not set(line.evidence_refs) <= allowed_refs:
+                        self._invalid("effort references a WBS row outside its target")
+                    if line.expected_quarters == 0 and not any(
+                            evidence["rows"][ref]["status"] == "completed" for ref in line.evidence_refs):
+                        self._invalid("zero estimated effort needs completed work evidence")
+                    md = line.expected_quarters / 4
+                    assumption = f"{line.assumption} · 산정 근거: {line.rationale}"
+                    prediction = EffortPrediction.model_validate(
+                        line.model_dump(include=set(EffortPrediction.model_fields)))
+                    effort_candidates.append((line_ids, line.shared_work_key, prediction))
+                    if provisional:
+                        extra["effort_prediction"] = prediction
+                else:
+                    rule = effort_rules["rules"].get(line.rule_id)
+                    matched_targets = {t.item_id: t.text for t in targets if t.item_id in line_ids}
+                    sample_matches = bool(rule) and _matches_rule(rule, inp, matched_targets)
+                    if not sample_matches or not rule or rule["role"] != line.role or line.rule_id in used_rules:
+                        invalid_rule = True
+                        continue
+                    used_rules.add(line.rule_id)
+                    effort_rule = EffortRule(
+                        kind="general_test" if rule.get("kind") == "general_test" else "matched_test",
+                        id=line.rule_id,
+                        version=effort_rules["version"],
+                    )
+                    md = rule["md"]
                 if provisional and workbook and (line.assignee or line.after or line.before or line.extends_task):
                     # 이름 대조·계산은 일정 계산 단계(schedule_plan)에서 한다. 모델 제안을 그대로 보존한다.
                     extra["schedule_hint"] = ScheduleHint(assignee=line.assignee, after=line.after,
                                                           before=line.before, extends_task=line.extends_task)
                 lines.append(TaskLine(**extra, task=line.task, item_ids=line_ids, role=line.role,
-                                  md=rule["md"], assumption=line.assumption, effort_rule=effort_rule))
+                                  md=md, assumption=assumption, effort_rule=effort_rule))
             if invalid_rule:
                 missing_rules.extend(item_ids)
+            if invalid_rule or invalid_grade:
                 lines = []
             if lines and {i for line in lines for i in line.item_ids} != set(item_ids):
                 self._invalid("task lines must cover every estimate item")
             estimates.append(TaskEstimate(
-                item_ids=item_ids, status="not_estimable" if invalid_rule else estimate.status, lines=lines,
+                item_ids=item_ids, status="not_estimable" if invalid_rule or invalid_grade else estimate.status, lines=lines,
                 schedule=Schedule(business_days=None, basis=basis,
-                    reason=estimate.reason or "가용 인력·선행 작업 정보가 없어 일정 영향 미산정"),
+                    reason=("투입 등급을 확인해야 합니다." if invalid_grade else
+                            estimate.reason or "가용 인력·선행 작업 정보가 없어 일정 영향 미산정")),
                 rate_card_id=inp.rate_card_id,
             ))
         questions = [Question(
@@ -151,6 +215,13 @@ class LlmAgent3:
             text=q.text, reason=q.reason, choices=q.choices, assumption_if_unknown=q.assumption_if_unknown,
             target=q.target, blocking=q.blocking,
         ) for n, q in enumerate(proposal.questions, 1)]
+        questions.extend(effort_questions(inp.context.case_id, effort_candidates))
+        for role, line_ids in missing_grades.items():
+            questions.append(Question(question_id=f"{inp.context.case_id}-A3GRADE-{role}", case_id=inp.context.case_id,
+                stage="agent3", item_ids=sorted(line_ids), field=RATE_GRADE_PREFIX + role.lower(),
+                text=f"{role} 작업에는 어떤 등급의 인력이 투입되나요?",
+                reason="해당 직군의 공수와 적용 단가를 결정하려면 투입 등급 확인이 필요합니다.",
+                choices=[GRADE_LABELS[row["grade"]] for row in grade_rates.get(role, [])][:3], target="pm", blocking=True))
         if missing_rules:
             questions.append(Question(question_id=f"{inp.context.case_id}-A3QRULE", case_id=inp.context.case_id,
                 stage="agent3", item_ids=sorted(set(missing_rules)), field="effort_rule",
@@ -176,8 +247,8 @@ class LlmAgent3:
         out = Output(
             context=inp.context,
             meta=Meta(model=result.label, latency_ms=result.latency_ms, agent_version="agent3-0.1.0",
-                debug={"impact_workbook": workbook, "prompt_version": PROMPT_VERSION, "retried": result.retried,
-                       "effort_rule_version": effort_rules["version"],
+                debug={"impact_workbook": workbook, "prompt_version": prompt_version, "retried": result.retried,
+                       "effort_rule_version": effort_rules["version"] if effort_rules else None,
                        "effort_rule_retry": rule_retry,
                        "assumption_retry": assumption_retry,
                        "input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens}),

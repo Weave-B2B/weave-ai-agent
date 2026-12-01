@@ -4,32 +4,65 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from schema.schemas import Role
+from schema.schemas import RateGrade, Role
 
 
 class _Proposal(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
-class ProposedLine(_Proposal):
+class ProposedTask(_Proposal):
     shared_work_key: str | None = None
     task: str = Field(min_length=1)
     item_numbers: list[int] = Field(min_length=1)
     role: Role
-    rule_id: str = ""
-    md: float | None = Field(default=None, ge=0)  # Legacy model value is never used for calculation.
     assumption: str = ""
-    # 일정 계산용 제안(operational_schedule이 있을 때만). 이름은 엑셀의 담당자·기존 작업명을 그대로 쓴다.
     assignee: str | None = Field(default=None, max_length=120)
     after: list[str] = Field(default_factory=list, max_length=20)
     before: list[str] = Field(default_factory=list, max_length=20)
     extends_task: str | None = Field(default=None, max_length=200)
+
+
+class ProposedLine(ProposedTask):
+    rule_id: str = ""
+    md: float | None = Field(default=None, ge=0)  # Legacy model value is never used for calculation.
 
     @model_validator(mode="after")
     def check_md(self):
         if self.md is not None and (self.md * 2) % 1:
             raise ValueError("MD must use 0.5 steps")
         return self
+
+
+class EffortCondition(_Proposal):
+    slot: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
+    question: str = Field(min_length=1, max_length=240)
+    target: Literal["pm", "client"] = "pm"
+
+
+class EffortPrediction(_Proposal):
+    low_quarters: int = Field(strict=True, ge=0)
+    expected_quarters: int = Field(strict=True, ge=0)
+    high_quarters: int = Field(strict=True, ge=0)
+    rationale: str = Field(min_length=1, max_length=500)
+    low_assumption: str = Field(min_length=1, max_length=300)
+    high_assumption: str = Field(min_length=1, max_length=300)
+    evidence_refs: list[str] = Field(default_factory=list, max_length=6)
+    condition: EffortCondition | None = None
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if not self.low_quarters <= self.expected_quarters <= self.high_quarters:
+            raise ValueError("expected effort must be within the scenario range")
+        if self.expected_quarters == 0 and self.high_quarters != 0:
+            raise ValueError("zero expected effort requires zero effort in all scenarios")
+        if len(set(self.evidence_refs)) != len(self.evidence_refs):
+            raise ValueError("duplicate WBS references")
+        return self
+
+
+class ProposedWbsLine(ProposedTask, EffortPrediction):
+    assumption: str = Field(min_length=1, max_length=400)
 
 
 class ProposedEstimate(_Proposal):
@@ -76,3 +109,23 @@ class Agent3ImpactDraft(_Proposal):
     estimates: list[ProposedEstimate] = Field(min_length=1)
     questions: list[ProposedQuestion] = Field(default_factory=list, max_length=3)
     needs: list[ProposedNeed] = Field(default_factory=list, max_length=5)
+
+
+class ProposedWbsEstimate(ProposedEstimate):
+    lines: list[ProposedWbsLine] = Field(default_factory=list)
+
+
+class Agent3WbsImpactDraft(Agent3ImpactDraft):
+    estimates: list[ProposedWbsEstimate] = Field(min_length=1)
+
+
+class ProposedGradedLine(ProposedWbsLine):
+    grade: RateGrade | None = None
+
+
+class ProposedGradedEstimate(ProposedWbsEstimate):
+    lines: list[ProposedGradedLine] = Field(default_factory=list)
+
+
+class Agent3GradedImpactDraft(Agent3WbsImpactDraft):
+    estimates: list[ProposedGradedEstimate] = Field(min_length=1)

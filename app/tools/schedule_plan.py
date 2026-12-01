@@ -61,6 +61,8 @@ def build_request(data: dict, lines: list[tuple[str, object]], hours_per_md, tot
                       f"백엔드 공식 기준({hours_per_md:g}h)과 다릅니다. "
                       "기준 시간을 맞추고 개인별 가용시간은 월 투입률로 조절해주세요."]
     for key, line in lines:
+        if line.md == 0:
+            continue
         hint = getattr(line, "schedule_hint", None)
         problem = hints_problem(hint, data)
         if problem:
