@@ -275,9 +275,11 @@ class RunSupervisorRuntime:
             baseline = (request or self.state.get_inputs(run.state.run_id).agent1_input).context.baseline_id
             return search_docs(query, baseline, top_k=3)
 
+        # 1차 초안이 나온 뒤의 재분석은 PM이 이미 본 질문·답변·판단으로 다시 산정만 한다. 새 질문을 만들지 않는다
+        ask_new = not (settings.supervisor_draft_mode and run.coordination.draft_ready)
         coord = Clarifier(self.llm, search=search, activity=self._clarifier_activity()).reconcile(
             run.coordination.model_copy(deep=True), collect_gaps(run, outputs),
-            item_text=item_text, evidence_context=evidence_context)
+            item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         if settings.supervisor_draft_mode:
             coord = as_draft(run.coordination, coord)
         if coord == run.coordination:
@@ -379,6 +381,7 @@ class RunSupervisorRuntime:
             grade_pending = has_unresolved_effort_questions(a3, RATE_GRADE_PREFIX)
             if grade_pending or has_unresolved_effort_questions(a3):
                 coord = run.coordination.model_copy(deep=True)
+                coord.draft_ready = True
                 coord.hold_reason = ("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요." if grade_pending else
                                      "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요.")
                 return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
@@ -390,9 +393,14 @@ class RunSupervisorRuntime:
                     raise
                 # 초안 모드: 금액을 계산하지 못한 초안은 최종 검토로 넘기지 않고, PM이 할 일을 알려 주며 멈춘다
                 coord = run.coordination.model_copy(deep=True)
+                coord.draft_ready = True
                 coord.hold_reason = ("산정 기준이 부족해 금액을 계산하지 못했습니다. "
                                      "확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
                 return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+            if not run.coordination.draft_ready:
+                ready = run.coordination.model_copy(deep=True)
+                ready.draft_ready = True
+                run = self._save(run, ready)
             target = ReviewBundle(result_ids={s: a.current_result_id for s, a in run.state.agents.items()},
                 document_fingerprint=payload_fingerprint({k: v.model_dump(mode="json") for k, v in a3.documents.items()}))
             self.state.request_final_review(self._request(RequestFinalReview, run, bundle=target))

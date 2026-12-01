@@ -132,6 +132,8 @@ class CoordinationState(_M):
     # PM이 확정한 항목별 범위 판단(항목 ID → in_scope·out_of_scope·unclear). 'AI 재분석' 때 백엔드가 채우며,
     # 영향 산정은 이 판단을 AI 범위 판단보다 우선한다(범위 판단 자체는 다시 하지 않는다)
     pm_judgments: dict[str, Literal["in_scope", "out_of_scope", "unclear"]] = Field(default_factory=dict)
+    # 1차 초안(영향 산정·문서)까지 끝났는지. 끝난 뒤의 재분석은 새 질문을 만들지 않고 빠진 정보를 가정으로 기록한다
+    draft_ready: bool = False
 
     @model_validator(mode="after")
     def distinct_questions(self):
