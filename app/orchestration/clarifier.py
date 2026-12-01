@@ -67,6 +67,7 @@ def is_single_fact(text: str) -> bool:
 
 
 YES_NO_CHOICES = ("예", "아니요")
+QUESTION_MAX_CHARS = 60  # 에이전트 질문이 이보다 길면 작성 모델이 같은 뜻으로 줄인 문장을 쓴다
 ANSWER_FORM_MAX_CHARS = 15  # '포함/제외'처럼 답의 형태만 담은 선택지. 길면 사실을 담은 것으로 보고 근거를 요구한다
 REASON_MAX_CHARS = 80
 _WH_WORDS = ("어떤", "어떻게", "무엇", "무슨", "어느", "언제", "어디", "누가", "누구", "몇", "얼마", "왜")
@@ -154,6 +155,11 @@ class MergedGap:
     @property
     def source_question(self) -> str | None:
         return next((g.missing for g in self.gaps if g.question_id and is_question_sentence(g.missing)), None)
+
+    @property
+    def agent_question(self) -> str | None:
+        """정보가 필요한 에이전트가 직접 쓴 질문(질문 ID가 없는 산정 필요 정보 포함)."""
+        return self.source_question or next((g.missing.strip() for g in self.gaps if is_question_sentence(g.missing)), None)
 
     @property
     def resolvable_by_docs(self) -> bool:
@@ -265,6 +271,9 @@ WRITER_SYSTEM = """\
   문서·조항을 인용하거나 판정 과정을 설명하지 않고, 결론(범위 밖 등)을 미리 말하지 않습니다. 근거는 화면이 따로 보여 줍니다.
 - question도 한 문장으로 짧게 씁니다. 계약 용어를 늘어놓지 않고 PM이 바로 답할 수 있게 씁니다.
   예: "양측이 서명한 변경합의서가 있나요?" (O) / "~에 대해 양측 승인 권한자가 서명하고 효력일이 도래한 변경합의서가 있나요?" (X)
+- 묻는 대상을 바꾸지 않습니다. agent_question(정보가 필요한 에이전트가 쓴 질문)이 있으면 그 질문이 묻는 것과 같은 것을 묻고,
+  choices도 그 질문의 답이어야 합니다. candidates에 관련 단어가 있어도 다른 것을 묻는 질문으로 바꾸지 않습니다.
+  예: "BE 작업에 적용할 산정 기준이 있나요?"를 "순위에 반영할 기준은 무엇인가요?"로 바꾸지 않습니다.
 - 질문과 선택지는 함께 만듭니다. PM은 선택지를 고르기만 하면 되어야 합니다(화면이 '기타 · 직접 입력'을 붙여 최대 4개).
 - answer_type: 있다/없다·맞다/아니다로 답하는 질문은 yes_no입니다(choices는 비웁니다. 화면이 예/아니요를 붙입니다).
   금액·날짜·수량·문구처럼 목록에서 고를 수 없는 값만 free입니다. 그 외에는 choice이고 choices를 2~3개 씁니다.
@@ -351,6 +360,8 @@ class Clarifier:
         self.llm, self.search, self.activity = llm, search, activity
         # 선택지 없는 질문을 PM에게 보내지 않는다. 기본은 초안 모드(질문이 진행을 막지 않음)일 때 켜진다
         self.require_choices = settings.supervisor_draft_mode if require_choices is None else require_choices
+        # 초안 모드에서는 이미 가정으로 정리한 정보를 다시 질문으로 바꾸지 않는다(PM이 같은 것을 두 번 보지 않게)
+        self.keep_assumptions = self.require_choices
 
     # ---- 근거 후보 ----
     def _candidates(self, gap: MergedGap, item_text: dict[str, str], plan: "_SearchPlan | None" = None) -> list[dict]:
@@ -376,7 +387,7 @@ class Clarifier:
                    "gaps": [{
             "gap_id": g.key, "items": [item_text.get(i, i) for i in g.item_ids], "missing": g.lead.missing,
             "impact": g.lead.impact, "target": g.target, "suggested_options": g.suggested_options,
-            "agent_question": g.source_question, "can_resolve_with_docs": g.resolvable_by_docs,
+            "agent_question": g.agent_question, "can_resolve_with_docs": g.resolvable_by_docs,
             "can_resolve_with_activity": g.resolvable_by_activity,
             "candidates": candidates.get(g.key, []),
             **({"previous_question": rechecks[g.key].text, "previous_answer": rechecks[g.key].answer}
@@ -403,12 +414,19 @@ class Clarifier:
 
     # ---- 검증 ----
     @staticmethod
-    def _choices(gap: MergedGap, draft, allowed: set[str], to_evidence) -> tuple[list[str], dict[str, list[EvidenceRef]]]:
+    def _choices(gap: MergedGap, draft, allowed: set[str], to_evidence, text: str | None = None
+                 ) -> tuple[list[str], dict[str, list[EvidenceRef]]]:
+        """화면에 보일 질문(text)에 맞는 선택지. 묻는 에이전트가 준 선택지를 먼저 쓰고, 에이전트 질문을 그대로 쓰는
+        예/아니요 질문에는 예/아니요만 붙인다(다른 것을 묻는 후보가 선택지로 섞이지 않게)."""
+        # 에이전트의 예/아니요 질문을 그대로 묻는다면, 문서의 기능·조건을 담은 선택지는 다른 것을 묻게 만든다
+        agent_yes_no = bool(text and text == gap.agent_question and is_yes_no(text))
         labels, evidence = [], {}
         for choice in (draft.choices if draft else []):
             refs = [r for r in choice.evidence_refs if r in allowed]
             label = (clean_choices([choice.label]) or [None])[0]
             form = choice.kind == "answer_form" and label and len(label) <= ANSWER_FORM_MAX_CHARS
+            if agent_yes_no and not form and label not in gap.suggested_options:
+                continue
             if not label or (not refs and not form and label not in gap.suggested_options):
                 continue  # 사실을 담은 선택지는 근거나 에이전트 제안이 있어야 한다(답의 형태는 근거 없이 허용)
             labels.append(label)
@@ -416,26 +434,35 @@ class Clarifier:
                 evidence[label] = to_evidence(refs)
         if not labels:
             labels = gap.suggested_options
-        if not labels and ((draft.answer_type == "yes_no") if draft else is_yes_no(gap.source_question or gap.lead.missing)):
+        if agent_yes_no and len(labels) < 2:
+            labels = list(YES_NO_CHOICES) + [l for l in labels if l not in YES_NO_CHOICES]  # 선택지 하나만 보이지 않게
+        elif not labels and ((draft.answer_type == "yes_no") if draft else is_yes_no(gap.agent_question or gap.lead.missing)):
             labels = list(YES_NO_CHOICES)  # 서술형 대신 예/아니요로 고르게 한다
         labels = labels[:MAX_QUESTION_CHOICES]
         return labels, {k: v for k, v in evidence.items() if k in labels}
 
-    def _question_text(self, gap: MergedGap, draft) -> str:
+    def _question_text(self, gap: MergedGap, draft, recheck: bool = False) -> str:
+        """정보가 필요한 에이전트가 쓴 질문을 그대로 쓴다. 너무 길거나 여러 가지를 묻는 경우, 앞선 답을 전제로 좁혀 묻는
+        재확인일 때만 작성 모델의 문장을 쓴다."""
+        own = gap.agent_question
         written = draft.question.strip() if draft and is_question_sentence(draft.question) else None
-        source = gap.source_question
-        for text in (written, source):  # 사실 하나만 묻는 문장을 먼저 쓴다
+        if own and not recheck and is_single_fact(own) and len(own) <= QUESTION_MAX_CHARS:
+            return own
+        for text in (written, own):  # 사실 하나만 묻는 문장을 먼저 쓴다
             if text and is_single_fact(text):
                 return text
-        if written or source:
-            return written or source
+        if written or own:
+            return written or own
         missing = gap.lead.missing.strip()
         return missing if is_question_sentence(missing) else f"{missing.rstrip('.?')}에 대해 알려주시겠어요?"
 
     # ---- 메인 ----
     def reconcile(self, coord, gaps: list[InfoGap], *, item_text: dict[str, str],
-                  evidence_context: Callable[[], dict]):
-        """coord(CoordinationState 사본)에 새 질문·가정·보류 사유를 반영해 돌려준다."""
+                  evidence_context: Callable[[], dict], ask_new: bool = True):
+        """coord(CoordinationState 사본)에 새 질문·가정·보류 사유를 반영해 돌려준다.
+
+        ask_new=False(1차 초안 뒤 재분석): 새로 빠진 정보는 묻지 않고 가정으로 기록한다.
+        """
         merged = merge_gaps(gaps)
         asked = coord.questions
 
@@ -460,6 +487,15 @@ class Clarifier:
 
         known_assumptions = {_item_slot_key(a.item_ids, a.slot) for a in coord.assumptions}
         to_ask, rechecks, held = [], {}, False
+
+        def assume(gap, text=None):
+            """묻지 않고 가정으로 남긴다. 같은 항목·정보의 가정이 이미 있으면 그대로 둔다."""
+            key = _item_slot_key(gap.item_ids, gap.slot)
+            if key not in known_assumptions:
+                known_assumptions.add(key)
+                coord.assumptions.append(Assumption(
+                    gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids, stage=gap.stage, kind="unasked",
+                    text=text or gap.assumption or unasked_assumption_text(gap.lead.missing)))
 
         def hold(reason):
             nonlocal held
@@ -487,22 +523,24 @@ class Clarifier:
                          "담당자가 확인한 뒤 요청 내용을 보완해 다시 진행해 주세요.")
                 elif is_recheck(prior):
                     hold("앞선 답변으로 필수 질문이 해소되지 않았습니다. 담당자 추가 검토가 필요합니다.")
+                elif not ask_new:
+                    assume(gap)  # 재분석에서는 이어 묻지 않는다
                 else:
                     rechecks[gap.key] = prior
                     to_ask.append(gap)
                 continue
             if prior:
                 continue
-            if not gap.blocking:
-                key = _item_slot_key(gap.item_ids, gap.slot)
-                if key not in known_assumptions:
-                    known_assumptions.add(key)
-                    coord.assumptions.append(Assumption(
-                        gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids, stage=gap.stage, kind="unasked",
-                        text=gap.assumption or unasked_assumption_text(gap.lead.missing)))
+            if not gap.blocking or not ask_new:
+                assume(gap)
                 continue
+            gap_keys = {_item_slot_key(g.item_ids, g.slot) for g in gap.gaps}
+            already = [a for a in coord.assumptions if set(a.gap_ids) & set(gap.gap_ids)
+                       or _item_slot_key(a.item_ids, a.slot) in gap_keys]
+            if already and self.keep_assumptions:
+                continue  # 이미 가정으로 정리한 정보는 다시 묻지 않는다
             retire(lambda a: a.kind == "unasked" and (set(a.gap_ids) & set(gap.gap_ids) or
-                   _item_slot_key(a.item_ids, a.slot) in {_item_slot_key(g.item_ids, g.slot) for g in gap.gaps}))
+                   _item_slot_key(a.item_ids, a.slot) in gap_keys))
             to_ask.append(gap)
         # 보류 중에는 새 질문을 띄우지 않는다: 답해도 보류 때문에 진행되지 않는다
         if held or not to_ask:
@@ -533,6 +571,8 @@ class Clarifier:
             draft = drafts.get(gap.key)
             if draft and draft.action == "ask":
                 superseded = [gid for gid in draft.supersedes if gid in unasked]
+                if superseded and self.keep_assumptions:
+                    continue  # 모델이 이미 가정으로 정리된 정보라고 봤다. 다시 묻지 않는다
                 if superseded:  # 같은 정보의 가정은 이 질문으로 대체한다 (질문 문장·근거는 그대로)
                     gap.extra_gap_ids.extend(g for g in superseded if g not in gap.gap_ids)
                     retire(lambda a: bool(set(a.gap_ids) & set(superseded)))
@@ -549,7 +589,8 @@ class Clarifier:
             if len(coord.questions) >= MAX_QUESTIONS:
                 coord.hold_reason = "추가 질문 한도에 도달했습니다. 담당자 검토가 필요합니다."
                 break
-            labels, choice_evidence = self._choices(gap, draft, allowed, to_evidence)
+            text = self._question_text(gap, draft, recheck=gap.key in rechecks)
+            labels, choice_evidence = self._choices(gap, draft, allowed, to_evidence, text)
             if not labels and draft is not None and draft.answer_type != "free" and self.require_choices:
                 # 고를 선택지를 하나도 만들 수 없는 질문은 PM에게 서술형으로 묻지 않고 가정으로 두고 진행한다
                 key = _item_slot_key(gap.item_ids, gap.slot)
@@ -573,7 +614,7 @@ class Clarifier:
                 question_id=question_id,
                 gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids,
                 field=field_key,
-                text=self._question_text(gap, draft), reason=reason,
+                text=text, reason=reason,
                 basis_refs=refs, evidence=to_evidence(refs), target=gap.target, choices=labels,
                 choice_evidence=choice_evidence, assumption_if_unknown=gap.assumption, stage=gap.stage))
         return coord
