@@ -48,6 +48,8 @@ def _no_embedding_api(monkeypatch):
     monkeypatch.setattr(settings, "calculation_mode", "fixture")
     monkeypatch.setattr(settings, "result_transport", "http")
     monkeypatch.setattr(settings, "work_activity_source", "none")  # .env의 WORK_ACTIVITY_SOURCE=jira가 실제 Jira를 부르지 않게
+    monkeypatch.setattr(settings, "jira_direct_enabled", False)
+    monkeypatch.setattr(settings, "jira_allowed_weave_project_ids", "")
     monkeypatch.setattr(settings, "supervisor_draft_mode", False)  # 기존 테스트는 질문에서 멈추는 흐름을 검증한다. 초안 모드는 해당 테스트에서 켠다
     monkeypatch.setattr(settings, "supervisor_clarifier_enabled", False)
     monkeypatch.setattr(settings, "pdf_parser", "legacy")      # 색인 테스트는 기존 파서 기준. r2 경로는 각 테스트가 켠다  # .env의 RESULT_TRANSPORT=sqs(로컬 기본)가 결과를 큐로 보내지 않게
