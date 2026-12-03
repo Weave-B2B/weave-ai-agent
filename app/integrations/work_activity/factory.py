@@ -2,14 +2,22 @@
 
 - none: 조회하지 않는다(기본).
 - fake: 합성 데이터 fixture (외부 호출 없음).
-- jira: Jira Cloud 직접 호출. 검증 단계라 개발자 화면(PROTOTYPE_LAB=1)에서만 허용한다.
+- jira: Jira Cloud 직접 호출. 서버 공용 토큰 하나를 쓰므로 JIRA_DIRECT_ENABLED를 켜고,
+  JIRA_ALLOWED_WEAVE_PROJECT_IDS에 적은 Weave 프로젝트의 분석에서만 조회한다.
 """
-import os
+import logging
 
 from app.integrations.work_activity.base import WorkActivityError, WorkActivitySource
 
+logger = logging.getLogger(__name__)
 
-def build_work_activity_source(settings) -> WorkActivitySource | None:
+
+def _allowed_weave_projects(settings) -> set[str]:
+    return {p.strip().casefold() for p in settings.jira_allowed_weave_project_ids.split(",") if p.strip()}
+
+
+def build_work_activity_source(settings, *, project_id: str | None = None) -> WorkActivitySource | None:
+    """project_id는 분석 중인 Weave 프로젝트 ID. jira 방식에서 허용 목록에 없으면 None (조회하지 않는다)."""
     kind = (settings.work_activity_source or "none").strip().casefold()
     if kind in ("", "none"):
         return None
@@ -17,8 +25,14 @@ def build_work_activity_source(settings) -> WorkActivitySource | None:
         from app.integrations.work_activity.fake import DEFAULT_FIXTURE, FakeWorkActivitySource
         return FakeWorkActivitySource(settings.work_activity_fixture or DEFAULT_FIXTURE)
     if kind == "jira":
-        if os.environ.get("PROTOTYPE_LAB") != "1":
-            raise WorkActivityError("unavailable", "Jira 직접 조회는 개발자 화면(PROTOTYPE_LAB=1)에서만 쓸 수 있습니다.")
+        # 허용 대상 확인이 먼저다. 대상이 아닌 프로젝트의 결과에는 Jira 설정 오류도 남기지 않는다.
+        allowed = _allowed_weave_projects(settings)
+        if not allowed:
+            logger.warning("JIRA_ALLOWED_WEAVE_PROJECT_IDS가 비어 있어 Jira를 조회하지 않습니다.")
+        if (project_id or "").strip().casefold() not in allowed:
+            return None
+        if not settings.jira_direct_enabled:
+            raise WorkActivityError("unavailable", "Jira 직접 조회가 꺼져 있습니다(JIRA_DIRECT_ENABLED).")
         from app.integrations.work_activity.jira_cloud import JiraCloudSource
         return JiraCloudSource(base_url=settings.jira_base_url, email=settings.jira_email,
                                api_token=settings.jira_api_token, projects=settings.jira_projects.split(","),
