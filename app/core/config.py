@@ -10,8 +10,19 @@ ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # Backend Run 상태 API(/internal/v1/runs). 비어 있으면 Run API는 503으로 응답한다.
+    # 공통 Backend 주소: 모놀리스 또는 Gateway. 서비스별 주소가 비어 있으면 사용한다.
     backend_base_url: str = ""
+    backend_project_base_url: str = ""
+    backend_change_base_url: str = ""
+
+    @property
+    def project_base_url(self) -> str:
+        return self.backend_project_base_url.strip() or self.backend_base_url.strip()
+
+    @property
+    def change_base_url(self) -> str:
+        return self.backend_change_base_url.strip() or self.backend_base_url.strip()
+
     backend_internal_token: str = ""
     backend_timeout_sec: float = Field(default=10.0, gt=0)
     # Backend가 추가 coordination 계약을 지원할 때만 활성화한다(기존 v2 순차 경로는 유지).

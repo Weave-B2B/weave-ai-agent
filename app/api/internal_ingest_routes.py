@@ -94,7 +94,7 @@ def _report(document_version_id: UUID, result: IndexResult) -> None:
     try:
         client = build_client(settings)
     except ValueError:
-        log.error("BACKEND_BASE_URL 없음 — 색인 결과를 보내지 못함 document_version_id=%s", document_version_id)
+        log.error("BACKEND_PROJECT_BASE_URL 및 BACKEND_BASE_URL 없음 — 색인 결과를 보내지 못함 document_version_id=%s", document_version_id)
         return
     try:
         for attempt in range(1, REPORT_RETRIES + 1):

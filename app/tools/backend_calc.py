@@ -93,9 +93,9 @@ class CalcClient:
 
 
 def build_calc_client(settings) -> CalcClient:
-    if not settings.backend_base_url or not settings.backend_internal_token:
-        raise BackendCalcError("계산 백엔드 연동에는 BACKEND_BASE_URL이 필요합니다.")
-    return CalcClient(settings.backend_base_url, settings.backend_internal_token,
+    if not settings.change_base_url or not settings.backend_internal_token:
+        raise BackendCalcError("계산 백엔드 연동에는 BACKEND_CHANGE_BASE_URL 또는 BACKEND_BASE_URL과 내부 토큰이 필요합니다.")
+    return CalcClient(settings.change_base_url, settings.backend_internal_token,
                       path=settings.backend_calculation_path, timeout=settings.backend_timeout_sec)
 
 

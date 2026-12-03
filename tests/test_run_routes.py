@@ -83,6 +83,7 @@ def test_error_mapping(client):
 
 
 def test_backend_not_configured_returns_503(monkeypatch):
+    monkeypatch.setattr(settings, "backend_change_base_url", "")
     monkeypatch.setattr(settings, "backend_base_url", "")
     r = TestClient(app).get("/api/v2/runs/x", headers=H)
     assert r.status_code == 503 and r.json()["code"] == "BACKEND_NOT_CONFIGURED"

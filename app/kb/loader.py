@@ -102,7 +102,7 @@ def _fetch_remote_rate(card_id: str) -> bool:
     from app.kb import backend_rates
     if card_id in _REMOTE_RATES_MISSING or not backend_rates.is_backend_rate_id(card_id):
         return False
-    if settings.kb_source != "backend" and not settings.backend_base_url:
+    if settings.kb_source != "backend" and not settings.project_base_url:
         return False
     try:
         client = backend_rates.build_rate_client(settings)

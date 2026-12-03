@@ -2,7 +2,7 @@
 
     python -m app.indexing.run request.json                      # S3(S3_ENDPOINT면 LocalStack)
     python -m app.indexing.run request.json --dir /tmp/objects   # <dir>/<bucket>/<key> 로컬 파일
-    python -m app.indexing.run request.json --report             # 결과를 백엔드에 전달 (BACKEND_BASE_URL·BACKEND_INTERNAL_TOKEN)
+    python -m app.indexing.run request.json --report             # 결과를 백엔드에 전달 (BACKEND_PROJECT_BASE_URL 또는 BACKEND_BASE_URL·BACKEND_INTERNAL_TOKEN)
 
 request.json은 백엔드 색인 요청(A-MQ-01) 형식. VECTOR_DB_URL·EMBED_* 설정이 필요하다.
 """

@@ -77,9 +77,9 @@ def get_store():
     # explicitly configured. Enabling the official Run API must not reroute it.
     actor = os.environ.get("WEAVE_ACTOR_MEMBER_ID")
     project_id = os.environ.get("WEAVE_PROJECT_ID")
-    if settings.backend_coordination_enabled and settings.backend_base_url and settings.backend_internal_token and actor and project_id:
+    if settings.backend_coordination_enabled and settings.change_base_url and settings.backend_internal_token and actor and project_id:
         from app.orchestration.backend_run_store import BackendRunStore
-        return BackendRunStore(settings.backend_base_url, settings.backend_internal_token, actor,
+        return BackendRunStore(settings.change_base_url, settings.backend_internal_token, actor,
                                settings.prototype_run_db, project_id=project_id)
     return LocalRunStore(settings.prototype_run_db)
 

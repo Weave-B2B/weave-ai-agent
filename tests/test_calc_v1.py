@@ -95,6 +95,7 @@ def test_backend_mode_does_not_use_synthetic_rates(monkeypatch):
 
 def test_missing_backend_settings_do_not_select_fixture(monkeypatch):
     from app.core.config import settings
+    monkeypatch.setattr(settings, "backend_change_base_url", "")
     monkeypatch.setattr(settings, "backend_base_url", "")
     with pytest.raises(BackendCalcError):
         calculation_client("11111111-1111-1111-1111-111111111111")
