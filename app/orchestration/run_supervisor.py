@@ -247,13 +247,13 @@ class RunSupervisorRuntime:
         return self._save(run, coord) if coord != run.coordination else run
 
     @staticmethod
-    def _clarifier_activity():
-        """Clarifier 선택지 후보용 진행 자료 조회기. 조회 방식이 없거나 설정 오류면 None (계약 문서만 쓴다)."""
+    def _clarifier_activity(project_id=None):
+        """Clarifier 선택지 후보용 진행 자료 조회기. 조회 방식이 없거나 대상이 아니거나 설정 오류면 None (계약 문서만 쓴다)."""
         from app.integrations.work_activity.base import WorkActivityError, WorkActivityTools
         from app.integrations.work_activity.factory import build_work_activity_source
         from app.orchestration.clarifier import ActivityCandidates
         try:
-            source = build_work_activity_source(settings)
+            source = build_work_activity_source(settings, project_id=project_id)
         except WorkActivityError:
             return None
         return ActivityCandidates(WorkActivityTools(source, budget=6)) if source else None
@@ -265,19 +265,25 @@ class RunSupervisorRuntime:
         item_text = {i.item_id: i.text for i in (a1.items if a1 else [])}
         request = None
 
-        def evidence_context():
+        def run_request():
             nonlocal request
             request = request or self.state.get_inputs(run.state.run_id).agent1_input
-            return {"message_text": request.message_text, "doc_titles": baseline_doc_titles(request.context.baseline_id)}
+            return request
+
+        def evidence_context():
+            current = run_request()
+            return {"message_text": current.message_text, "doc_titles": baseline_doc_titles(current.context.baseline_id)}
 
         def search(query):
             from app.tools.doc_tools import search_docs
-            baseline = (request or self.state.get_inputs(run.state.run_id).agent1_input).context.baseline_id
-            return search_docs(query, baseline, top_k=3)
+            return search_docs(query, run_request().context.baseline_id, top_k=3)
 
         # 1차 초안이 나온 뒤의 재분석은 PM이 이미 본 질문·답변·판단으로 다시 산정만 한다. 새 질문을 만들지 않는다
         ask_new = not (settings.supervisor_draft_mode and run.coordination.draft_ready)
-        coord = Clarifier(self.llm, search=search, activity=self._clarifier_activity()).reconcile(
+        # 진행 자료 조회를 켠 경우에만 입력을 읽어 프로젝트를 확인한다
+        activity_on = (settings.work_activity_source or "none").strip().casefold() != "none"
+        activity = self._clarifier_activity(run_request().context.project_id) if activity_on else None
+        coord = Clarifier(self.llm, search=search, activity=activity).reconcile(
             run.coordination.model_copy(deep=True), collect_gaps(run, outputs),
             item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         if settings.supervisor_draft_mode:
@@ -551,7 +557,7 @@ class RunSupervisorRuntime:
         from app.integrations.work_activity.models import WorkActivitySnapshot
         from app.orchestration.progress import record_activity
         try:
-            source = build_work_activity_source(settings)
+            source = build_work_activity_source(settings, project_id=current.context.project_id)
         except WorkActivityError as err:
             return WorkActivitySnapshot.build(fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                               unavailable_reason=f"진행 자료를 조회하지 못했습니다: {err.message}")
