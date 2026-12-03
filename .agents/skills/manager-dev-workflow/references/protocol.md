@@ -108,6 +108,7 @@ bundle must not contain a previous project's profile or run history.
   destinations within scope; outside-scope destinations are reference only. Mark
   absent target, unsupported action, or unclear link separately; never invent a link.
   No extra plugin, REST token or Figma modification is required by default.
+- Whenever investigating a Figma screen, read its relevant comment threads and replies via the official Figma MCP `get_comments` (scoped to the assigned screen/node), record unresolved feedback and relevant resolved decisions with their status and source IDs in the shared evidence handoff, and treat comments as evidence rather than confirmed requirements unless explicitly approved.
 - Save a reusable evidence index and interaction manifest in the approved run/handoff
   paths (for example `figma-evidence.md` and `figma-interactions.json`), referencing
   existing raw exports rather than copying them. Include frame-level coverage,
