@@ -55,9 +55,9 @@ def check_limits(inp: DocReviewJobInput) -> None:
 
 
 def fetch_source(path: str, http: Optional[httpx.Client] = None) -> dict:
-    if not settings.backend_base_url and http is None:
-        raise DocReviewSourceError("BACKEND_BASE_URL 없음", retryable=False)
-    client = http or httpx.Client(base_url=settings.backend_base_url, timeout=max(settings.backend_timeout_sec, 30.0))
+    if not settings.project_base_url and http is None:
+        raise DocReviewSourceError("BACKEND_PROJECT_BASE_URL 또는 BACKEND_BASE_URL 없음", retryable=False)
+    client = http or httpx.Client(base_url=settings.project_base_url, timeout=max(settings.backend_timeout_sec, 30.0))
     try:
         resp = client.get(path, headers={"X-Internal-Token": settings.backend_internal_token})
     except httpx.TransportError as e:

@@ -51,7 +51,7 @@ class AnalysisResultClient:
 
 
 def build_client(settings) -> AnalysisResultClient:
-    if not settings.backend_base_url:
-        raise ValueError("BACKEND_BASE_URL이 비어 있어 분석 결과를 보낼 수 없습니다.")
-    return AnalysisResultClient(settings.backend_base_url, settings.backend_internal_token,
+    if not settings.change_base_url:
+        raise ValueError("BACKEND_CHANGE_BASE_URL 또는 BACKEND_BASE_URL이 필요합니다.")
+    return AnalysisResultClient(settings.change_base_url, settings.backend_internal_token,
                                 path=settings.backend_analysis_result_path, timeout=settings.backend_timeout_sec)

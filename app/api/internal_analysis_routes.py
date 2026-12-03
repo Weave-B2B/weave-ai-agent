@@ -252,7 +252,7 @@ def _report(ai_analysis_id: UUID, output: Optional[dict], failure: Optional[tupl
     try:
         client = build_client(settings)
     except ValueError:
-        log.error("BACKEND_BASE_URL 없음 — 분석 결과를 보내지 못함 ai_analysis_id=%s", ai_analysis_id)
+        log.error("BACKEND_CHANGE_BASE_URL 및 BACKEND_BASE_URL 없음 — 분석 결과를 보내지 못함 ai_analysis_id=%s", ai_analysis_id)
         return
     try:
         for attempt in range(1, REPORT_RETRIES + 1):

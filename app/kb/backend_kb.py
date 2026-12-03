@@ -64,9 +64,9 @@ class BaselineClient:
 
 
 def build_client(settings) -> BaselineClient:
-    if not settings.backend_base_url:
-        raise BackendKbError("KB_SOURCE=backend에는 BACKEND_BASE_URL이 필요합니다.")
-    return BaselineClient(settings.backend_base_url, settings.backend_internal_token,
+    if not settings.project_base_url:
+        raise BackendKbError("KB_SOURCE=backend에는 BACKEND_PROJECT_BASE_URL 또는 BACKEND_BASE_URL이 필요합니다.")
+    return BaselineClient(settings.project_base_url, settings.backend_internal_token,
                           path=settings.backend_baseline_chunks_path, timeout=settings.backend_timeout_sec)
 
 

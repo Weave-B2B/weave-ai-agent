@@ -44,7 +44,7 @@ def backend_db_url() -> str:
 
 
 def backend_http_base() -> str:
-    return (settings.backend_base_url or os.environ.get("BACKEND_BASE_URL") or "http://localhost:8080").rstrip("/")
+    return (settings.change_base_url or os.environ.get("BACKEND_CHANGE_BASE_URL") or os.environ.get("BACKEND_BASE_URL") or "http://localhost:8080").rstrip("/")
 
 
 def backend_internal_token() -> str:

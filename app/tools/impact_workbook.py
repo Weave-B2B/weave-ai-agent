@@ -193,10 +193,10 @@ def current_source(project_id: str):
     except ValueError: return None  # 합성 프로젝트는 외부 조회하지 않음
     from app.core.config import settings
     from app.indexing.backend import TOKEN_HEADER
-    if not settings.backend_base_url or not settings.backend_internal_token:
+    if not settings.project_base_url or not settings.backend_internal_token:
         raise BackendCalcError('산정 자료 조회에는 백엔드 연결 설정이 필요합니다.')
     try:
-        with httpx.Client(base_url=settings.backend_base_url, timeout=settings.backend_timeout_sec) as http:
+        with httpx.Client(base_url=settings.project_base_url, timeout=settings.backend_timeout_sec) as http:
             r = http.get(f'/internal/v1/projects/{project_id}/impact-workbook', headers={TOKEN_HEADER: settings.backend_internal_token})
             r.raise_for_status(); body = r.json()
         source = body['workbook']

@@ -37,9 +37,9 @@ def _agents() -> AgentSet:
 
 
 def build_run_services(actor_member_id: str) -> Iterator[RunServices]:
-    if not settings.backend_base_url or not settings.backend_internal_token:
-        raise BackendNotConfigured("backend_base_url / backend_internal_token 이 설정되지 않았다")
-    client = HttpRunStateClient(settings.backend_base_url, settings.backend_internal_token, actor_member_id,
+    if not settings.change_base_url or not settings.backend_internal_token:
+        raise BackendNotConfigured("backend_change_base_url 또는 backend_base_url / backend_internal_token 이 설정되지 않았다")
+    client = HttpRunStateClient(settings.change_base_url, settings.backend_internal_token, actor_member_id,
                                 timeout=settings.backend_timeout_sec)
     try:
         yield RunServices(client, OrchestrationRuntime(client, _agents(), BackendRunInputProvider(client)))
@@ -63,9 +63,9 @@ def build_run_supervisor_services(actor_member_id: str) -> Iterator[RunSuperviso
     from app.orchestration.run_supervisor import RunSupervisorRuntime
     if not settings.backend_coordination_enabled:
         raise BackendNotConfigured("Backend coordination 계약 지원 확인 후 BACKEND_COORDINATION_ENABLED를 활성화해야 합니다")
-    if not settings.backend_base_url or not settings.backend_internal_token:
-        raise BackendNotConfigured("backend_base_url / backend_internal_token 이 설정되지 않았다")
-    client = HttpCoordinatedRunStateClient(settings.backend_base_url, settings.backend_internal_token,
+    if not settings.change_base_url or not settings.backend_internal_token:
+        raise BackendNotConfigured("backend_change_base_url 또는 backend_base_url / backend_internal_token 이 설정되지 않았다")
+    client = HttpCoordinatedRunStateClient(settings.change_base_url, settings.backend_internal_token,
         actor_member_id, timeout=settings.backend_timeout_sec, coordination_enabled=True)
     try:
         llm = build_llm(settings)

@@ -490,7 +490,9 @@ AI Server ↔ Backend 인증 방식 (결정 필요, D-10)
 
 #### 14-1-4. AI 서버 Run API 연결 (구현·Fake 테스트 완료 범위)
 
-설정: `backend_base_url`, `backend_internal_token`, `backend_timeout_sec`(미설정이면 503 `BACKEND_NOT_CONFIGURED`). 행위자는 `X-Actor-Member-Id` 헤더(필수)를 Backend 호출에 그대로 전달한다.
+설정: Run API는 `BACKEND_CHANGE_BASE_URL`을 우선 사용하고, 비어 있으면 `BACKEND_BASE_URL`을 사용한다. 내부 인증은 기존 `BACKEND_INTERNAL_TOKEN`, 시간 제한은 `BACKEND_TIMEOUT_SEC`을 유지한다(주소·토큰 미설정이면 503 `BACKEND_NOT_CONFIGURED`). 행위자는 `X-Actor-Member-Id` 헤더(필수)를 Backend 호출에 그대로 전달한다.
+
+MSA에서는 `BACKEND_PROJECT_BASE_URL`(문서 색인·검토 원문·기준선·단가표·일정 워크북)과 `BACKEND_CHANGE_BASE_URL`(분석 결과·Run·견적 계산)을 각각 지정한다. 각 주소는 독립적으로 `BACKEND_BASE_URL`로 폴백한다. 개발자 프로토타입의 공개 `/api/v1/**` 프록시는 기존 `BACKEND_BASE_URL`(모놀리스 또는 공개 API Gateway)을 계속 사용한다.
 
 | API (`/api/v2/runs`) | 동작 |
 |---|---|
