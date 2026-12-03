@@ -11,7 +11,7 @@ from schema.schemas import Agent1Input, PMReview, Stage
 
 from app.orchestration.http_run_state import RunAccessDenied, RunRequestRejected
 from app.orchestration.run_state import (
-    CommittedResult, InvalidEditPayload, InvalidStateTransition, OperationConflict, ReviewDecision, RunInputs, RunNotFound, RunStateError, RunStateSnapshot,
+    CommittedResult, InvalidEditPayload, InvalidStateTransition, OperationConflict, ReviewDecision, RunCancelled, RunInputs, RunNotFound, RunStateError, RunStateSnapshot,
     StateChangeReceipt, StatePersistenceError, StateRevisionConflict, SubmitInputRequest,
 )
 from app.orchestration.runtime import RuntimeResult
@@ -60,7 +60,7 @@ def get_services(actor: str = Depends(actor_member_id)) -> Iterator[RunServices]
 
 
 _STATUS = [
-    (RunNotFound, 404), (StateRevisionConflict, 409), (OperationConflict, 409), (InvalidStateTransition, 409),
+    (RunNotFound, 404), (RunCancelled, 409), (StateRevisionConflict, 409), (OperationConflict, 409), (InvalidStateTransition, 409),
     (RunAccessDenied, 403), (RunRequestRejected, 422), (InvalidEditPayload, 422), (StatePersistenceError, 503),
 ]
 

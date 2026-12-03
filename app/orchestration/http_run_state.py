@@ -9,7 +9,7 @@ import httpx
 
 from app.orchestration.run_state import (
     CommitResultRequest, CommittedResult, InvalidStateTransition, OperationConflict, RecordEditRequest,
-    RequestReviewRequest, ResolveReviewRequest, ResultNotFound, RunInputNotFound, RunInputs, RunInputsView, RunNotFound,
+    RequestReviewRequest, ResolveReviewRequest, ResultNotFound, RunCancelled, RunInputNotFound, RunInputs, RunInputsView, RunNotFound,
     RunStateError, RunStateSnapshot, StartAgentRequest, SubmitInputRequest, StateChangeReceipt,
     StatePersistenceError, StateRevisionConflict, UpdateCalculationContextRequest,
 )
@@ -116,6 +116,8 @@ def _map_error(resp: httpx.Response, run_id: Optional[str]) -> RunStateError:
     if code == "RUN_STATE_REVISION_CONFLICT":
         return StateRevisionConflict(message, run_id=run_id, expected_revision=body.get("expected_state_revision"),
                                      actual_revision=body.get("actual_state_revision"))
+    if code == "RUN_CHANGE_REQUEST_DELETED":
+        return RunCancelled(message, run_id=run_id)
     if code == "RUN_OPERATION_CONFLICT":
         return OperationConflict(message, run_id=run_id)
     if code in ("RUN_INVALID_STATE_TRANSITION", "RUN_RESULT_ID_CONFLICT"):
