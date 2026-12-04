@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app.agents.base import AgentFailure
 from app.core.config import settings
 from app.orchestration import continuation, services
-from app.orchestration.run_state import InvalidStateTransition, StateRevisionConflict
+from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
 from app.worker import jobs
 from app.worker.runner import Unprocessable, Worker
 
@@ -50,6 +50,7 @@ def test_continue_run_runs_until_wait_point_as_the_actor(runtime):
 
 @pytest.mark.parametrize("error,status", [
     (InvalidStateTransition("done", run_id="run-1"), "invalid_state"),
+    (RunCancelled("deleted", run_id="run-1"), "cancelled"),
 ])
 def test_repeat_safe_failures_end_without_retry(runtime, error, status):
     runtime["runtime"] = FakeRuntime(error=error)

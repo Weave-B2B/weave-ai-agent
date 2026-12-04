@@ -121,6 +121,11 @@ class InvalidStateTransition(RunStateError):
     code = "INVALID_STATE_TRANSITION"
 
 
+class RunCancelled(RunStateError):
+    """변경 요청이 휴지통으로 옮겨져 Backend가 실행을 멈췄다. 재시도하지 않고 조용히 끝낸다."""
+    code = "RUN_CHANGE_REQUEST_DELETED"
+
+
 class InvalidEditPayload(RunStateError):
     """사용자 수정 payload가 해당 Agent 출력 스키마와 맞지 않는다. 고치지 않으면 재시도해도 같다."""
     code = "INVALID_EDIT_PAYLOAD"

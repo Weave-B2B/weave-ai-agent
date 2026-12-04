@@ -8,7 +8,7 @@ from app.orchestration.http_run_state import (
 )
 from app.orchestration.run_state import (
     CommitResultRequest, InvalidStateTransition, OperationConflict, RecordEditRequest, ResolveReviewRequest,
-    ResultNotFound, RunNotFound, RunStateClient, RunStateError, StartAgentRequest, StatePersistenceError,
+    ResultNotFound, RunCancelled, RunNotFound, RunStateClient, RunStateError, StartAgentRequest, StatePersistenceError,
     StateRevisionConflict,
 )
 
@@ -97,6 +97,7 @@ def test_create_run_posts_project_and_change_request():
     (409, "RUN_OPERATION_CONFLICT", OperationConflict, False),
     (409, "RUN_INVALID_STATE_TRANSITION", InvalidStateTransition, False),
     (409, "RUN_RESULT_ID_CONFLICT", InvalidStateTransition, False),
+    (409, "RUN_CHANGE_REQUEST_DELETED", RunCancelled, False),
     (401, "GLOBAL_UNAUTHORIZED", RunAccessDenied, False),
     (403, "GLOBAL_FORBIDDEN", RunAccessDenied, False),
     (400, "GLOBAL_INVALID_INPUT", RunRequestRejected, False),

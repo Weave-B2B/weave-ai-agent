@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from app.agents.base import AgentFailure
-from app.orchestration.run_state import InvalidStateTransition, StateRevisionConflict
+from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +55,10 @@ def continue_run(req: OrchestrationRequest) -> str:
     except StateRevisionConflict:
         log.info("다른 실행과 겹쳐 이번 요청은 끝냄 run=%s", req.run_id)
         return "skipped"
+    except RunCancelled:
+        # 변경 요청이 휴지통으로 옮겨져 Backend가 실행을 멈췄다. 이어 갈 일이 없으므로 조용히 끝낸다
+        log.info("변경 요청이 삭제되어 실행을 끝냄 run=%s", req.run_id)
+        return "cancelled"
     except InvalidStateTransition as exc:
         log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc)
         return "invalid_state"
