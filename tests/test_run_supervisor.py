@@ -747,3 +747,179 @@ def test_pm_judgments_are_recorded_in_impact_source_so_document_step_reuses_esti
     from app.orchestration.run_agent3_payload import Agent3RunOutput
     a3 = state.get_result("run-1", outcome["run"].state.agents["agent3"].current_result_id).result_payload
     assert Agent3RunOutput.model_validate(a3).source.pm_judgments == {"CR-A-001-1": "out_of_scope"}
+
+
+def test_failed_run_stops_before_calling_model(setup):
+    state, workers, decisions, _ = setup
+    def fail(_):
+        raise RuntimeError("unavailable")
+    workers.agent1.run = fail
+    with pytest.raises(RuntimeError):
+        runtime(setup).step("run-1")
+    revision = state.get_state("run-1").state_revision
+    result = runtime(setup).step("run-1")
+    assert result["status"] == "error"
+    assert state.get_state("run-1").state_revision == revision
+    assert not decisions.calls
+
+
+def test_supervisor_summary_distinguishes_pm_confirmed_and_unconfirmed_items(setup):
+    import json
+    from app.orchestration.run_coordination import SaveCoordination
+    state, workers, decisions, _ = setup
+    run = state.get_coordinated_run("run-1")
+    coord = run.coordination.model_copy(deep=True)
+    coord.pm_judgments = {"CR-A-001-1": "out_of_scope"}
+    state.save_coordination(SaveCoordination(run_id="run-1", expected_state_revision=run.state.state_revision,
+                                             operation_id="pm", state=coord))
+    for _ in range(3):
+        runtime(setup).step("run-1")
+    link_prompt = json.loads(decisions.calls[1]["user"])
+    assert link_prompt["state"]["pm_judgments"] == {"CR-A-001-1": "out_of_scope"}
+    assert link_prompt["state"]["unconfirmed_scope_item_ids"] == []
+    assert link_prompt["state"]["scope"]["assessments"][0]["label"] == "out_of_scope"
+    assert "담당자가" in link_prompt["state"]["scope"]["assessments"][0]["rationale"]
+
+
+def test_supervisor_falls_back_to_estimate_impact_when_only_estimate_remains(setup):
+    state, workers, _, draft = setup
+    ids = ["CR-A-001-1"]
+    bad_decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ids}, "reason": "범위 확인"},
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": ids}, "reason": "견적 연결"},
+        {"action": "hold", "args": {}, "reason": "No further actions can be taken automatically."},
+        {"action": "hold", "args": {}, "reason": "No further actions can be taken automatically."},
+        {"action": "draft_documents", "args": {"item_ids": ids + ["CR-A-001-3"], "kind": "negotiation_email"}, "reason": "초안"},
+    ])
+    rt = RunSupervisorRuntime(state, workers, bad_decisions, draft)
+    outcomes = [rt.step("run-1") for _ in range(6)]
+    assert outcomes[3]["action"] == "estimate_impact"
+    assert outcomes[4]["action"] == "draft_documents"
+    assert outcomes[5]["status"] == "waiting_final_review"
+
+
+def test_cr50_isolated_flow_contradiction_pm_judgment_and_estimate(a3_payload, monkeypatch):
+    """CR-50 격리 재현: 근거 모순 보류 → PM 확정 → hold 거부 후 link_quote/estimate_impact → 재시도 판단 유지."""
+    import app.agents.agent2.guards as guards_mod
+    from app.orchestration.run_coordination import SaveCoordination
+    from schema.schemas import Agent2Output, Assessment, Context, Evidence, Item, Span
+
+    ctx = Context(
+        project_id="4c4566be-e401-49c5-ada3-1ff477f59628",
+        case_id="1cc2777a-960b-4eba-bada-0f46f5529f4b",
+        baseline_id="d20d557d-143b-4f43-af2d-66c8b539c9d2",
+        baseline_as_of="2026-07-13",
+    )
+    r1_id = "1cc2777a-960b-4eba-bada-0f46f5529f4b-1"
+    r2_id = "1cc2777a-960b-4eba-bada-0f46f5529f4b-2"
+    inp = Agent1Input(
+        context=ctx,
+        received_at="2026-07-13T01:28:00Z",
+        sender_role="CLIENT",
+        message_text="TripBranch 챗봇에 부산 지역 관광지 추천 기능을 추가하고 견적을 요청합니다.",
+    )
+    r1 = Item(
+        item_id=r1_id, case_id=ctx.case_id, display_no="R1", item_type="function",
+        intent="change_request", text="TripBranch 챗봇 부산 관광지 추천 기능 추가",
+        spans=[Span(start=0, end=20, text="부산 지역 관광지 추천 기능을 추가")],
+    )
+    r2 = Item(
+        item_id=r2_id, case_id=ctx.case_id, display_no="R2", item_type="question",
+        intent="estimate_request", text="견적 요청",
+        spans=[Span(start=21, end=30, text="견적을 요청합니다")],
+    )
+
+    class Cr50Agent1:
+        def run(self, request):
+            from schema.schemas import Agent1Output
+            return Agent1Output(context=request.context, status="READY", items=[r1, r2])
+
+    monkeypatch.setattr(guards_mod, "baselines", lambda: {ctx.baseline_id: {"document_ids": ["DOC-B1"]}})
+    monkeypatch.setattr(guards_mod, "documents", lambda: {"DOC-B1": {"project_id": ctx.project_id, "doc_type": "functional_spec", "version": "DOC-B1"}})
+    monkeypatch.setattr(guards_mod, "verify_quote", lambda q, d, s: {"verified": True})
+    monkeypatch.setattr("app.orchestration.preflight.baselines", lambda: {
+        ctx.baseline_id: {"document_ids": ["DOC-B1"], "project_id": ctx.project_id, "as_of": ctx.baseline_as_of}
+    })
+    monkeypatch.setattr("app.orchestration.preflight.documents", lambda: {
+        "DOC-B1": {"project_id": ctx.project_id, "doc_type": "functional_spec", "version": "DOC-B1"}
+    })
+    monkeypatch.setattr("app.tools.impact_workbook.load_workbook", lambda *_a, **_kw: None)
+    monkeypatch.setattr("app.agents.agent3.agent.effort_questions", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        "app.agents.agent3.guards.calc_cost",
+        lambda lines, rate_card_id, **_kw: {
+            "md": sum(l["md"] for l in lines),
+            "md_by_role": {l["role"]: l["md"] for l in lines},
+            "price": 1500000,
+            "cost": 1000000,
+            "margin": 0.33,
+            "rate_card_id": rate_card_id,
+        },
+    )
+    monkeypatch.setattr("app.core.config.settings.supervisor_draft_mode", True)
+
+    class Cr50Agent2:
+        def run(self, a2_inp, focus=None):
+            raw = Agent2Output(
+                context=a2_inp.context,
+                status="READY_FOR_REVIEW",
+                assessments=[
+                    Assessment(
+                        item_id=r1_id,
+                        label="in_scope",
+                        evidence=[
+                            Evidence(
+                                doc_id="DOC-B1", doc_version="DOC-B1", section_id="B1-00035",
+                                quote="| AT-03-3 | 부산역을 탐색 중심으로 입력 | 지원 지역 안내를 제공한다. 부산역 주변 후보를 구성하지 않는다. |",
+                                role="basis", match_type="direct", verified=False,
+                            )
+                        ],
+                        rationale="기능명세서에 부산 언급이 있어 포함됩니다.",
+                        evidence_level="strong",
+                    )
+                ],
+            )
+            return guards_mod.apply_guards(raw)
+
+    state = FakeCoordinatedRunStateClient()
+    state.create_run("cr50-run", RunInputs(agent1_input=inp, rate_card_id="RC-SYNTH-2026H2-v1"))
+    workers = AgentSet(Cr50Agent1(), Cr50Agent2(), LlmAgent3(FakeLlm([copy.deepcopy(a3_payload)] * 4)))
+    decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": [r1_id]}, "reason": "범위 검토"},
+        # R2 link_quote가 남아있는데 hold를 시도하면 거부되고 재시도에서 link_quote 선택
+        {"action": "hold", "args": {}, "reason": "No further actions can be taken automatically."},
+        {"action": "link_quote", "args": {"quote_item_id": r2_id, "item_ids": [r1_id]}, "reason": "견적 대상 연결"},
+        {"action": "estimate_impact", "args": {"item_ids": [r1_id]}, "reason": "영향 산정"},
+        {"action": "draft_documents", "args": {"item_ids": [r1_id, r2_id], "kind": "negotiation_email"}, "reason": "초안 작성"},
+    ])
+    draft = FakeLlm([copy.deepcopy(FAKE_EMAIL)] * 2)
+    rt = RunSupervisorRuntime(state, workers, decisions, draft)
+
+    assert rt.step("cr50-run")["action"] == "analyze_request"
+    assert rt.step("cr50-run")["action"] == "assess_scope"
+
+    # 1) Agent 2 모순 가드 확인: in_scope + "구성하지 않는다" -> unclear + 확인 사유
+    a2_saved = state.get_result("cr50-run", state.get_state("cr50-run").agents["agent2"].current_result_id).result_payload
+    assert a2_saved["assessments"][0]["label"] == "unclear"
+    assert any("구성하지 않는다" in m for m in a2_saved["assessments"][0]["missing_info"])
+
+    # 2) 담당자 확정(out_of_scope) 저장 (미확정 scope_missing 질문 해소 포함)
+    run = state.get_coordinated_run("cr50-run")
+    coord = run.coordination.model_copy(deep=True)
+    coord.pm_judgments = {r1_id: "out_of_scope"}
+    coord.questions = [q for q in coord.questions if q.field != "scope_missing"]
+    state.save_coordination(SaveCoordination(
+        run_id="cr50-run", expected_state_revision=run.state.state_revision,
+        operation_id="pm-confirm", state=coord,
+    ))
+    if state.get_state("cr50-run").status == "WAITING_INPUT":
+        s = state.get_state("cr50-run")
+        s.status = "RUNNING"
+
+    # 3) hold 거부 → link_quote → estimate_impact → PM 판단 보존 및 산정 결과 확인
+    assert rt.step("cr50-run")["action"] == "link_quote"
+    est_step = rt.step("cr50-run")
+    assert est_step["action"] == "estimate_impact"
+    a3_saved = state.get_result("cr50-run", est_step["run"].state.agents["agent3"].current_result_id).result_payload
+    assert a3_saved["source"]["pm_judgments"] == {r1_id: "out_of_scope"}
+    assert len(a3_saved["estimates"]) == 1

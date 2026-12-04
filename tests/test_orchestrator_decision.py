@@ -85,3 +85,20 @@ def test_reassessing_already_assessed_item_requires_focus():
     assert decision.action == "assess_scope"
     assert decision.args["focus"] == "첨부파일 용량 제한 조항"
     assert "focus" in llm.calls[1]["user"]
+
+
+def test_hold_rejected_when_progress_actions_remain():
+    llm = FakeLlm([
+        {"action": "hold", "args": {}, "reason": "No further actions can be taken automatically."},
+        {"action": "link_quote", "args": {"quote_item_id": "R2", "item_ids": ["R1"]}, "reason": "견적 연결"},
+    ])
+    decision = choose_action(
+        llm,
+        state_summary={"answer_pending_review": False},
+        allowed_actions={"link_quote", "hold"},
+        item_ids={"R1", "R2"},
+        scope_item_ids=set(),
+        assessed_item_ids={"R1"},
+    )
+    assert decision.action == "link_quote"
+    assert "남아 있어 hold를 선택할 수 없습니다" in llm.calls[1]["user"]

@@ -5,6 +5,21 @@ from app.kb.loader import baselines, documents
 from app.tools.doc_tools import verify_quote
 
 _NEED_EVIDENCE = {"in_scope", "out_of_scope", "approved_change"}
+_EXCLUSION_PHRASES = (
+    "구성하지 않는다", "구성하지 않음",
+    "지원하지 않는다", "지원하지 않음",
+    "제공하지 않는다", "제공하지 않음",
+    "포함하지 않는다", "포함하지 않음",
+    "적용하지 않는다", "적용하지 않음",
+    "대상에서 제외", "범위에서 제외", "범위 외", "범위 밖",
+    "미지원", "제외한다", "제외된다", "제외됨",
+)
+
+
+def find_exclusion_phrase(quote: str) -> str | None:
+    """직접 근거 인용문에서 범위 제외·미지원을 뜻하는 부정 표현을 찾는다."""
+    normalized = " ".join((quote or "").split())
+    return next((phrase for phrase in _EXCLUSION_PHRASES if phrase in normalized), None)
 
 
 def _valid_change_order(ref: str | None, kept: list[dict], allowed: set[str]) -> bool:
@@ -38,4 +53,20 @@ def apply_guards(out: Agent2Output) -> Agent2Output:
             # 다른 기능만 승인한 변경합의서로 승인 범위를 넓히지 않는다 — 참조 문서가 이 기준선의 변경합의서이고 근거에도 있어야 한다
             a["label"], a["evidence_level"], a["approved_change_ref"], a["confirmation_answer"] = "unclear", "none", None, None
             a["missing_info"] = a["missing_info"] + ["이 항목을 승인한 변경합의서 근거 미확인 — 판단 보류"]
+        elif a["label"] == "in_scope" and not any(ev["role"] == "superseding" for ev in kept):
+            contradiction = next(
+                ((ev, find_exclusion_phrase(ev["quote"])) for ev in kept
+                 if ev["role"] == "basis" and ev["match_type"] != "not_mentioned" and find_exclusion_phrase(ev["quote"])),
+                None,
+            )
+            if contradiction is not None:
+                ev, phrase = contradiction
+                a["label"], a["evidence_level"], a["confirmation_answer"] = "unclear", "interpretation_needed", None
+                a["missing_info"] = a["missing_info"] + [
+                    f"인용 근거({ev['section_id']})에 부정·제외 표현('{phrase}')이 포함되어 '범위 내(in_scope)' 판단과 모순됩니다. "
+                    "제외 조건 해당 여부를 담당자가 확인해 주세요."
+                ]
+                a["uncertainties"] = a["uncertainties"] + [
+                    f"인용 근거({ev['section_id']})에 '{phrase}' 표현이 있어 범위 내 판단과 충돌함"
+                ]
     return Agent2Output.model_validate(data)

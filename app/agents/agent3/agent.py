@@ -42,6 +42,16 @@ def _retryable_rule_error(proposal, inp: Agent3Input, rules: dict) -> bool:
     return False
 
 
+def _retryable_non_wbs_ref_error(proposal) -> bool:
+    """Retry when an LLM puts a non-WBS ID (e.g. scope chunk UUID) in evidence_refs."""
+    for estimate in proposal.estimates:
+        for line in estimate.lines:
+            for ref in getattr(line, "evidence_refs", ()):
+                if not str(ref).startswith("wbs-"):
+                    return True
+    return False
+
+
 class LlmAgent3:
     """Return impact only. Negotiation generation requires a separate PM decision."""
 
@@ -90,16 +100,28 @@ class LlmAgent3:
         effort_rules = None if use_wbs else load_effort_rules()
         rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
         assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
-        if rule_retry or assumption_retry:
-            retry_instruction = (
-                "미산정 항목의 범위와 WBS 근거를 다시 확인하세요. 작업을 구체적으로 나눌 수 있으면 "
-                "가정과 추가 공수 범위를 함께 제안하세요. 정말 필요한 정보가 부족하면 미산정을 유지하세요."
-                if use_wbs else
-                "이전 응답에 미산정 항목 또는 중복·잘못된 공수 기준 ID가 있습니다. 제공된 rules의 키와 직군만 사용하고, "
-                "세부 조건을 합리적으로 가정해 작업 유형별 임시 기준으로 산정할 수 있는지 다시 확인하세요. "
-                "확인되지 않은 내용은 각 작업의 assumption에 명시하고 PM 확인 질문으로 남기세요. "
-                "가정으로도 규모를 판단할 수 없거나 기준이 없으면 미산정을 유지하세요. 같은 기준은 하나의 작업 행으로 합치세요."
-            )
+        wbs_ref_retry = use_wbs and _retryable_non_wbs_ref_error(proposal)
+        if rule_retry or assumption_retry or wbs_ref_retry:
+            if wbs_ref_retry and not assumption_retry:
+                retry_instruction = (
+                    "이전 응답의 evidence_refs에 WBS 행 ID('wbs-...')가 아닌 값(예: scope_evidence의 문서 chunk UUID)이 포함되었습니다. "
+                    "evidence_refs에는 각 작업의 item_numbers에 대해 wbs_evidence.candidates에 제공된 'wbs-...' ID만 넣거나, "
+                    "관련 WBS 행이 없으면 빈 배열([])을 반환하세요."
+                )
+            else:
+                retry_instruction = (
+                    "미산정 항목의 범위와 WBS 근거를 다시 확인하세요. 작업을 구체적으로 나눌 수 있으면 "
+                    "가정과 추가 공수 범위를 함께 제안하세요. 정말 필요한 정보가 부족하면 미산정을 유지하세요."
+                    if use_wbs else
+                    "이전 응답에 미산정 항목 또는 중복·잘못된 공수 기준 ID가 있습니다. 제공된 rules의 키와 직군만 사용하고, "
+                    "세부 조건을 합리적으로 가정해 작업 유형별 임시 기준으로 산정할 수 있는지 다시 확인하세요. "
+                    "확인되지 않은 내용은 각 작업의 assumption에 명시하고 PM 확인 질문으로 남기세요. "
+                    "가정으로도 규모를 판단할 수 없거나 기준이 없으면 미산정을 유지하세요. 같은 기준은 하나의 작업 행으로 합치세요."
+                )
+                if wbs_ref_retry:
+                    retry_instruction += (
+                        " 또한 evidence_refs에는 scope_evidence의 UUID가 아니라 wbs_evidence.candidates의 'wbs-...' ID만 넣으세요."
+                    )
             try:
                 corrected = self.llm.complete_structured(
                     system=system, user=prompt + "\n" + retry_instruction,

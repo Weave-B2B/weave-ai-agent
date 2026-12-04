@@ -17,6 +17,7 @@ from pydantic import Field
 from schema.schemas import Agent2Input, Assessment, Item, Question
 
 from app.agents.agent2.agent import DocType, Judgment, LlmAgent2, _LlmOut, _searching, _Usage
+from app.agents.agent2.guards import find_exclusion_phrase
 from app.agents.agent2.prompts import AGENT_SYSTEM, FINAL_SYSTEM
 from app.kb.loader import sections
 from app.tools.doc_review import compare_values, extract_values, find_same_items
@@ -187,6 +188,18 @@ class ToolAgent2(LlmAgent2):
             if unread:
                 gaps.append("범위 밖으로 판단하기 전에 이 기준선의 변경합의서마다 무엇을 승인했는지 확인하라. "
                             f"아직 읽지 않은 변경합의서의 변경 대상 조항: {unread}")
+        if judgment is not None and judgment.label == "in_scope":
+            evidence = getattr(judgment, "evidence", None) or []
+            contradiction = next(
+                (find_exclusion_phrase(c.quote) for c in evidence
+                 if c.role == "basis" and c.match_type != "not_mentioned" and find_exclusion_phrase(c.quote)),
+                None,
+            )
+            if contradiction:
+                gaps.append(
+                    f"인용한 근거에 부정·제외 표현('{contradiction}')이 포함되어 있는데 in_scope로 판단했습니다. "
+                    "기능·지역 제외 조건이면 out_of_scope로, 해석이 모호하면 unclear로 다시 판단하세요."
+                )
         return gaps
 
     @staticmethod

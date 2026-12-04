@@ -125,6 +125,18 @@ def test_unknown_wbs_ref_cannot_be_used_for_pricing(a3_input, wbs_version, workb
         agent.LlmAgent3(FakeLlm([payload(propose(evidence_refs=["wbs-3"]))])).run(a3_input)
 
 
+def test_non_wbs_evidence_ref_triggers_retry_and_recovers(a3_input, wbs_version, workbook, monkeypatch):
+    monkeypatch.setattr("app.tools.impact_workbook.load_workbook", lambda *_args, **_kwargs: workbook)
+    llm = FakeLlm([
+        payload(propose(evidence_refs=["684ee490-8684-4622-a401-13dc994f9761"])),
+        payload(propose(evidence_refs=["wbs-1"])),
+    ])
+    output = agent.LlmAgent3(llm).run(a3_input)
+    assert len(llm.calls) == 2
+    assert "scope_evidence의 문서 chunk UUID" in llm.calls[1]["user"]
+    assert output.estimates[0].lines[0].md == 1.25
+
+
 @pytest.mark.parametrize("fields", [{"expected_quarters": 5.5}, {"expected_quarters": 7}, {"expected_quarters": "5"}])
 def test_invalid_effort_quarters_are_rejected(fields):
     with pytest.raises(ValidationError):

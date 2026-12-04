@@ -19,7 +19,7 @@ from app.tools.backend_calc import BackendCalcError
 from app.core.config import settings
 from app.agents.base import AgentFailure
 from app.orchestration.coordinated_execution import CoordinatedAgentRunner
-from app.orchestration.decision import choose_action, InvalidDecision
+from app.orchestration.decision import Decision, choose_action, InvalidDecision
 from app.orchestration.evidence import baseline_doc_titles, parse_basis_refs
 from app.orchestration.run_agent3_payload import Agent2RunOutput, Agent3RunOutput, Agent3Source
 from app.orchestration.run_coordination import (
@@ -56,10 +56,13 @@ def with_pm_judgments(a2, pm_judgments):
     out = a2.model_copy(deep=True)
     for assessment in out.assessments:
         label = pm_judgments.get(assessment.item_id)
-        if label and label != assessment.label:
-            assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단: {assessment.label}). {assessment.rationale}"
-            assessment.label = label
-            assessment.approved_change_ref = None
+        if label:
+            if label != assessment.label:
+                assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단: {assessment.label}). {assessment.rationale}"
+                assessment.label = label
+                assessment.approved_change_ref = None
+            elif not assessment.rationale.startswith("담당자가 "):
+                assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단과 동일). {assessment.rationale}"
     return out
 
 
@@ -198,7 +201,9 @@ class RunSupervisorRuntime:
                         target=q.target, choices=clean_choices(q.choices)))
             if stage == "agent2":
                 for assessment in output.assessments:
-                    if assessment.label == "unclear" and not any(assessment.item_id in q.item_ids for q in output.questions):
+                    pm_label = coord.pm_judgments.get(assessment.item_id)
+                    effective_label = pm_label or assessment.label
+                    if effective_label == "unclear" and not any(assessment.item_id in q.item_ids for q in output.questions):
                         candidates.append(PMQuestion(question_id=f"scope-{assessment.item_id}",
                             item_ids=[assessment.item_id], field="scope_missing", stage=stage,
                             text=" / ".join(assessment.missing_info) or "범위를 판단할 추가 정보를 확인해 주세요.",
@@ -443,6 +448,8 @@ class RunSupervisorRuntime:
         effective_scope = with_pm_judgments(a2, run.coordination.pm_judgments) if a2 else None
         summary = {"items": [i.model_dump(mode="json") for i in items], "message_text": inp.message_text,
             "scope": effective_scope.model_dump(mode="json") if effective_scope else None,
+            "pm_judgments": dict(run.coordination.pm_judgments),
+            "unconfirmed_scope_item_ids": sorted(i for i in scope_ids if i not in run.coordination.pm_judgments),
             "impact": a3.model_dump(mode="json") if a3 else None, "impact_stale": bool(a3 and not a3_current),
             "needs": [n.model_dump() for n in a3.needs] if a3_current else [],
             "answers": [a.model_dump(mode="json") for a in inp.answers],
@@ -452,12 +459,24 @@ class RunSupervisorRuntime:
         run = self._save(run, coord)
         try:
             choice = choose_action(self.llm, state_summary=summary, allowed_actions=allowed, item_ids=ids,
-                scope_item_ids=eligible, assessed_item_ids=assessed, estimate_item_ids=targets)
+                scope_item_ids=eligible, assessed_item_ids=assessed, estimate_item_ids=targets,
+                unlinked_quote_ids=unlinked, all_scope_item_ids=scope_ids)
         except InvalidDecision:
-            run = self.state.get_coordinated_run(run_id)
-            coord = run.coordination.model_copy(deep=True)
-            coord.hold_reason = "총괄의 다음 작업 선택을 검증하지 못했습니다. 진행 내용을 확인해 주세요."
-            return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+            if "link_quote" in allowed and len(unlinked) == 1 and len(scope_ids) == 1:
+                choice = Decision(action="link_quote",
+                    args={"quote_item_id": next(iter(unlinked)), "item_ids": sorted(scope_ids)},
+                    reason="유일한 견적 요청과 기능 항목을 연결합니다.")
+            elif allowed == {"hold", "estimate_impact"} and not a3_current and targets:
+                choice = Decision(action="estimate_impact", args={"item_ids": sorted(targets)},
+                    reason="범위 검토 및 견적 연결이 완료되어 영향 산정을 진행합니다.")
+            elif allowed == {"hold", "draft_documents"}:
+                choice = Decision(action="draft_documents", args={"item_ids": sorted(ids), "kind": "bundle" if a3 and a3.estimates else "scope_reply"},
+                    reason="산정이 완료되어 고객 전달 문서 초안을 작성합니다.")
+            else:
+                run = self.state.get_coordinated_run(run_id)
+                coord = run.coordination.model_copy(deep=True)
+                coord.hold_reason = "총괄의 다음 작업 선택을 검증하지 못했습니다. 진행 내용을 확인해 주세요."
+                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
         fresh = self.state.get_coordinated_run(run_id)
         signature = lambda r: [r.state.agents, r.coordination.questions, r.coordination.quote_links,
                                r.coordination.answers, r.coordination.hold_reason]
