@@ -16,7 +16,8 @@ from app.kb.vector_store import chunk_text
 
 from .page_quality import judge_page
 
-EXTRACTION_VERSION = "docling-luna-b1-v4"
+EXTRACTION_VERSION = "docling-luna-b1-v5"
+PDF_PAGE_RANGE = 3
 log = logging.getLogger(__name__)
 _pdf_lock = Lock()
 
@@ -157,27 +158,36 @@ def _docling_pages(pdf: bytes):
     )
     options.accelerator_options = AcceleratorOptions(device=AcceleratorDevice.CPU, num_threads=4)
     converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
-    result = converter.convert(DocumentStream(name="source.pdf", stream=io.BytesIO(pdf)))
     pages, source_lines, fallbacks = [], {}, []
     with pdfium.PdfDocument(pdf) as source:
-        if len(source) != len(result.pages) or set(result.document.pages) != set(range(1, len(source) + 1)):
-            raise ValueError("Docling 페이지 수 또는 번호가 원본과 다릅니다.")
-        for number, parsed in enumerate(result.pages, 1):
-            if parsed.page_no not in (number, number - 1):
-                raise ValueError("Docling 페이지 순서가 원본과 다릅니다.")
-            pages.append(result.document.export_to_markdown(page_no=number))
-            with closing(source[number - 1]) as page:
-                cells = [cell for cell in parsed.parsed_page.textline_cells if not cell.from_ocr] if parsed.parsed_page else []
-                decision = judge_page(number, cells, page)
-                if decision["reasons"]:
-                    image = io.BytesIO()
-                    with closing(page.render(scale=200 / 72)) as bitmap:
-                        bitmap.to_pil().convert("RGB").save(image, format="PNG")
-                    fallbacks.append((decision, image.getvalue()))
-                else:
-                    with closing(page.get_textpage()) as textpage:
-                        source_lines[number] = [line.rstrip() for line in textpage.get_text_range().splitlines() if line.strip()]
-        del result
+        count = len(source)
+        if not count:
+            raise ValueError("PDF에 페이지가 없습니다.")
+        for first in range(1, count + 1, PDF_PAGE_RANGE):
+            last = min(first + PDF_PAGE_RANGE - 1, count)
+            stream = DocumentStream(name="source.pdf", stream=io.BytesIO(pdf))
+            if count <= PDF_PAGE_RANGE:
+                result = converter.convert(stream)
+            else:
+                result = converter.convert(stream, page_range=(first, last))
+            if len(result.pages) != last - first + 1 or set(result.document.pages) != set(range(first, last + 1)):
+                raise ValueError("Docling 페이지 수 또는 번호가 원본과 다릅니다.")
+            for number, parsed in enumerate(result.pages, first):
+                if parsed.page_no not in (number, number - 1):
+                    raise ValueError("Docling 페이지 순서가 원본과 다릅니다.")
+                pages.append(result.document.export_to_markdown(page_no=number))
+                with closing(source[number - 1]) as page:
+                    cells = [cell for cell in parsed.parsed_page.textline_cells if not cell.from_ocr] if parsed.parsed_page else []
+                    decision = judge_page(number, cells, page)
+                    if decision["reasons"]:
+                        image = io.BytesIO()
+                        with closing(page.render(scale=200 / 72)) as bitmap:
+                            bitmap.to_pil().convert("RGB").save(image, format="PNG")
+                        fallbacks.append((decision, image.getvalue()))
+                    else:
+                        with closing(page.get_textpage()) as textpage:
+                            source_lines[number] = [line.rstrip() for line in textpage.get_text_range().splitlines() if line.strip()]
+            del result
         repairs = repair_tables(source, pages, {decision["page"] for decision, _ in fallbacks})
     return ParsedPages(pages, repairs), source_lines, fallbacks
 
