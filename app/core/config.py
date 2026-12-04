@@ -52,9 +52,12 @@ class Settings(BaseSettings):
     # 초안 모드: 질문으로 멈추지 않고 가정으로 영향 산정·문서 초안까지 완주한다. 질문은 '확인 필요 사항'(비차단)으로 남고,
     # PM 답변은 재분석 때 영향 산정에 반영된다(범위 판단은 다시 하지 않는다). Clarifier가 켜져 있을 때만 적용된다.
     supervisor_draft_mode: bool = True
-    # 작업 진행 자료 조회 (Agent 3 조사 단계): none·fake(합성 데이터)·jira(직접 호출, PROTOTYPE_LAB=1에서만)
+    # 작업 진행 자료 조회 (Agent 3 조사 단계): none·fake(합성 데이터)·jira(Jira Cloud 직접 호출)
     work_activity_source: str = "none"
     work_activity_fixture: str = ""
+    # jira 직접 조회는 서버 공용 토큰을 쓰므로 아래 두 값을 모두 설정해야 한다
+    jira_direct_enabled: bool = False
+    jira_allowed_weave_project_ids: str = ""   # 조회를 허용할 Weave 프로젝트 ID(쉼표 구분). 비우면 조회하지 않는다
     jira_base_url: str = ""
     jira_site_url: str = ""
     jira_email: str = ""

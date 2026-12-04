@@ -370,9 +370,15 @@ def test_supervisor_builds_activity_candidates_only_when_configured(monkeypatch)
     monkeypatch.setattr(settings, "work_activity_source", "fake")
     built = RunSupervisorRuntime._clarifier_activity()
     assert isinstance(built, ActivityCandidates) and built.tools.budget == 6
-    monkeypatch.setattr(settings, "work_activity_source", "jira")
-    monkeypatch.delenv("PROTOTYPE_LAB", raising=False)
-    assert RunSupervisorRuntime._clarifier_activity() is None  # lab 밖에서는 Jira 직접 조회를 쓰지 않는다
+    for name, value in {"work_activity_source": "jira", "jira_direct_enabled": True,
+                        "jira_allowed_weave_project_ids": "P-A", "jira_base_url": "https://x.atlassian.net",
+                        "jira_email": "a@b.c", "jira_api_token": "t", "jira_projects": "TRIP"}.items():
+        monkeypatch.setattr(settings, name, value)
+    assert RunSupervisorRuntime._clarifier_activity("P-A").tools.source.jira_projects == ("TRIP",)
+    assert RunSupervisorRuntime._clarifier_activity("P-B") is None  # 허용하지 않은 프로젝트
+    assert RunSupervisorRuntime._clarifier_activity() is None       # 프로젝트를 모르면 조회하지 않는다
+    monkeypatch.setattr(settings, "jira_direct_enabled", False)
+    assert RunSupervisorRuntime._clarifier_activity("P-A") is None
 
 
 # ---- 진행 자료 검색어 ----

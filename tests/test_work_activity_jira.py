@@ -129,16 +129,71 @@ def test_fake_source_epic_progress_and_catalog():
     assert "관광지 추천" in catalog.components and [e.key for e in catalog.epics] == ["TRIP-100"]
 
 
-def test_factory_allows_direct_jira_only_in_lab(monkeypatch):
+def test_factory_requires_dedicated_flag_and_allowed_weave_project(monkeypatch):
     settings = SimpleNamespace(work_activity_source="jira", work_activity_fixture="", jira_base_url="https://x.atlassian.net",
                                jira_email="a@b.c", jira_api_token="t", jira_projects="TRIP", jira_sprint_field="customfield_10020",
-                               jira_timeout_sec=5)
+                               jira_timeout_sec=5, jira_direct_enabled=True,
+                               jira_allowed_weave_project_ids=" P-A , 0f8e-AB ")
     monkeypatch.delenv("PROTOTYPE_LAB", raising=False)
-    with pytest.raises(WorkActivityError, match="PROTOTYPE_LAB"):
-        build_work_activity_source(settings)
-    monkeypatch.setenv("PROTOTYPE_LAB", "1")
-    assert build_work_activity_source(settings).jira_projects == ("TRIP",)
+    assert build_work_activity_source(settings, project_id="P-A").jira_projects == ("TRIP",)
+    assert build_work_activity_source(settings, project_id="0F8E-ab") is not None  # UUID 대소문자 무시
+    assert build_work_activity_source(settings, project_id="P-B") is None
+    assert build_work_activity_source(settings) is None
+    settings.jira_direct_enabled = False
+    monkeypatch.setenv("PROTOTYPE_LAB", "1")  # 개발자 모드 값만으로는 켜지지 않는다
+    with pytest.raises(WorkActivityError, match="JIRA_DIRECT_ENABLED"):
+        build_work_activity_source(settings, project_id="P-A")
+    assert build_work_activity_source(settings, project_id="P-B") is None  # 대상 밖에는 설정 오류도 남기지 않는다
+    settings.jira_direct_enabled, settings.jira_allowed_weave_project_ids = True, ""
+    assert build_work_activity_source(settings, project_id="P-A") is None  # 목록이 비면 아무도 조회하지 않는다
     assert build_work_activity_source(SimpleNamespace(work_activity_source="none")) is None
+
+
+def use_direct_jira(monkeypatch, *, allowed: str, token: str = "t"):
+    from app.core.config import settings
+    for name, value in {"work_activity_source": "jira", "jira_direct_enabled": True,
+                        "jira_allowed_weave_project_ids": allowed, "jira_base_url": "https://x.atlassian.net",
+                        "jira_email": "a@b.c", "jira_api_token": token, "jira_projects": "TRIP"}.items():
+        monkeypatch.setattr(settings, name, value)
+
+
+def run_to_final_review(setup):
+    from test_run_supervisor import runtime
+    results = [runtime(setup).step("run-1") for _ in range(6)]
+    assert results[-1]["status"] == "waiting_final_review"
+    run = setup[0].get_coordinated_run("run-1")
+    return setup[0].get_result("run-1", run.state.agents["agent3"].current_result_id).result_payload
+
+
+def test_supervisor_does_not_query_jira_for_a_project_outside_the_allow_list(setup, monkeypatch):
+    calls = []
+    monkeypatch.setattr(JiraCloudSource, "_request", lambda self, *a, **k: calls.append(a) or {})
+    use_direct_jira(monkeypatch, allowed="OTHER-PROJECT")
+    assert run_to_final_review(setup)["work_activity"] is None
+    assert calls == []
+
+
+def test_supervisor_keeps_estimating_and_records_reason_without_token(setup, monkeypatch):
+    project_id = setup[0].get_inputs("run-1").agent1_input.context.project_id
+    use_direct_jira(monkeypatch, allowed=project_id, token="")
+    activity = run_to_final_review(setup)["work_activity"]
+    assert activity["issues"] == [] and "토큰" in activity["unavailable_reason"]
+
+
+def test_supervisor_records_reason_when_token_is_rejected(setup, monkeypatch):
+    """만료·폐기된 토큰(401): 조사 단계가 사유를 남기고 끝난다."""
+    from app.orchestration.run_supervisor import RunSupervisorRuntime
+
+    def rejected(self, *a, **k):
+        raise WorkActivityError("unavailable", "Jira 인증 또는 권한을 확인해 주세요.")
+
+    monkeypatch.setattr(JiraCloudSource, "_request", rejected)
+    context = setup[0].get_inputs("run-1").agent1_input.context
+    use_direct_jira(monkeypatch, allowed=context.project_id)
+    current = SimpleNamespace(context=context, targets=lambda: [SimpleNamespace(text="맛집 추천 표시")])
+    llm = ScriptedLlm([{"action": "search_jira_issues", "query": "맛집"}])
+    snap = RunSupervisorRuntime(setup[0], setup[1], llm, setup[3])._probe_activity(current)
+    assert snap.empty and "인증" in snap.unavailable_reason
 
 
 # ---- 조사 단계 ----
