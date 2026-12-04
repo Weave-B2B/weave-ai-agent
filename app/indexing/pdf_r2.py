@@ -16,7 +16,7 @@ from app.kb.vector_store import chunk_text
 
 from .page_quality import judge_page
 
-EXTRACTION_VERSION = "docling-luna-b1-v3"
+EXTRACTION_VERSION = "docling-luna-b1-v4"
 log = logging.getLogger(__name__)
 _pdf_lock = Lock()
 
@@ -141,6 +141,7 @@ def build_transcriber(provider: str, model: str = "", *, openai_key: str = "", r
 
 
 def _docling_pages(pdf: bytes):
+    from .page_boundaries import ParsedPages, repair_tables
     import pypdfium2 as pdfium
     from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
@@ -176,7 +177,9 @@ def _docling_pages(pdf: bytes):
                 else:
                     with closing(page.get_textpage()) as textpage:
                         source_lines[number] = [line.rstrip() for line in textpage.get_text_range().splitlines() if line.strip()]
-    return pages, source_lines, fallbacks
+        del result
+        repairs = repair_tables(source, pages, {decision["page"] for decision, _ in fallbacks})
+    return ParsedPages(pages, repairs), source_lines, fallbacks
 
 
 def extract_pages(pdf: bytes, document_id: str, transcribe: Transcriber) -> tuple[list[str], list[dict]]:
@@ -188,9 +191,10 @@ def extract_pages(pdf: bytes, document_id: str, transcribe: Transcriber) -> tupl
         log.info("전사 fallback document_version=%s page=%s reasons=%s", document_id, number, decision["reasons"])
         pages[number - 1] = transcribe(image, number)
         decisions.append(decision)
+    from .page_boundaries import ParsedPages
     from .parse_cleanup import clean_doc
-    pages, _ = clean_doc(document_id, pages, source_lines)
-    return pages, decisions
+    cleaned, _ = clean_doc(document_id, pages, source_lines)
+    return ParsedPages(cleaned, pages.repairs, [d["page"] for d in decisions]), decisions
 
 
 _TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
@@ -268,8 +272,11 @@ def attach_section_codes(page: str) -> str:
 
 def build_chunks(document_id: str, pages: list[str]) -> tuple[list[str], list[dict]]:
     from .b1_units import ntok
-    from .b1_v3 import build_view, chunk_document, metas_for
+    from .b1_v3 import build_view, chunk_document, metas_for, path_string
+    from .page_boundaries import restore_sentences
 
+    repairs = list(getattr(pages, "repairs", ()))
+    pages = restore_sentences(pages, repairs, set(getattr(pages, "scanned", ())))
     pages = [attach_section_codes(merge_wrapped_rows(compact_tables(p))) for p in pages]
     meta = metas_for({document_id: pages})[document_id]
     chunks, _ = chunk_document(document_id, pages, meta)
@@ -296,5 +303,27 @@ def build_chunks(document_id: str, pages: list[str]) -> tuple[list[str], list[di
         }
         if len(row["heading"]) > 500 or ntok(chunk_text(row)) > 500:
             raise ValueError("B1 경로 또는 최종 임베딩 문자열의 상한을 초과했습니다.")
+        stored.append(row)
+
+    for repair in repairs:
+        normalized = " ".join(repair["text"].split())
+        if any(c["page"] <= repair["page"] and c["page_end"] > repair["page"]
+               and normalized in " ".join(c["text"].split()) for c in stored):
+            continue
+        section = f"B1-{len(stored) + 1:05d}"
+        row = {
+            "section_id": section,
+            "extraction_version": EXTRACTION_VERSION,
+            "chunk_id": chunk_uuid(document_id, section, EXTRACTION_VERSION),
+            "heading": path_string(meta, repair["heading"]).strip(),
+            "text": repair["text"],
+            "page": repair["page"],
+            "page_end": repair["page"] + 1,
+            # 복원 문장은 원문 연속 offset이 없고, 실제 근거 쪽 범위를 사용한다.
+            "line_start": None, "line_end": None, "start_offset": None, "end_offset": None,
+            "feature_id": None, "scope_flag": None,
+        }
+        if len(row["heading"]) > 500 or ntok(chunk_text(row)) > 500:
+            row["heading"] = repair["heading"]
         stored.append(row)
     return view["pages"], stored

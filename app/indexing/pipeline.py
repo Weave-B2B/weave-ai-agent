@@ -65,7 +65,10 @@ def _r2_pages(req, objects, result_bucket, pdf, source_sha):
     if cached is not None:
         try:
             data = json.loads(cached)
-            return data["pages"], data["pageFallbacks"]
+            from app.indexing.page_boundaries import ParsedPages
+            decisions = data["pageFallbacks"]
+            return ParsedPages(data["pages"], data.get("boundaryRepairs", []),
+                               [d["page"] for d in decisions]), decisions
         except (ValueError, KeyError, TypeError) as exc:
             raise _Fail("EXTRACT", "R2_CACHE_INVALID", False, "저장된 파싱 결과가 올바르지 않습니다.") from exc
 
@@ -73,7 +76,8 @@ def _r2_pages(req, objects, result_bucket, pdf, source_sha):
                                           openai_key=settings.pdf_r2_openai_api_key, region=settings.aws_region)
     pages, decisions = pdf_r2.extract_pages(pdf, str(req.document_version_id), transcribe)
     try:
-        objects.put(result_bucket, key, manifest_bytes({"pages": pages, "pageFallbacks": decisions}), "application/json")
+        objects.put(result_bucket, key, manifest_bytes({"pages": pages, "pageFallbacks": decisions,
+                                                        "boundaryRepairs": getattr(pages, "repairs", [])}), "application/json")
     except Exception as exc:
         raise _Fail("EXTRACT", "R2_CACHE_WRITE_FAILED", True, "파싱 결과를 저장하지 못했습니다.") from exc
     return pages, decisions
