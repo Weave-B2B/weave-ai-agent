@@ -89,3 +89,81 @@ def test_read_items_kept_once_outside_history_window():
     assert result.trace[1]["result"] == {"read": [], "already_read": [keys[0]]}   # 같은 항목은 다시 싣지 않는다
     last_obs = llm.calls[-1]["user"]
     assert keys[0] in last_obs.split("<read_items>")[1].split("</read_items>")[0]  # 기록 창을 벗어나도 원문은 남는다
+
+
+# ───────── 번호 밀림·재사용, 새 효력 조항 (2026-12-04 QA 회귀) ─────────
+
+def _doc(doc_id, ver, clauses):
+    return {"document_id": doc_id, "document_type": "FUNCTIONAL_SPEC", "version_no": ver, "extraction_status": "READY",
+            "items": [{"item_id": f"v{ver}-{n}", "code": code, "heading": f"[문서 > {code} {title}]", "text": f"## {code} {title}\n\n{body}", "page": 1}
+                      for n, (code, title, body) in enumerate(clauses)]}
+
+
+_FSP_V1 = [("FS-06", "알림", "알림은 이메일로만 보낸다."), ("FS-07", "관리자 통계", "월간 방문자 수와 인기 장소 상위 10곳을 보여 준다."),
+           ("FS-08", "검수 기준", "검수 기간은 납품 후 7영업일이며 중대 결함 0건일 때 합격으로 본다.")]
+_FSP_V2 = [("FS-06", "알림", "알림은 이메일로만 보낸다."), ("FS-07", "검수 기준", "검수 기간은 납품 후 7영업일이며 중대 결함 0건일 때 합격으로 본다."),
+           ("FS-08", "영어 화면", "모든 사용자 화면에 영어 표시를 추가한다. 기존 한국어 화면은 유지한다.")]
+
+
+def _key(doc, code):
+    return next(f"{doc['document_id']}@v{doc['version_no']}#{i['item_id']}" for i in doc["items"] if i["code"] == code)
+
+
+def test_renumbered_clause_does_not_swallow_new_clause_that_reuses_its_number():
+    from app.tools.doc_review import version_diff
+    v1, v2 = _doc("FSP", 1, _FSP_V1), _doc("FSP", 2, _FSP_V2)
+    diff = {t["title"]: t for t in version_diff([v1, v2])["items"]}
+    assert diff["FS-08 영어 화면"]["summary"]["change"] == "added"
+    assert diff["FS-08 영어 화면"]["summary"].get("code_reused") is True        # 검수 기준이 비운 FS-08을 새 조항이 씀
+    assert {m["item_id"] for m in diff["FS-07 검수 기준"]["members"]} == {"v1-2", "v2-1"}
+
+    # 관리자 통계 삭제를 먼저 기록하고 끝내도, 새 FS-08(영어 화면)은 확인된 것으로 처리되지 않는다
+    llm = FakeLlm([
+        {"thought": "FS-07 삭제", "action": "record_finding", "keys": [], "codes": [],
+         "finding": {"type": "CHANGE", "items": [_key(v1, "FS-07")], "title": "관리자 통계 삭제", "explanation": "삭제됨",
+                     "confidence": "high", "change": "removed"}},
+        {"thought": "끝", "action": "finish", "keys": [], "codes": []},
+    ] + [{"thought": "끝", "action": "finish", "keys": [], "codes": []}] * 2)
+    result = DocReviewAgent(llm).run(DocReviewInput(documents=[v1, v2]))
+    assert _key(v2, "FS-08") in result.trace[1]["result"]["remaining"]        # 남은 항목으로 다시 알린다
+    added = [f for f in result.findings if f.change == "added"]
+    assert [(f.codes, f.source) for f in added] == [(["FS-08"], "system")]   # 에이전트가 끝까지 안 남기면 시스템 후보
+
+
+_CTR_V1 = [("제2조", "계약 기간", "계약 기간은 2026-09-01부터 2026-11-30까지로 한다.")]
+_CTR_V2 = [("제2조", "계약 기간", "계약 기간은 2026-09-01부터 2026-12-31까지로 한다."),
+           ("제7조", "효력", "본 변경계약은 2026-10-15에 서명하고, 효력일은 2026-10-20으로 한다.")]
+
+
+def test_new_effect_clause_cannot_be_closed_with_mark_checked_only():
+    v1, v2 = _doc("CTR", 1, _CTR_V1), _doc("CTR", 2, _CTR_V2)
+    k7 = _key(v2, "제7조")
+    llm = FakeLlm([
+        {"thought": "효력일 확인용으로 읽음 — 확인 처리", "action": "mark_checked", "keys": [k7], "codes": []},
+        {"thought": "끝", "action": "finish", "keys": [], "codes": []},
+    ] + [{"thought": "끝", "action": "finish", "keys": [], "codes": []}] * 2)
+    result = DocReviewAgent(llm).run(DocReviewInput(as_of="2026-12-04", documents=[v1, v2]))
+    assert result.trace[0]["result"]["must_record"] == [k7] and result.trace[0]["result"]["checked"] == 0
+    assert [(f.type, f.change, f.codes, f.source) for f in result.findings if f.codes == ["제7조"]] == [("CHANGE", "added", ["제7조"], "system")]
+
+    # 에이전트가 직접 기록하면 시스템 후보를 덧붙이지 않는다
+    llm = FakeLlm([
+        {"thought": "효력 조항 신설", "action": "record_finding", "keys": [], "codes": [],
+         "finding": {"type": "CHANGE", "items": [k7], "title": "효력 조항 추가", "explanation": "효력일 2026-10-20 명시",
+                     "confidence": "high", "change": "added"}},
+        {"thought": "끝", "action": "finish", "keys": [], "codes": []},
+    ] + [{"thought": "끝", "action": "finish", "keys": [], "codes": []}] * 2)
+    result = DocReviewAgent(llm).run(DocReviewInput(as_of="2026-12-04", documents=[v1, v2]))
+    assert [(f.change, f.source) for f in result.findings if f.codes == ["제7조"]] == [("added", "agent")]
+
+
+def test_same_document_version_difference_is_recorded_as_change():
+    v1, v2 = _doc("CTR", 1, _CTR_V1), _doc("CTR", 2, _CTR_V2)
+    llm = FakeLlm([
+        {"thought": "기간 다름", "action": "record_finding", "keys": [], "codes": [],
+         "finding": {"type": "VALUE_MISMATCH", "items": [_key(v1, "제2조"), _key(v2, "제2조")], "title": "계약 기간 변경",
+                     "explanation": "11-30 → 12-31", "confidence": "high"}},
+        {"thought": "끝", "action": "finish", "keys": [], "codes": []},
+    ] + [{"thought": "끝", "action": "finish", "keys": [], "codes": []}] * 2)
+    result = DocReviewAgent(llm).run(DocReviewInput(documents=[v1, v2]))
+    assert [(f.type, f.change) for f in result.findings if f.codes == ["제2조"]] == [("CHANGE", "modified")]

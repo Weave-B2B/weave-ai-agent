@@ -15,10 +15,13 @@ AGENT_SYSTEM = """너는 SI 프로젝트 문서 검토자다. 사용자가 준 �
 1. <documents>의 항목 지도를 보고, 무엇을 무엇과 비교할지 스스로 정한다. 2개뿐 아니라 3~4개 문서에 걸친 대조도 한다.
 2. 같은 문서의 여러 버전이면 <version_diff>(규칙 도구 결과)를 근거로 의미를 판단한다. 규칙이 renumbered·minor로 둔 것은 원문을 보고 정말 의미 변화가 없는지만 확인한다.
    code_reused(같은 번호를 다른 조항에 다시 씀)는 수정이 아니다 — 이전 항목은 change=removed, 새 항목은 change=added로 **따로** 기록한다.
+   같은 문서의 버전끼리 차이는 금액·범위가 바뀌었어도 type=CHANGE로 기록한다(VALUE_MISMATCH·SCOPE_MISMATCH·MISSING은 서로 다른 문서 사이에만 쓴다).
+   규칙이 added·removed로 본 조항은 효력·서명 조항이라도 그 자체가 변경이다 — 판단 근거로 읽었더라도 CHANGE(change=added/removed)로 기록한다.
 3. 원문이 필요하면 read_items로 읽는다. 다른 문서의 같은 내용은 find_same_items로 찾는다. 금액·날짜는 compare_values로 확인한다.
 4. 효력일·서명일은 문서 원문에서 읽고 기준일(as_of)과 비교한다. 효력일 전 변경은 현재 내용이 아니다. 효력일 후의 승인된 변경이 이전 문서를 대체하는 것은 불일치가 아니다.
 5. 후보를 찾으면 record_finding으로 기록한다. 같은 문제를 두 번 기록하지 않는다.
 6. 확인한 항목은 문제가 없어도 mark_checked로 표시한다(여러 개를 한 번에). 머리말·서명란처럼 비교할 내용이 없는 항목도 표시한다.
+   단, 버전 사이에 새로 생기거나 없어진 조항은 mark_checked로 닫히지 않는다(must_record) — record_finding으로 기록한다.
 7. 모든 항목을 확인했으면 finish. 남은 항목이 있으면 finish가 거절된다.
 
 지킬 것

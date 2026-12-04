@@ -236,6 +236,7 @@ def version_diff(versions: list[dict]) -> dict:
     current: dict[int, dict] = {}
     for idx, item in enumerate(usable[0]["items"]):
         track = {"key": item.get("code") or item["item_id"], "codes": {usable[0]["version_no"]: item.get("code")},
+                 "ids": {usable[0]["version_no"]: item["item_id"]},
                  "title": _title(item["heading"]), "texts": {usable[0]["version_no"]: item["text"]}, "uncertain": False}
         tracks.append(track)
         current[idx] = track
@@ -248,12 +249,14 @@ def version_diff(versions: list[dict]) -> dict:
                 continue
             track["texts"][nxt["version_no"]] = nxt["items"][j]["text"]
             track["codes"][nxt["version_no"]] = nxt["items"][j].get("code")
+            track["ids"][nxt["version_no"]] = nxt["items"][j]["item_id"]
             track["title"] = _title(nxt["items"][j]["heading"])
             track["uncertain"] = track["uncertain"] or uncertain
             following[j] = track
         for j in added:
             item = nxt["items"][j]
             track = {"key": item.get("code") or item["item_id"], "codes": {nxt["version_no"]: item.get("code")},
+                     "ids": {nxt["version_no"]: item["item_id"]},
                      "title": _title(item["heading"]), "texts": {nxt["version_no"]: item["text"]}, "uncertain": False}
             tracks.append(track)
             following[j] = track
@@ -297,12 +300,16 @@ def version_diff(versions: list[dict]) -> dict:
         last_code = next((c for c in reversed(codes) if c), None)
         result["items"].append({"key": track["key"], "code": last_code, "codes": [c for c in dict.fromkeys(codes) if c],
                                 "title": track["title"], "history": history,
+                                # 버전별로 이 묶음에 속한 항목 — 같은 번호라도 다른 조항이면 다른 묶음이다 (번호로 묶지 않는다)
+                                "members": [{"version_no": v, "item_id": i} for v, i in sorted(track["ids"].items())],
                                 "summary": {"change": change, "value_change": value_change, "pairing_uncertain": track["uncertain"],
                                             "code_changed": len({c for c in codes if c}) > 1}})
-    # 같은 번호를 다른 조항에 다시 쓴 경우: 삭제된 항목과 새 항목의 코드가 같다
+    # 같은 번호를 다른 조항에 다시 쓴 경우: 삭제된 항목과 새 항목의 코드가 같거나,
+    # 다른 조항이 번호를 옮기며 비운 번호를 새 조항이 쓴다 (예: v1 FS-08 검수 기준 → v2 FS-07, v2 FS-08은 새 '영어 화면')
     gone = {i["code"] for i in result["items"] if i["summary"]["change"] == "removed" and i["code"]}
+    vacated = {i["codes"][0] for i in result["items"] if i["summary"]["code_changed"] and i["codes"] and i["codes"][0] != i["code"]}
     for item in result["items"]:
-        if item["summary"]["change"] == "added" and item["code"] in gone:
+        if item["summary"]["change"] == "added" and item["code"] and (item["code"] in gone or item["code"] in vacated):
             item["summary"]["code_reused"] = True
         if item["summary"]["change"] == "removed" and item["code"] in {i["code"] for i in result["items"] if i["summary"]["change"] == "added"}:
             item["summary"]["code_reused"] = True
