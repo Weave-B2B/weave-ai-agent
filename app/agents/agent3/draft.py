@@ -47,7 +47,14 @@ class EffortPrediction(_Proposal):
     rationale: str = Field(min_length=1, max_length=500)
     low_assumption: str = Field(min_length=1, max_length=300)
     high_assumption: str = Field(min_length=1, max_length=300)
-    evidence_refs: list[str] = Field(default_factory=list, max_length=6)
+    evidence_refs: list[str] = Field(
+        default_factory=list,
+        max_length=6,
+        description=(
+            "wbs_evidence.candidates에 있는 'wbs-...' 형식의 WBS 행 ID만 넣는다. "
+            "scope_evidence의 문서 chunk UUID는 넣지 않으며, 관련 WBS 행이 없으면 빈 배열([])을 반환한다."
+        ),
+    )
     condition: EffortCondition | None = None
 
     @model_validator(mode="after")
