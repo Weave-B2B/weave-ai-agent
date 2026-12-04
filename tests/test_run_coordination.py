@@ -313,6 +313,19 @@ def test_failed_worker_is_not_left_running(flow):
     assert "private provider detail" not in str(flow.client.get_result("run", result).result_payload)
 
 
+def test_missing_workbook_failure_persists_safe_code(flow):
+    from app.tools.impact_workbook import ImpactWorkbookMissing
+    runner = CoordinatedAgentRunner(flow.client)
+    def broken_worker():
+        raise ImpactWorkbookMissing('private storage detail')
+    with pytest.raises(ImpactWorkbookMissing):
+        runner.execute('run', 'agent1', broken_worker)
+    result = next(x['result_id'] for x in flow.client.history('run') if x['event'] == 'result_committed')
+    assert flow.client.get_result('run', result).result_payload['error']['code'] == 'IMPACT_WORKBOOK_MISSING'
+    assert 'private storage detail' not in str(flow.client.get_result('run', result).result_payload)
+    assert flow.client.get_state('run').status == 'FAILED'
+
+
 def test_final_review_rejects_document_from_old_scope_result(ready):
     f = ready
     payload = f.client.get_result("run", "a3").result_payload

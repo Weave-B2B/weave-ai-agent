@@ -27,6 +27,10 @@ REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 
+class ImpactWorkbookMissing(BackendCalcError):
+    """등록된 일정·공수 원본 객체가 저장소에 없는 경우."""
+
+
 def _xml(data):
     if len(data) > 4_194_304 or b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
         raise ToolInputError('허용되지 않는 엑셀 XML입니다.')
@@ -231,6 +235,9 @@ def load_workbook(project_id: str, *, expected_source=_UNPINNED):
         try: data = stream.read(MAX_BYTES + 1)
         finally: stream.close()
     except Exception as e:
+        code = getattr(e, 'response', {}).get('Error', {}).get('Code')
+        if code in {'NoSuchKey', '404', 'NotFound'}:
+            raise ImpactWorkbookMissing('일정·공수 원본 파일이 저장소에 없습니다. 원본 복구 후 다시 시도해 주세요.') from e
         raise BackendCalcError('일정·공수 원본 파일을 읽지 못했습니다.') from e
     if len(data) != source['sizeBytes'] or hashlib.sha256(data).hexdigest() != source['sha256']:
         raise ToolInputError('산정 자료의 파일 크기·해시가 등록 정보와 다릅니다. 다시 업로드해주세요.')

@@ -335,6 +335,8 @@ class RunSupervisorRuntime:
                 expected_revision=expected_revision, actual_revision=run.state.state_revision)
         if run.state.status == "COMPLETED":
             return {"status": "completed", "run": run}
+        if run.state.status == "FAILED":
+            return {"status": "error", "reason": "실패한 실행입니다. 원인을 확인한 뒤 다시 시도해 주세요.", "run": run}
         outputs = {stage: self._result(run, stage, model) for stage, model in (
             ("agent1", Agent1Output), ("agent2", Agent2RunOutput), ("agent3", Agent3RunOutput))}
         if run.coordination.quote_links and run.coordination.quote_source_result_id != run.state.agents["agent1"].current_result_id:
@@ -438,8 +440,9 @@ class RunSupervisorRuntime:
         if not a2 and not scope_ids:
             return self._execute(run, "assess_scope", lambda: Agent2RunOutput(
                 context=inp.context, status="READY_FOR_REVIEW", assessments=[]))
+        effective_scope = with_pm_judgments(a2, run.coordination.pm_judgments) if a2 else None
         summary = {"items": [i.model_dump(mode="json") for i in items], "message_text": inp.message_text,
-            "scope": a2.model_dump(mode="json") if a2 else None,
+            "scope": effective_scope.model_dump(mode="json") if effective_scope else None,
             "impact": a3.model_dump(mode="json") if a3 else None, "impact_stale": bool(a3 and not a3_current),
             "needs": [n.model_dump() for n in a3.needs] if a3_current else [],
             "answers": [a.model_dump(mode="json") for a in inp.answers],

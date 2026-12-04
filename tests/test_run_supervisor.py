@@ -41,6 +41,20 @@ def runtime(setup):
     return RunSupervisorRuntime(*setup)
 
 
+def test_failed_run_stops_before_calling_model_until_explicit_resume(setup):
+    state, workers, decisions, _ = setup
+    def fail(_):
+        raise RuntimeError('unavailable')
+    workers.agent1.run = fail
+    with pytest.raises(RuntimeError):
+        runtime(setup).step('run-1')
+    revision = state.get_state('run-1').state_revision
+    result = runtime(setup).step('run-1')
+    assert result['status'] == 'error'
+    assert state.get_state('run-1').state_revision == revision
+    assert not decisions.calls
+
+
 def test_new_runtime_per_step_reads_run_and_reuses_impact_for_drafting(setup):
     state, workers, decisions, draft = setup
     results = [runtime(setup).step("run-1") for _ in range(6)]

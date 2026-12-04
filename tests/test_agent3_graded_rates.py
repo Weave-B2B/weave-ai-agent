@@ -64,6 +64,23 @@ def test_workbook_assignment_takes_precedence(a3_input, graded_card, monkeypatch
     assert result.questions[0].field == "rate_grade_be"
 
 
+def test_unspecified_rate_is_used_when_it_is_the_only_role_rate(a3_input, monkeypatch):
+    card = to_card({"hoursPerMd": 8, "roleRates": [
+        {"roleRateId": "be-unspecified", "jobRoleCode": "BE", "grade": "UNSPECIFIED", "internalRate": 260000, "sellingRate": 330000},
+        {"roleRateId": "pm-mid", "jobRoleCode": "PM", "grade": "MID", "internalRate": 340000, "sellingRate": 500000},
+    ]})
+    monkeypatch.setattr(agent, "rate_cards", lambda: {a3_input.rate_card_id: card})
+    monkeypatch.setattr("app.tools.impact_workbook.load_workbook", lambda *_args, **_kwargs: None)
+    def price(lines, rate_card_id, **_kwargs):
+        assert lines[0]["role_rate_id"] == "be-unspecified"
+        return {"md": lines[0]["md"], "md_by_role": {"BE": lines[0]["md"]}, "price": 412500,
+                "cost": 325000, "margin": 0.21, "rate_card_id": rate_card_id}
+    monkeypatch.setattr("app.agents.agent3.guards.calc_cost", price)
+    result = agent.LlmAgent3(FakeLlm([payload(propose(grade=None))])).run(a3_input)
+    assert result.estimates[0].lines[0].grade == "UNSPECIFIED"
+    assert result.estimates[0].totals.price == 412500
+
+
 def test_labor_totals_preserves_the_selected_rate_id(monkeypatch):
     class Client:
         def labor_totals(self, body):
