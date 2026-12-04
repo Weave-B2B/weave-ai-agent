@@ -401,3 +401,56 @@ def test_compare_values_pairs_changed_numbers():
     diffs = out["differences"]["Q:1 → S:2"]
     assert any(d["before"] == "3장" and d["after"] == "5장" for d in diffs)
     assert not any(d["kind"] == "amount" for d in diffs)                                   # 같은 금액은 차이가 아니다
+
+
+def test_precheck_pushes_back_in_scope_with_exclusion_quote():
+    from schema.schemas import Item
+    from app.agents.agent2.agent import Cite
+    item = Item.model_validate(INPUTS["CR-A-001"]["items"][0])
+    agent = ToolAgent2(ScriptLLM(GOLD["CR-A-001"]), use_hints=False)
+    allowed = agent._baseline_docs("P-COM-101:BL-2")
+    j = Judgment.model_construct(
+        label="in_scope",
+        evidence=[Cite(doc_id="DOC", section_id="SEC-1", quote="부산역 주변 후보를 구성하지 않는다.", role="basis", match_type="direct")],
+    )
+    gaps = agent._precheck(item, [], [], {}, allowed, j)
+    assert any("부정·제외 표현" in g and "구성하지 않는다" in g for g in gaps)
+
+
+def test_apply_guards_downgrades_contradictory_in_scope_to_unclear(monkeypatch):
+    from schema.schemas import Agent2Output, Assessment, Context, Evidence
+    import app.agents.agent2.guards as guards_mod
+
+    monkeypatch.setattr(guards_mod, "baselines", lambda: {"BL-1": {"document_ids": ["DOC-1"]}})
+    monkeypatch.setattr(guards_mod, "documents", lambda: {"DOC-1": {"project_id": "P-1", "doc_type": "functional_spec"}})
+    monkeypatch.setattr(guards_mod, "verify_quote", lambda q, d, s: {"verified": True})
+
+    out = Agent2Output(
+        context=Context(case_id="C-1", project_id="P-1", baseline_id="BL-1", baseline_as_of="2026-07-01"),
+        status="READY_FOR_REVIEW",
+        assessments=[
+            Assessment(
+                item_id="R1",
+                label="in_scope",
+                evidence=[
+                    Evidence(
+                        doc_id="DOC-1",
+                        doc_version="DOC-1",
+                        section_id="B1-00035",
+                        quote="지원 지역 안내를 제공한다. 부산역 주변 후보를 구성하지 않는다.",
+                        role="basis",
+                        match_type="direct",
+                        verified=False,
+                    )
+                ],
+                rationale="기능명세서에 언급되어 포함됩니다.",
+                evidence_level="strong",
+            )
+        ],
+    )
+    guarded = guards_mod.apply_guards(out)
+    a = guarded.assessments[0]
+    assert a.label == "unclear"
+    assert a.evidence_level == "interpretation_needed"
+    assert any("구성하지 않는다" in m and "담당자가 확인" in m for m in a.missing_info)
+    assert any("B1-00035" in u for u in a.uncertainties)
