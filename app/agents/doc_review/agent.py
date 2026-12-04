@@ -110,15 +110,26 @@ class DocReviewAgent:
         diffs = self._version_diffs(ready)
         # 같은 문서 버전들의 같은 항목은 한 묶음 — 하나를 확인·기록하면 다른 버전도 확인한 것으로 본다
         linked: dict[str, set[str]] = {}
+        # 규칙이 추가·삭제로 본 조항: '확인함'만으로 닫지 않고 후보로 기록해야 한다 (기록이 없으면 끝날 때 시스템이 남긴다)
+        self._must_record: dict[str, tuple[dict, dict]] = {}
         for diff, versions in diffs:
+            by_version = {d.get("version_no"): d for d in versions}
             for track in diff["items"]:
-                names = set(track["codes"]) | {track["key"]}
-                group = {item_key(d, i) for d in versions for i in d["items"] if (i.get("code") or i["item_id"]) in names}
+                # 묶음은 규칙이 같은 항목으로 이어 붙인 버전별 항목만 — 번호로 묶으면 번호가 밀리거나 다시 쓰인 다른 조항까지 섞인다
+                group = set()
+                for m in track.get("members", []):
+                    d = by_version.get(m["version_no"])
+                    item = next((i for i in d["items"] if i["item_id"] == m["item_id"]), None) if d else None
+                    if item is not None:
+                        group.add(item_key(d, item))
                 for k in group:
                     linked[k] = group
                 # 규칙이 "변경 없음"으로 본 항목은 의미 판단 대상이 아니다
                 if track["summary"]["change"] == "same":
                     checked.update(group)
+                if track["summary"]["change"] in ("added", "removed") and track.get("code"):
+                    for k in group:
+                        self._must_record[k] = (diff, track)
         self._linked = linked
         # 같은 번호 재사용(code_reused) 항목: 에이전트가 수정 하나로 기록해도 삭제·추가로 나눈다 (정책 5)
         self._reused: dict[str, tuple[str, str]] = {}
@@ -128,8 +139,8 @@ class DocReviewAgent:
             new = next((t for t in reused if t["summary"]["change"] == "added"), None)
             if old and new:
                 first, last = versions[0], versions[-1]
-                ko = next((item_key(first, i) for i in first["items"] if (i.get("code") or i["item_id"]) == old["code"]), None)
-                kn = next((item_key(last, i) for i in last["items"] if (i.get("code") or i["item_id"]) == new["code"]), None)
+                ko = next((item_key(first, i) for i in first["items"] if i["item_id"] in {m["item_id"] for m in old.get("members", [])}), None)
+                kn = next((item_key(last, i) for i in last["items"] if i["item_id"] in {m["item_id"] for m in new.get("members", [])}), None)
                 if ko and kn:
                     self._reused[ko] = self._reused[kn] = (ko, kn)
         overview = self._overview(inp, ready, failed, [d for d, _ in diffs])
@@ -156,6 +167,7 @@ class DocReviewAgent:
             for draft in extra.findings:
                 self._record(draft, all_keys, checked, findings)
 
+        self._record_missed_changes(all_keys, checked, findings)
         unchecked = [{"document_id": d["document_id"], "version_no": d.get("version_no"), "reason": "추출 실패 또는 항목 없음"} for d in failed]
         unchecked += [{"key": k, "document_id": all_keys[k][0]["document_id"], "code": all_keys[k][1].get("code"), "reason": "검토 단계 안에 확인하지 못함"}
                       for k in all_keys if k not in checked]
@@ -249,15 +261,41 @@ class DocReviewAgent:
             return {"judgments": prior_judgment_refs(inp.prior_judgments, step.document_id, step.codes)}
         if step.action == "mark_checked":
             bad = [k for k in step.keys if k not in all_keys]
+            held = [k for k in step.keys if k in self._must_record and not self._recorded(k, findings)]
             for k in step.keys:
-                if k in all_keys:
+                if k in all_keys and k not in held:
                     checked.update(self._linked.get(k, {k}))
-            return {"checked": len(step.keys) - len(bad), **({"unknown_keys": bad} if bad else {})}
+            return {"checked": len(step.keys) - len(bad) - len(held), **({"unknown_keys": bad} if bad else {}),
+                    **({"must_record": held, "note": "규칙이 새로 생기거나 없어진 조항으로 본 항목이다. 효력·서명 조항이라도 "
+                        "CHANGE(change=added/removed)로 record_finding 해야 닫힌다"} if held else {})}
         if step.action == "record_finding":
             if step.finding is None:
                 return {"error": "finding 필요"}
             return self._record(step.finding, all_keys, checked, findings)
         return {"error": f"알 수 없는 행동 {step.action}"}
+
+    @staticmethod
+    def _recorded(key: str, findings: list) -> bool:
+        return any(key in f.items for f in findings)
+
+    def _record_missed_changes(self, all_keys: dict, checked: set, findings: list) -> None:
+        """규칙이 추가·삭제로 본 조항을 에이전트가 기록하지 않았으면 시스템 후보로 남긴다 (빠짐없음 울타리)."""
+        done: set[str] = set()
+        for key, (diff, track) in self._must_record.items():
+            if key in done or key not in all_keys:
+                continue
+            group = self._linked.get(key, {key})
+            done |= group
+            if any(self._recorded(k, findings) for k in group):
+                continue
+            change = track["summary"]["change"]
+            doc = all_keys[key][0]
+            findings.append(Finding(type="CHANGE", docs=[doc["document_id"]], codes=[track["code"]], items=sorted(k for k in group if k in all_keys),
+                                    title=f"{track['title']} {'추가' if change == 'added' else '삭제'}",
+                                    explanation=f"규칙 비교에서 {track['code']} 조항이 {'새로 생겼' if change == 'added' else '없어졌'}습니다. "
+                                                "에이전트가 따로 판단을 남기지 않아 시스템이 후보로 기록했습니다. 내용을 확인해 주세요.",
+                                    confidence="medium", change=change, source="system"))
+            checked.update(group)
 
     def _record(self, draft: FindingDraft, all_keys: dict, checked: set, findings: list) -> dict:
         pair = next((self._reused[k] for k in draft.items if k in self._reused), None)
@@ -270,6 +308,10 @@ class DocReviewAgent:
             return {"error": "items에 문서 항목 키가 하나도 없음 — 지어낸 키는 쓸 수 없다"}
         docs = list(dict.fromkeys(all_keys[k][0]["document_id"] for k in keys))
         codes = list(dict.fromkeys(all_keys[k][1].get("code") or all_keys[k][1]["item_id"] for k in keys))
+        # 같은 문서의 버전끼리 차이는 불일치가 아니라 변경이다 (값·범위 불일치·누락은 서로 다른 문서 사이에 쓴다)
+        versions = {all_keys[k][0].get("version_no") for k in keys}
+        if len(docs) == 1 and len(versions) > 1 and draft.type in ("VALUE_MISMATCH", "SCOPE_MISMATCH", "MISSING"):
+            draft = draft.model_copy(update={"type": "CHANGE", "change": draft.change or "modified"})
         dup = next((f for f in findings if f.type == draft.type and set(f.items) == set(keys)), None)
         if dup:
             return {"note": "이미 같은 후보가 있음"}
