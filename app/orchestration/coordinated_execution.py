@@ -47,14 +47,16 @@ class CoordinatedAgentRunner:
                 output = output.model_copy(deep=True)
                 output.meta.result_id = result_id
             payload = to_commit_payload(output)
-        except Exception:
+        except Exception as error:
+            from app.tools.impact_workbook import ImpactWorkbookMissing
+            error_code = 'IMPACT_WORKBOOK_MISSING' if isinstance(error, ImpactWorkbookMissing) else 'TOOL_EXECUTION_FAILED'
             current = self.state.get_state(run_id)
             self._write(self.state.commit_result, FencedCommit(
                 run_id=run_id, agent_type=agent_type, expected_state_revision=current.state_revision,
                 operation_id=uuid4().hex, execution_token=acquired.execution_token,
                 execution_status="FAILED", requested_run_status="FAILED", result_id=uuid4().hex,
                 upstream_result_ids=lease.upstream_result_ids,
-                result_payload={"error": {"code": "TOOL_EXECUTION_FAILED", "stage": agent_type}}))
+                result_payload={"error": {"code": error_code, "stage": agent_type}}))
             raise
         current = self.state.get_state(run_id)
         previous = initial.agents[agent_type]

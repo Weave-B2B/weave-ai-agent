@@ -92,6 +92,21 @@ def test_load_checks_bytes_and_hash_without_embedding(monkeypatch):
     with pytest.raises(ToolInputError,match='해시'): load_workbook('project')
 
 
+@pytest.mark.parametrize('code, missing', [('NoSuchKey', True), ('AccessDenied', False)])
+def test_missing_workbook_is_distinguished_from_storage_failure(monkeypatch, code, missing):
+    from botocore.exceptions import ClientError
+    import app.tools.impact_workbook as m
+    import app.indexing.objects as objects
+    source = {'objectKey': 'x'}
+    monkeypatch.setattr(m, 'current_source', lambda _: source)
+    storage = Mock()
+    storage.s3.get_object.side_effect = ClientError({'Error': {'Code': code, 'Message': 'private'}}, 'GetObject')
+    monkeypatch.setattr(objects, 'S3Store', lambda *args: storage)
+    with pytest.raises(m.BackendCalcError) as error:
+        m.load_workbook('project')
+    assert isinstance(error.value, m.ImpactWorkbookMissing) is missing
+
+
 def test_synthetic_project_never_queries_backend():
     from app.tools.impact_workbook import current_source
     assert current_source('project-demo') is None

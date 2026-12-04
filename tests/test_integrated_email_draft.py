@@ -1,3 +1,4 @@
+import json
 import pytest
 from app.agents.agent3.workflow import FAKE_EMAIL
 from app.llm.fake import FakeLlm
@@ -25,13 +26,18 @@ def test_draft_uses_server_calculations_and_no_internal_cost(chain):
     assert f'{rec.a3.estimates[0].totals.price:,}원' in draft["body"]
     assert rec.pm_review is not None and rec.email_draft == draft
     assert out["state_revision"] == rec.state.state_revision
+    assert "안녕하세요, 담당자님!" in llm.calls[0]["system"]
+    assert "궁금하신 점이나 추가로 논의하고 싶은 부분" in llm.calls[0]["system"]
+    assert json.loads(llm.calls[0]["user"])["has_estimate"] is True
 
 
 def test_no_estimate_does_not_invent_zero_or_numbers(chain):
     engine, rec = ready_case(chain, "NOT_REQUIRED")
-    out = generate_email_draft(engine, rec.inp.context.case_id, rec.state.state_revision, rec.a3.meta.result_id, FakeLlm([FAKE_EMAIL]))
+    llm = FakeLlm([FAKE_EMAIL])
+    out = generate_email_draft(engine, rec.inp.context.case_id, rec.state.state_revision, rec.a3.meta.result_id, llm)
     assert "산정하지 않았습니다" in out["draft"]["body"]
     assert "0원" not in out["draft"]["body"]
+    assert json.loads(llm.calls[0]["user"])["has_estimate"] is False
 
 
 def test_multiple_estimates_do_not_present_unverified_sum(chain):
