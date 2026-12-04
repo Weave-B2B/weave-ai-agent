@@ -16,8 +16,8 @@ from app.kb.vector_store import chunk_text
 
 from .page_quality import judge_page
 
-EXTRACTION_VERSION = "docling-luna-b1-v5"
-PDF_PAGE_RANGE = 3
+EXTRACTION_VERSION = "docling-luna-b1-v6"
+PDF_PAGE_RANGE = 2
 log = logging.getLogger(__name__)
 _pdf_lock = Lock()
 
