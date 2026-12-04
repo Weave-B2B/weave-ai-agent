@@ -151,7 +151,9 @@ def _docling_pages(pdf: bytes):
     # OCR은 끈다. 텍스트 층이 없거나 깨진 쪽은 judge_page가 골라 이미지 전사(Bedrock 등)로 대체하므로 중복이고,
     # 켜면 스캔본에서 메모리가 약 3배(1.6GB → 4.5GB)로 늘었다. 텍스트 PDF 결과는 같았다 (2026-11-26 측정)
     # 레이아웃·표 모델은 배포 이미지에 미리 받아 둔다 (DOCLING_ARTIFACTS_PATH, Dockerfile)
-    options = PdfPipelineOptions(do_ocr=False, do_table_structure=True, generate_parsed_pages=True)
+    options = PdfPipelineOptions(
+        do_ocr=False, do_table_structure=True, generate_parsed_pages=True, layout_batch_size=2,
+    )
     options.accelerator_options = AcceleratorOptions(device=AcceleratorDevice.CPU, num_threads=4)
     converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
     result = converter.convert(DocumentStream(name="source.pdf", stream=io.BytesIO(pdf)))
