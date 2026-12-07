@@ -5,11 +5,15 @@ Disabled by default: existing Backend installations do not implement this contra
 from app.orchestration.http_run_state import HttpRunStateClient, RunRequestRejected
 from app.orchestration.run_coordination import CoordinatedRun, ExecutionReceipt, FencedCommit
 
+FEATURE_HEADER = "X-Run-Coordination-Features"
+ANSWER_SUPPLEMENT = "answer-supplement-v1"
+
 
 class HttpCoordinatedRunStateClient(HttpRunStateClient):
     def __init__(self, *args, coordination_enabled=False, **kwargs):
         super().__init__(*args, **kwargs)
         self._coordination_enabled = coordination_enabled
+        self._headers[FEATURE_HEADER] = ANSWER_SUPPLEMENT
 
     def _enabled(self):
         if not self._coordination_enabled:
@@ -50,6 +54,13 @@ class HttpCoordinatedRunStateClient(HttpRunStateClient):
         return self._coordinated_write(req, "coordination")
 
     def answer_question(self, req):
+        if req.supplement:
+            # An old backend may ignore unknown request fields. Check support
+            # before writing, never downgrade a supplement to an ordinary answer.
+            self.get_coordinated_run(req.run_id)
+            features = self._response_headers.get(FEATURE_HEADER, "").split(",")
+            if ANSWER_SUPPLEMENT not in {v.strip() for v in features}:
+                raise RunRequestRejected("Backend does not support unknown-answer supplementation", run_id=req.run_id)
         return self._coordinated_write(req, "question-answers")
 
     def request_final_review(self, req):
