@@ -102,6 +102,7 @@ class Agent3CaseSnapshot(StrictModel):
         required.update(i for ids in self.quote_links.values() for i in ids)
         return ProvisionalAgent3Input(context=self.a1_input.context.model_copy(deep=True),
             received_at=self.a1_input.received_at, rate_card_id=self.rate_card_id,
+            request_text=self.a1_input.message_text,
             items=self.items, constraints=self.constraints, a2_result=self.a2_result,
             answers=self.answers, conditional_item_ids=self.conditional_item_ids,
             quote_links=self.quote_links, customer_questions=self.customer_questions,

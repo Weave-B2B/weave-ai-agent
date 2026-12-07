@@ -16,6 +16,7 @@ class WorkbookReference(BaseModel):
 
 
 class ProvisionalAgent3Input(Agent3Input):
+    request_text: str = Field("", description="고객 요청 원문. 요약에서 빠진 확정 사실을 확인하는 업무 데이터")
     mode: Literal["provisional"] = "provisional"
     pm_review: None = None
     target_item_ids: list[str] = Field(default_factory=list)

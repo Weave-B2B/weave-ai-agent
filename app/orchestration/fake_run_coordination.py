@@ -202,8 +202,15 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
     def answer_question(self, req: AnswerQuestion):
         def apply(run):
             q = next((q for q in run.coordination.questions if q.question_id == req.question_id), None)
-            if not q or q.status != "open" or run.status != "WAITING_INPUT":
+            from app.orchestration.run_coordination import (QuestionAnswerEvent, owns_unknown_hold, reconcile_unknown_hold)
+            if not q or (not (q.status == "resolved" and q.disposition == "unknown") if req.supplement else q.status != "open"):
                 raise InvalidStateTransition("Question is not open for answers", run_id=run.run_id)
+            if req.supplement:
+                if run.status in ("COMPLETED", "FAILED", "QUEUED") or run.executions:
+                    raise InvalidStateTransition("Unknown answers require an idle unfinished run", run_id=run.run_id)
+            elif (run.status != "WAITING_INPUT" if q.blocking else run.status == "COMPLETED"):
+                raise InvalidStateTransition("Question is not open for answers", run_id=run.run_id)
+            owned = req.supplement and owns_unknown_hold(run.coordination)
             answer = req.answer.strip()
             if not answer:
                 raise InvalidStateTransition("Answer must not be blank", run_id=run.run_id)
@@ -212,6 +219,14 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
                 raise InvalidStateTransition("Select one of the allowed choices", run_id=run.run_id)
             # '모름'도 유효한 답이다: 질문은 닫고(Backend와 같은 정책) disposition으로 구분한다.
             # 같은 질문을 다시 띄우지 않으며, 필수 질문이면 Supervisor가 분석을 보류한다.
+            history = list(q.answer_history or [])
+            if not history and q.status == "resolved":
+                event = next((a for a in reversed(run.coordination.answers) if a.question_id == q.question_id), None)
+                history.append(QuestionAnswerEvent(answer=q.answer or "", disposition=q.disposition or "provided",
+                    answer_id=event.answer_id if event else None, answered_at=event.answered_at if event else None))
+            history.append(QuestionAnswerEvent(answer=answer, disposition="unknown" if unknown else "provided",
+                answer_id=f"answer-{req.operation_id}", answered_at=self._clock().isoformat(), actor_member_id=req.answered_by))
+            q.answer_history = history
             q.answer, q.status = answer, "resolved"
             q.disposition = "unknown" if unknown else "provided"
             run.coordination.answers.append(Answer(answer_id=f"answer-{req.operation_id}",
@@ -220,14 +235,24 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
             run.history.append({"event": "question_answered", "question_id": q.question_id,
                                 "answered_by": req.answered_by, "answer": answer,
                                 "resolved": not unknown, "operation_id": req.operation_id})
-            if not any(q.blocking and q.status == "open" for q in run.coordination.questions):
+            if req.supplement:
+                reconcile_unknown_hold(run.coordination, owned=owned)
+                if not unknown:
+                    run.coordination.assumptions = [a for a in run.coordination.assumptions if not (
+                        a.kind == "unknown" and set(a.gap_ids) & set(q.gap_ids))]
+            if q.blocking and not any(q.blocking and (q.status == "open" or
+                    (req.supplement and q.disposition == "unknown")) for q in run.coordination.questions):
                 run.status, run.pending = "RUNNING", None
                 run.coordination.segment_steps = 0
                 run.coordination.segment_llm_calls = 0
-            run.review_bundle = None
+            if q.blocking:
+                run.review_bundle = None
             # An answer may affect the analysis: keep history, invalidate existing outputs.
-            if not unknown:
-                affected = ("agent1", "agent2", "agent3") if q.stage == "agent1" else ("agent2", "agent3")
+            if not unknown and q.blocking:
+                from app.agents.gaps import required_estimation_slot
+                affected = (("agent1", "agent2", "agent3") if q.stage == "agent1" else
+                            ("agent3",) if required_estimation_slot(q.stage, q.slot or q.field) else
+                            ("agent2", "agent3"))
                 for agent in affected:
                     if run.agents[agent].current_result_id:
                         run.agents[agent] = run.agents[agent].model_copy(update={"stale": True})

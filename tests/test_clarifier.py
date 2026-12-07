@@ -68,6 +68,47 @@ def test_existing_gaps_are_used_as_reported():
     assert gaps_from_output("agent1", SimpleNamespace(gaps=reported, questions=[])) == reported
 
 
+def test_finalized_material_question_replaces_old_gap_identity():
+    old = gap(stage="agent3", slot="effort_condition_data_source", blocking=True, question_id="old")
+    q = Question(question_id="current", case_id="C", stage="agent3", item_ids=["R1"], field=old.slot,
+                 text="데이터 제공 형태는 무엇인가요?", reason="공수 차이 3 MD", target="client", blocking=True)
+    actual = gaps_from_output("agent3", SimpleNamespace(gaps=[old], questions=[q]))
+    assert len(actual) == 1 and actual[0].question_id == "current"
+
+
+@pytest.mark.parametrize("slot", ["effort_condition_data_source", "rate_grade_be"])
+def test_required_estimation_is_visible_even_after_draft_and_without_choices(slot):
+    from app.orchestration.run_coordination import Assumption
+    g = gap(stage="agent3", slot=slot, blocking=True, missing="제공 형태는 무엇인가요?", question_id="required")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing,
+                                  "choices": [], "answer_type": "choice"}]})
+    old = Assumption(gap_ids=[g.gap_id], slot=slot, item_ids=["R1"], stage="agent3", kind="unasked", text="확인 전")
+    coord = Clarifier(llm, require_choices=True).reconcile(CoordinationState(assumptions=[old], draft_ready=True), [g],
+        item_text={"R1": "지역 추가"}, evidence_context=CONTEXT, ask_new=False)
+    assert [(q.question_id, q.blocking, q.status, q.choices) for q in coord.questions] == [("required", True, "open", [])]
+    assert not coord.assumptions
+
+
+def test_required_and_optional_same_fact_keep_required_slot_and_id():
+    from app.orchestration.run_supervisor import as_draft
+    optional = gap(stage="agent3", slot="source_ready", blocking=False, question_id="optional")
+    required = gap(stage="agent3", slot="effort_condition_source", blocking=True, question_id="required")
+    coord = run(Clarifier(StubLlm(error=RuntimeError('offline')), require_choices=True), [optional, required])
+    coord = as_draft(CoordinationState(), coord)
+    assert len(coord.questions) == 1
+    assert (coord.questions[0].question_id, coord.questions[0].slot, coord.questions[0].blocking) == ('required', required.slot, True)
+
+
+def test_independent_required_conditions_on_same_item_are_not_treated_as_rechecks():
+    old = PMQuestion(question_id="grade", item_ids=["R1"], field="rate_grade_be", slot="rate_grade_be",
+                     text="인력 등급은 무엇인가요?", stage="agent3", status="resolved", answer="중급", disposition="provided")
+    new = gap(stage="agent3", slot="effort_condition_source", blocking=True, question_id="source",
+              missing="데이터 형태는 무엇인가요?")
+    coord = run(Clarifier(StubLlm(error=RuntimeError('offline'))), [new], CoordinationState(questions=[old]))
+    assert coord.questions[-1].question_id == 'source'
+    assert coord.questions[0] == old
+
+
 # ---- 합치기 ----
 def test_same_information_from_different_agents_is_merged():
     merged = merge_gaps([gap(stage="agent3", blocking=True), gap(stage="agent1", blocking=False),
@@ -692,3 +733,16 @@ def test_question_and_choices_are_chosen_as_a_pair():
                                   "answer_type": "yes_no", "choices": []}]})
     q = run(Clarifier(llm, search=SEARCH), [g]).questions[0]
     assert (q.text, q.choices) == ("비회원도 찜 목록을 사용할 수 있어야 하나요?", ["예", "아니요"])
+
+
+@pytest.mark.parametrize("stage", ["agent1", "agent2"])
+def test_material_question_merge_keeps_earlier_blocking_stage(stage):
+    from app.orchestration.run_supervisor import as_draft
+    early = gap(stage=stage, slot="source", blocking=True, missing="데이터 제공 형태는 무엇인가요?", question_id="early")
+    required = gap(stage="agent3", slot="effort_condition_source", blocking=True,
+                   missing=early.missing, question_id="material")
+    after = run(Clarifier(StubLlm(error=RuntimeError()), search=SEARCH), [early, required])
+    assert len(after.questions) == 1
+    q = as_draft(CoordinationState(), after).questions[0]
+    assert q.stage == stage and q.blocking
+    assert q.question_id == "material" and q.slot == required.slot

@@ -30,6 +30,8 @@ from app.orchestration.run_coordination import (
 from app.orchestration.run_state import InvalidStateTransition, StateRevisionConflict
 from app.orchestration.tool_state import SharedToolState
 from schema.schemas import Agent1Output, Agent2Output
+from app.agents.gaps import required_estimation_slot
+from app.orchestration.run_coordination import hold_unknown_answer
 
 
 def _as(model, payload):
@@ -73,10 +75,12 @@ def as_draft(before, after):
     """
     known = {q.question_id for q in before.questions}
     coord = after.model_copy(deep=True)
+    # A merged material confirmation can require rerunning an earlier blocking stage.
+    # Its reserved slot still represents the hard Agent 3 final-review gate.
     for q in coord.questions:
-        if q.question_id not in known:
+        if q.question_id not in known and not required_estimation_slot("agent3", q.slot or q.field):
             q.blocking = False
-    if before.hold_reason is None:
+    if before.hold_reason is None and not any(required_estimation_slot("agent3", q.slot or q.field) for q in coord.questions):
         coord.hold_reason = None
     return coord
 
@@ -105,7 +109,9 @@ def answers_with_questions(answers, questions):
     """
     by_id = {q.question_id: q for q in questions}
     result = []
-    for answer in answers:
+    # History is retained in storage; only the latest answer per question is model input.
+    latest = {a.question_id: a for a in answers}
+    for answer in latest.values():
         q = by_id.get(answer.question_id)
         if q is None:
             result.append(answer)
@@ -177,8 +183,7 @@ class RunSupervisorRuntime:
         def unresolved_hold(previous):
             # 이미 답한 필수 질문이 다시 필수로 나오면 같은 질문을 되풀이하지 않고 보류한다.
             if previous.disposition == "unknown":
-                coord.hold_reason = (f"필수 확인 사항이 '모름'으로 남아 분석을 보류합니다: {previous.text} "
-                                     "담당자가 확인한 뒤 요청 내용을 보완해 다시 진행해 주세요.")
+                hold_unknown_answer(coord, previous)
             else:
                 coord.hold_reason = "앞선 답변으로 필수 질문이 해소되지 않았습니다. 담당자 추가 검토가 필요합니다."
 
@@ -294,6 +299,12 @@ class RunSupervisorRuntime:
             item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         if settings.supervisor_draft_mode:
             coord = as_draft(run.coordination, coord)
+        if any(q.blocking and q.status == "open" and required_estimation_slot("agent3", q.slot or q.field) for q in coord.questions):
+            # Recover older drafts that hid the question but retained its automatic hold.
+            # PM review holds and other failure reasons are not cleared here.
+            if coord.hold_reason in ("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요.",
+                                     "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요."):
+                coord.hold_reason = None
         if coord == run.coordination:
             return run
         fresh = self.state.get_coordinated_run(run.state.run_id)

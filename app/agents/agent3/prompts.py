@@ -90,6 +90,8 @@ def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version
         ],
         "answers": [{"question_id": a.question_id, "text": a.text} for a in inp.answers],
     }
+    if getattr(inp, "request_text", ""):
+        payload["request_text"] = inp.request_text
     if grade_rates:
         payload["rate_grade_options"] = {role: [row["grade"] for row in rows] for role, rows in grade_rates.items()}
     if uses_wbs_estimation(version):

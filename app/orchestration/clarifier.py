@@ -18,7 +18,8 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.gaps import gaps_from_output, normalize_slot, stage_order
+from app.orchestration.run_coordination import hold_unknown_answer
+from app.agents.gaps import gaps_from_output, normalize_slot, stage_order, required_estimation_slot
 from app.core.config import settings
 from app.orchestration.evidence import parse_basis_refs
 from app.orchestration.run_coordination import (
@@ -135,6 +136,10 @@ class MergedGap:
     @property
     def blocking(self) -> bool:
         return any(g.blocking for g in self.gaps)
+
+    @property
+    def required_estimation(self) -> bool:
+        return any(g.blocking and required_estimation_slot(g.stage, g.slot) for g in self.gaps)
 
     @property
     def target(self) -> str:
@@ -481,7 +486,7 @@ class Clarifier:
             ids = set(gap.gap_ids) | {g.question_id for g in gap.gaps if g.question_id}
             exact = next((q for q in reversed(asked) if q.question_id in ids or set(q.gap_ids) & ids
                           or _item_slot_key(q.item_ids, q.slot or q.field) in keys or _text_key(q.text) in texts), None)
-            if exact or not gap.blocking or not gap.item_ids:
+            if exact or not gap.blocking or not gap.item_ids or gap.required_estimation:
                 return exact, True
             # 같은 에이전트가 같은 항목에 대해, 이미 답한 필수 질문 뒤에 새 필수 질문을 내면 같은 정보를 더 좁혀
             # 묻는 것으로 본다 (질문 ID·필드가 매번 바뀌어도 후속 질문이 끝없이 이어지지 않게 한다)
@@ -527,11 +532,11 @@ class Clarifier:
                                 gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids, stage=gap.stage,
                                 kind="unknown", text=assumption))
                         continue
-                    hold(f"필수 확인 사항이 '모름'으로 남아 분석을 보류합니다: {prior.text} "
-                         "담당자가 확인한 뒤 요청 내용을 보완해 다시 진행해 주세요.")
+                    hold_unknown_answer(coord, prior)
+                    held = True
                 elif is_recheck(prior):
                     hold("앞선 답변으로 필수 질문이 해소되지 않았습니다. 담당자 추가 검토가 필요합니다.")
-                elif not ask_new:
+                elif not ask_new and not gap.required_estimation:
                     assume(gap)  # 재분석에서는 이어 묻지 않는다
                 else:
                     rechecks[gap.key] = prior
@@ -539,13 +544,13 @@ class Clarifier:
                 continue
             if prior:
                 continue
-            if not gap.blocking or not ask_new:
+            if not gap.blocking or (not ask_new and not gap.required_estimation):
                 assume(gap)
                 continue
             gap_keys = {_item_slot_key(g.item_ids, g.slot) for g in gap.gaps}
             already = [a for a in coord.assumptions if set(a.gap_ids) & set(gap.gap_ids)
                        or _item_slot_key(a.item_ids, a.slot) in gap_keys]
-            if already and self.keep_assumptions:
+            if already and self.keep_assumptions and not gap.required_estimation:
                 continue  # 이미 가정으로 정리한 정보는 다시 묻지 않는다
             retire(lambda a: a.kind == "unasked" and (set(a.gap_ids) & set(gap.gap_ids) or
                    _item_slot_key(a.item_ids, a.slot) in gap_keys))
@@ -579,13 +584,13 @@ class Clarifier:
             draft = drafts.get(gap.key)
             if draft and draft.action == "ask":
                 superseded = [gid for gid in draft.supersedes if gid in unasked]
-                if superseded and self.keep_assumptions:
+                if superseded and self.keep_assumptions and not gap.required_estimation:
                     continue  # 모델이 이미 가정으로 정리된 정보라고 봤다. 다시 묻지 않는다
                 if superseded:  # 같은 정보의 가정은 이 질문으로 대체한다 (질문 문장·근거는 그대로)
                     gap.extra_gap_ids.extend(g for g in superseded if g not in gap.gap_ids)
                     retire(lambda a: bool(set(a.gap_ids) & set(superseded)))
             allowed = {c["ref"] for c in candidates[gap.key]} | set(gap.basis_refs)
-            if draft and draft.action == "resolved" and draft.resolved_answer:
+            if draft and draft.action == "resolved" and draft.resolved_answer and not gap.required_estimation:
                 # 계약 근거는 문서로 채울 수 있는 정보에만, 진행 자료는 진행 상황·기존 구현 정보에만 쓴다
                 refs = [r for r in draft.resolved_refs if r in allowed and (
                     (r in activity_refs and gap.resolvable_by_activity) or (r not in activity_refs and gap.resolvable_by_docs))]
@@ -605,7 +610,7 @@ class Clarifier:
                 alt = self._choices(gap, draft, allowed, to_evidence, written)
                 if alt[0]:
                     text, (labels, choice_evidence) = written, alt
-            if not labels and draft is not None and draft.answer_type != "free" and self.require_choices:
+            if not labels and draft is not None and draft.answer_type != "free" and self.require_choices and not gap.required_estimation:
                 # 고를 선택지를 하나도 만들 수 없는 질문은 PM에게 서술형으로 묻지 않고 가정으로 두고 진행한다
                 key = _item_slot_key(gap.item_ids, gap.slot)
                 if key not in known_assumptions:
@@ -619,16 +624,19 @@ class Clarifier:
             why = short_reason((draft.reason if draft else None) or gap.lead.impact)
             reason = (f"앞선 답변({prior.answer})으로 필수 정보가 해소되지 않아 다시 확인합니다. {why}".strip()
                       if prior else why)
-            question_id = f"{prior.question_id}-recheck" if prior else gap.question_id
-            field_key = f"{prior.field}{RECHECK_FIELD_SUFFIX}" if prior else gap.slot
+            required_gap = next((g for g in gap.gaps if g.blocking and required_estimation_slot(g.stage, g.slot)), None)
+            question_id = f"{prior.question_id}-recheck" if prior else ((required_gap.question_id or required_gap.gap_id) if required_gap else gap.question_id)
+            slot = required_gap.slot if required_gap else gap.slot
+            field_key = f"{prior.field}{RECHECK_FIELD_SUFFIX}" if prior else slot
             if any(q.question_id == question_id or _item_slot_key(q.item_ids, q.field) == _item_slot_key(gap.item_ids, field_key)
                    for q in coord.questions):
                 continue  # 같은 ID·항목·정보의 질문이 이미 있다(이미 재확인했거나 다른 표현으로 물음). 새로 만들지 않는다
             coord.questions.append(PMQuestion(
                 question_id=question_id,
-                gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids,
+                gap_ids=gap.gap_ids, slot=slot, item_ids=gap.item_ids,
                 field=field_key,
                 text=text, reason=reason,
                 basis_refs=refs, evidence=to_evidence(refs), target=gap.target, choices=labels,
-                choice_evidence=choice_evidence, assumption_if_unknown=gap.assumption, stage=gap.stage))
+                choice_evidence=choice_evidence, assumption_if_unknown=gap.assumption,
+                stage=next((g.stage for g in gap.gaps if g.blocking), gap.stage)))
         return coord
