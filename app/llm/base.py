@@ -125,9 +125,13 @@ class StructuredLlm(ABC):
         retried = False
 
         for attempt in range(2):
+            from app.core.event_log import emit_event, error_payload, truncate_payload
             from app.llm.attempts import before_attempt
-            before_attempt()
+
+            attempt_started = time.perf_counter()
+            system_payload = truncate_payload(system) if attempt == 0 else None
             try:
+                before_attempt()
                 raw = self._call(
                     system=system,
                     user=retry_user,
@@ -136,10 +140,41 @@ class StructuredLlm(ABC):
                     max_tokens=selected_max_tokens,
                     temperature=selected_temperature,
                 )
-            except AgentFailure:
+            except AgentFailure as exc:
+                emit_event(
+                    "llm",
+                    {
+                        "provider": self.provider,
+                        "model_id": self.model_id,
+                        "schema_name": schema.__name__,
+                        "tool_name": tool_name,
+                        "retry_index": attempt,
+                        "status": "error",
+                        "duration_ms": round((time.perf_counter() - attempt_started) * 1000, 2),
+                        "system": system_payload,
+                        "user": truncate_payload(retry_user),
+                        **error_payload(exc),
+                    },
+                )
                 raise
             except Exception as exc:
-                if attempt == 0 and _is_tool_format_error(exc):
+                will_retry_tool_format = attempt == 0 and _is_tool_format_error(exc)
+                emit_event(
+                    "llm",
+                    {
+                        "provider": self.provider,
+                        "model_id": self.model_id,
+                        "schema_name": schema.__name__,
+                        "tool_name": tool_name,
+                        "retry_index": attempt,
+                        "status": "tool_format_error" if will_retry_tool_format else "error",
+                        "duration_ms": round((time.perf_counter() - attempt_started) * 1000, 2),
+                        "system": system_payload,
+                        "user": truncate_payload(retry_user),
+                        **error_payload(exc),
+                    },
+                )
+                if will_retry_tool_format:
                     # 모델이 도구 호출 형식을 깨뜨려 Bedrock이 거절했다. 스키마 불일치와 같은 출력 문제라 1회 다시 시도한다 (#130)
                     log.warning("도구 호출 형식 오류로 다시 시도: %s", exc)
                     retried = True
@@ -154,6 +189,24 @@ class StructuredLlm(ABC):
             try:
                 parsed = _parse_payload(raw.payload, schema)
             except (ValidationError, json.JSONDecodeError, TypeError, ValueError) as exc:
+                emit_event(
+                    "llm",
+                    {
+                        "provider": self.provider,
+                        "model_id": self.model_id,
+                        "schema_name": schema.__name__,
+                        "tool_name": tool_name,
+                        "retry_index": attempt,
+                        "status": "parse_error",
+                        "duration_ms": round((time.perf_counter() - attempt_started) * 1000, 2),
+                        "input_tokens": raw.usage.input_tokens,
+                        "output_tokens": raw.usage.output_tokens,
+                        "system": system_payload,
+                        "user": truncate_payload(retry_user),
+                        "output": truncate_payload(raw.payload),
+                        **error_payload(exc),
+                    },
+                )
                 if attempt == 0:
                     retried = True
                     retry_user = f"{user}\n이전 응답이 스키마에 맞지 않았다: {_validation_summary(exc)}"
@@ -165,6 +218,25 @@ class StructuredLlm(ABC):
                     retryable=True,
                 )
                 raise AgentFailure(error) from None
+
+            emit_event(
+                "llm",
+                {
+                    "provider": self.provider,
+                    "model_id": self.model_id,
+                    "schema_name": schema.__name__,
+                    "tool_name": tool_name,
+                    "retry_index": attempt,
+                    "retried": retried,
+                    "status": "ok",
+                    "duration_ms": round((time.perf_counter() - attempt_started) * 1000, 2),
+                    "input_tokens": raw.usage.input_tokens,
+                    "output_tokens": raw.usage.output_tokens,
+                    "system": system_payload,
+                    "user": truncate_payload(retry_user),
+                    "output": truncate_payload(raw.payload),
+                },
+            )
 
             return LlmResult[T](
                 parsed=parsed,

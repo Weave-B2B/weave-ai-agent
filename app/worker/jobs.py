@@ -8,9 +8,59 @@
 """
 from __future__ import annotations
 
+import time
+from contextlib import nullcontext
+
 from pydantic import ValidationError
 
+from app.core.event_log import emit_event, error_payload, event_context
 from app.worker.runner import Job, Unprocessable
+
+
+def _otel_job_span(job_kind: str, key: str):
+    try:
+        from opentelemetry import trace  # type: ignore
+
+        return trace.get_tracer(__name__).start_as_current_span(
+            f"worker.{job_kind}",
+            attributes={"weave.job_kind": job_kind, "weave.job_key": key},
+        )
+    except Exception:
+        return nullcontext()
+
+
+def _wrap_job(job_kind: str, key: str, fn, *, run_id: str | None = None, operation_id: str | None = None):
+    def _run():
+        started = time.perf_counter()
+        with _otel_job_span(job_kind, key):
+            with event_context(run_id=run_id, operation_id=operation_id):
+                emit_event("job", {"job_kind": job_kind, "key": key, "phase": "worker_start"})
+                try:
+                    result = fn()
+                except BaseException as exc:
+                    emit_event(
+                        "job",
+                        {
+                            "job_kind": job_kind,
+                            "key": key,
+                            "phase": "worker_error",
+                            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                            **error_payload(exc),
+                        },
+                    )
+                    raise
+                emit_event(
+                    "job",
+                    {
+                        "job_kind": job_kind,
+                        "key": key,
+                        "phase": "worker_done",
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    },
+                )
+                return result
+
+    return _run
 
 
 def index_job(body: dict) -> Job:
@@ -29,7 +79,7 @@ def index_job(body: dict) -> Job:
             failed_stage="EMBED", error_code="INDEXING_UNAVAILABLE", retryable=True,
             error_message="여러 번 시도했지만 색인 결과를 보내지 못했습니다.", extraction_version=extraction_version_for(req)))
 
-    return Job(key=f"index:{req.request_id}", run=lambda: ingest.run_ingest(req), give_up=give_up)
+    return Job(key=f"index:{req.request_id}", run=_wrap_job("index", f"index:{req.request_id}", lambda: ingest.run_ingest(req)), give_up=give_up)
 
 
 def analysis_job(body: dict) -> Job:
@@ -49,7 +99,7 @@ def analysis_job(body: dict) -> Job:
         return Job(key=key, run=lambda: analysis._report(req.ai_analysis_id, None, ("INVALID_INPUT", False)),
                    give_up=lambda: None)
 
-    return Job(key=key, run=lambda: task(req.ai_analysis_id, inp),
+    return Job(key=key, run=_wrap_job("analysis", key, lambda: task(req.ai_analysis_id, inp)),
                give_up=lambda: analysis._report(req.ai_analysis_id, None, ("INTERNAL_ERROR", True)))
 
 
@@ -61,4 +111,9 @@ def orchestration_job(body: dict) -> Job:
     except ValidationError as e:
         raise Unprocessable(f"오케스트레이션 요청 형식 오류: {e.errors()[:3]}") from None
     # 실패 결과를 보낼 곳이 없다: 상태는 백엔드에 남아 있고, 화면에서 재개하면 다시 실행된다
-    return Job(key=f"orchestration:{req.run_id}:{req.operation_id}", run=lambda: continue_run(req), give_up=lambda: None)
+    job_key = f"orchestration:{req.run_id}:{req.operation_id}"
+    return Job(
+        key=job_key,
+        run=_wrap_job("orchestration", job_key, lambda: continue_run(req), run_id=req.run_id, operation_id=req.operation_id),
+        give_up=lambda: None,
+    )

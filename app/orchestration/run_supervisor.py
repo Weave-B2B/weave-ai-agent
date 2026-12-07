@@ -350,18 +350,20 @@ class RunSupervisorRuntime:
         return reserve
 
     def step(self, run_id, *, expected_revision=None):
+        from app.core.event_log import event_context
         from app.llm.attempts import account_attempts
-        with account_attempts(self._llm_attempt_reserver(run_id)):
-            try:
-                return self._step(run_id, expected_revision=expected_revision)
-            except (AgentFailure, InvalidStateTransition):
-                run = self.state.get_coordinated_run(run_id)
-                if run.coordination.segment_llm_calls < 40 and run.coordination.llm_calls < 80:
-                    raise
-                coord = run.coordination.model_copy(deep=True)
-                coord.hold_reason = ("요청 전체 모델 호출 80회 한도에 도달했습니다. 새 요청으로 검토해 주세요."
-                                     if coord.llm_calls >= 80 else "연속 모델 호출 40회 한도에 도달했습니다. 결과 확인 후 명시적으로 재개해 주세요.")
-                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+        with event_context(run_id=run_id):
+            with account_attempts(self._llm_attempt_reserver(run_id)):
+                try:
+                    return self._step(run_id, expected_revision=expected_revision)
+                except (AgentFailure, InvalidStateTransition):
+                    run = self.state.get_coordinated_run(run_id)
+                    if run.coordination.segment_llm_calls < 40 and run.coordination.llm_calls < 80:
+                        raise
+                    coord = run.coordination.model_copy(deep=True)
+                    coord.hold_reason = ("요청 전체 모델 호출 80회 한도에 도달했습니다. 새 요청으로 검토해 주세요."
+                                         if coord.llm_calls >= 80 else "연속 모델 호출 40회 한도에 도달했습니다. 결과 확인 후 명시적으로 재개해 주세요.")
+                    return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
 
     def _step(self, run_id, *, expected_revision=None):
         run = self.state.get_coordinated_run(run_id)
@@ -487,11 +489,14 @@ class RunSupervisorRuntime:
         coord = run.coordination.model_copy(deep=True)
         coord.segment_steps += 1
         run = self._save(run, coord)
+        from app.core.event_log import emit_event
+        decision_fallback = False
         try:
             choice = choose_action(self.llm, state_summary=summary, allowed_actions=allowed, item_ids=ids,
                 scope_item_ids=eligible, assessed_item_ids=assessed, estimate_item_ids=targets,
                 unlinked_quote_ids=unlinked, all_scope_item_ids=scope_ids)
         except InvalidDecision:
+            decision_fallback = True
             if "link_quote" in allowed and len(unlinked) == 1 and len(scope_ids) == 1:
                 choice = Decision(action="link_quote",
                     args={"quote_item_id": next(iter(unlinked)), "item_ids": sorted(scope_ids)},
@@ -503,10 +508,34 @@ class RunSupervisorRuntime:
                 choice = Decision(action="draft_documents", args={"item_ids": sorted(ids), "kind": "bundle" if a3 and a3.estimates else "scope_reply"},
                     reason="산정이 완료되어 고객 전달 문서 초안을 작성합니다.")
             else:
+                emit_event(
+                    "decision",
+                    {
+                        "action": "hold",
+                        "recovery_mode": "fallback_hold",
+                        "draft_ready": run.coordination.draft_ready,
+                        "pending_questions": len(run.coordination.questions),
+                        "allowed_actions": sorted(allowed),
+                        "reason": "총괄의 다음 작업 선택을 검증하지 못했습니다.",
+                    },
+                    run_id=run_id,
+                )
                 run = self.state.get_coordinated_run(run_id)
                 coord = run.coordination.model_copy(deep=True)
                 coord.hold_reason = "총괄의 다음 작업 선택을 검증하지 못했습니다. 진행 내용을 확인해 주세요."
                 return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+        emit_event(
+            "decision",
+            {
+                "action": choice.action,
+                "recovery_mode": "fallback_applied" if decision_fallback else "none",
+                "draft_ready": run.coordination.draft_ready,
+                "pending_questions": len(run.coordination.questions),
+                "allowed_actions": sorted(allowed),
+                "reason": choice.reason,
+            },
+            run_id=run_id,
+        )
         fresh = self.state.get_coordinated_run(run_id)
         signature = lambda r: [r.state.agents, r.coordination.questions, r.coordination.quote_links,
                                r.coordination.answers, r.coordination.hold_reason]
@@ -547,6 +576,9 @@ class RunSupervisorRuntime:
         return self._execute(run, choice.action, worker, counted=True)
 
     def _execute(self, run, action, worker, *, counted=False):
+        import time
+        from app.core.event_log import emit_event, error_payload
+
         if not counted:
             coord = run.coordination.model_copy(deep=True)
             coord.segment_steps += 1
@@ -558,7 +590,37 @@ class RunSupervisorRuntime:
                     "estimate_impact": ("Agent 3", "작업과 공수를 산정하고 있습니다"),
                     "draft_documents": ("Agent 3", "고객에게 전달할 문서 초안을 작성하고 있습니다")}
         record_activity(*activity[action])
-        receipt = self.runner.execute(run.state.run_id, stage, worker, expected_revision=run.state.state_revision)
+        started = time.perf_counter()
+        emit_event(
+            "step",
+            {"phase": "start", "stage": stage, "action": action, "expected_revision": run.state.state_revision},
+            run_id=run.state.run_id,
+        )
+        try:
+            receipt = self.runner.execute(run.state.run_id, stage, worker, expected_revision=run.state.state_revision)
+        except BaseException as exc:
+            emit_event(
+                "step",
+                {
+                    "phase": "error",
+                    "stage": stage,
+                    "action": action,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    **error_payload(exc),
+                },
+                run_id=run.state.run_id,
+            )
+            raise
+        emit_event(
+            "step",
+            {
+                "phase": "done",
+                "stage": stage,
+                "action": action,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            },
+            run_id=run.state.run_id,
+        )
         return {"status": "ready", "action": action, "receipt": receipt,
                 "run": self.state.get_coordinated_run(run.state.run_id)}
 
