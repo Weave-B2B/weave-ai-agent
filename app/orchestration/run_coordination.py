@@ -81,6 +81,19 @@ def clean_choices(choices) -> list[str]:
     return result
 
 
+class QuestionAnswerEvent(_M):
+    answer: str
+    disposition: Literal["provided", "unknown"]
+    answer_id: str | None = None
+    answered_at: str | None = None
+    actor_member_id: str | None = None
+
+
+class QuestionHold(_M):
+    reason: str
+    question_ids: list[str]
+
+
 class PMQuestion(_M):
     question_id: str = Field(min_length=1)
     item_ids: list[str] = Field(default_factory=list, description="Empty means a request-wide question")
@@ -95,8 +108,9 @@ class PMQuestion(_M):
     blocking: bool = True
     status: Literal["open", "resolved"] = "open"
     answer: str | None = None
-    # unknown = PM이 '모름'으로 답함. 질문은 닫고(resolved) 같은 질문을 다시 띄우지 않는다.
+    # unknown은 답변 접수 상태다. 확인된 답변으로 보완할 때만 별도 원자적 쓰기를 허용한다.
     disposition: Literal["provided", "unknown"] | None = None
+    answer_history: list[QuestionAnswerEvent] | None = None
     stage: Stage = "agent2"
     # Clarifier가 만든 질문: 어떤 빠진 정보(gap)를 묻는지, 선택지별 근거, 답이 없을 때의 가정
     gap_ids: list[str] = Field(default_factory=list)
@@ -129,6 +143,7 @@ class CoordinationState(_M):
     answers: list[Answer] = Field(default_factory=list)
     assumptions: list[Assumption] = Field(default_factory=list)
     hold_reason: str | None = None
+    question_hold: QuestionHold | None = None
     # PM이 확정한 항목별 범위 판단(항목 ID → in_scope·out_of_scope·unclear). 'AI 재분석' 때 백엔드가 채우며,
     # 영향 산정은 이 판단을 AI 범위 판단보다 우선한다(범위 판단 자체는 다시 하지 않는다)
     pm_judgments: dict[str, Literal["in_scope", "out_of_scope", "unclear"]] = Field(default_factory=dict)
@@ -156,6 +171,7 @@ class AnswerQuestion(RunWrite):
     answer: str = Field(min_length=1, max_length=4000)
     answered_by: str = Field(min_length=1)
     disposition: Literal["provided", "unknown"] = "provided"
+    supplement: bool = False
 
 
 class ReserveLlmAttempt(RunWrite):
@@ -202,3 +218,35 @@ class CoordinatedRunClient(Protocol):
     def final_review(self, req: FinalReviewDecision) -> StateChangeReceipt: ...
     def reserve_llm_attempt(self, req: ReserveLlmAttempt) -> StateChangeReceipt: ...
     def resume_run(self, req: ResumeRun) -> StateChangeReceipt: ...
+
+
+def unknown_hold_reason(question, *, legacy=False):
+    suffix = ("담당자가 확인한 뒤 요청 내용을 보완해 다시 진행해 주세요." if legacy
+              else "질문에 답변을 보완하면 분석을 이어갈 수 있습니다.")
+    return f"필수 확인 사항이 '모름'으로 남아 분석을 보류합니다: {question.text} {suffix}"
+
+
+def owns_unknown_hold(coord):
+    if coord.question_hold:
+        return coord.question_hold.reason == coord.hold_reason and bool(coord.question_hold.question_ids)
+    return bool(coord.hold_reason) and any(q.blocking and q.disposition == "unknown" and
+        coord.hold_reason in (unknown_hold_reason(q), unknown_hold_reason(q, legacy=True)) for q in coord.questions)
+
+
+def hold_unknown_answer(coord, question):
+    if not coord.hold_reason or owns_unknown_hold(coord):
+        ids = list(coord.question_hold.question_ids) if coord.question_hold else []
+        if question.question_id not in ids:
+            ids.append(question.question_id)
+        coord.hold_reason = coord.hold_reason or unknown_hold_reason(question)
+        coord.question_hold = QuestionHold(reason=coord.hold_reason, question_ids=ids)
+
+
+def reconcile_unknown_hold(coord, *, owned):
+    remaining = [q for q in coord.questions if q.blocking and q.status == "resolved" and q.disposition == "unknown"]
+    if owned or not coord.hold_reason:
+        if not remaining:
+            coord.hold_reason, coord.question_hold = None, None
+        else:
+            coord.hold_reason = unknown_hold_reason(remaining[0])
+            coord.question_hold = QuestionHold(reason=coord.hold_reason, question_ids=[q.question_id for q in remaining])

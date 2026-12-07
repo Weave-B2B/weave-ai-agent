@@ -31,6 +31,7 @@ class AnswerBody(StepBody):
     question_id: str = Field(min_length=1)
     answer: str = Field(min_length=1, max_length=4000)
     disposition: Literal["provided", "unknown"] = "provided"
+    supplement: bool = False
 
 
 class ReviewBody(StepBody):
@@ -52,6 +53,7 @@ class SupervisorView(BaseModel):
     documents: dict
     review_bundle: ReviewBundle | None = None
     assumptions: list[Assumption] = Field(default_factory=list)
+    answer_replayed: bool = False
 
 
 def get_services(actor: str = Depends(actor_member_id)):
@@ -109,8 +111,10 @@ def execute(run_id: str, body: StepBody, svc: RunSupervisorServices = Depends(ge
 @router.post("/answers", response_model=SupervisorView)
 def answer(run_id: str, body: AnswerBody, actor: str = Depends(actor_member_id),
            svc: RunSupervisorServices = Depends(get_services)):
-    svc.runtime.answer(AnswerQuestion(run_id=run_id, answered_by=actor, **body.model_dump()))
-    return get_supervisor(run_id, svc)
+    receipt = svc.runtime.answer(AnswerQuestion(run_id=run_id, answered_by=actor, **body.model_dump()))
+    result = get_supervisor(run_id, svc)
+    result.answer_replayed = receipt.replayed
+    return result
 
 
 @router.post("/final-review", response_model=SupervisorView)

@@ -320,12 +320,70 @@ def test_draft_answers_are_not_used_for_scope_judgment():
           PMQuestion(question_id="must", item_ids=[], field="g", text="?", blocking=True)]
     answers = [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("draft", "must", "other")]
     assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
+
     # 영향 산정의 공수 조건·인력 등급 질문은 막는 질문이어도 범위 판단 답변으로 쓰지 않는다
     from app.agents.agent3.effort_questions import FIELD_PREFIX, RATE_GRADE_PREFIX
     qs += [PMQuestion(question_id="effort", item_ids=[], field=FIELD_PREFIX + "x", text="?", blocking=True),
            PMQuestion(question_id="grade", item_ids=[], field=RATE_GRADE_PREFIX + "be", text="?", blocking=True)]
     answers += [Answer(answer_id=i, question_id=i, text="답", answered_by="pm", answered_at="t") for i in ("effort", "grade")]
     assert [a.question_id for a in scope_answers(answers, qs)] == ["must", "other"]
+
+
+@pytest.mark.parametrize("unknown", [False, True])
+def test_material_estimation_question_survives_draft_and_answer_preserves_scope(setup, monkeypatch, unknown):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    state, workers, _, draft = setup
+    original = workers.agent3.run
+
+    def estimate(inp):
+        out = original(inp)
+        if not inp.answers:
+            out.questions.append(Question(question_id="material", case_id=inp.context.case_id, stage="agent3",
+                item_ids=["CR-A-001-1"], field="effort_condition_source", text="어떤 데이터 형태로 제공되나요?",
+                reason="조건에 따라 2~5 MD", target="client", blocking=True))
+            out.gaps = []
+        return out
+
+    workers.agent3.run = estimate
+    ids = ["CR-A-001-1"]
+    decisions = ActionsOnlyLlm([
+        {"action": "assess_scope", "args": {"item_ids": ids}, "reason": "범위 확인"},
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": ids}, "reason": "견적 연결"},
+        {"action": "estimate_impact", "args": {"item_ids": ids}, "reason": "산정"},
+    ])
+    rt = RunSupervisorRuntime(state, workers, decisions, draft)
+    result = rt.run("run-1")
+    assert result["status"] == "waiting_input"
+    run = state.get_coordinated_run("run-1")
+    assert len(run.coordination.questions) == 1 and run.coordination.questions[0].blocking
+    a1, a2 = (run.state.agents[s].current_result_id for s in ("agent1", "agent2"))
+    rt.answer(AnswerQuestion(run_id="run-1", expected_state_revision=run.state.state_revision, operation_id="material-answer",
+        question_id=run.coordination.questions[0].question_id, answer="모름" if unknown else "JSON API 제공",
+        disposition="unknown" if unknown else "provided", answered_by="pm"))
+    if unknown:
+        held = rt.step("run-1")
+        assert held["status"] == "waiting" and "모름" in held["reason"]
+        assert not draft.calls
+        latest = state.get_coordinated_run("run-1")
+        assert latest.coordination.question_hold.question_ids == [latest.coordination.questions[0].question_id]
+        rt.answer(AnswerQuestion(run_id="run-1", expected_state_revision=latest.state.state_revision,
+            operation_id="supplement", question_id=latest.coordination.questions[0].question_id,
+            answer="JSON API 제공", disposition="provided", answered_by="pm", supplement=True))
+        current = state.get_coordinated_run("run-1")
+        assert current.coordination.hold_reason is None and current.coordination.question_hold is None
+        assert len(current.coordination.answers) == 2
+        assert [e.disposition for e in current.coordination.questions[0].answer_history] == ["unknown", "provided"]
+    latest = state.get_state("run-1")
+    assert not latest.agents["agent1"].stale and not latest.agents["agent2"].stale
+    assert latest.agents["agent3"].stale
+    resumed = RunSupervisorRuntime(state, workers, ActionsOnlyLlm([
+        {"action": "estimate_impact", "args": {"item_ids": ids}, "reason": "답변 반영"},
+        {"action": "draft_documents", "args": {"item_ids": ids + ["CR-A-001-3"], "kind": "negotiation_email"}, "reason": "초안"},
+    ]), draft).run("run-1")
+    assert resumed["status"] == "waiting_final_review"
+    assert [state.get_state("run-1").agents[s].current_result_id for s in ("agent1", "agent2")] == [a1, a2]
 
 
 def test_reworded_duplicate_from_another_agent_is_not_asked_again(setup):
@@ -923,3 +981,16 @@ def test_cr50_isolated_flow_contradiction_pm_judgment_and_estimate(a3_payload, m
     a3_saved = state.get_result("cr50-run", est_step["run"].state.agents["agent3"].current_result_id).result_payload
     assert a3_saved["source"]["pm_judgments"] == {r1_id: "out_of_scope"}
     assert len(a3_saved["estimates"]) == 1
+
+
+def test_only_latest_supplemented_answer_is_sent_to_agents():
+    from app.orchestration.run_supervisor import answers_with_questions
+    from app.orchestration.run_coordination import PMQuestion
+    from schema.schemas import Answer
+    question = PMQuestion(question_id="q", field="effort_condition_source", text="제공 형태는?", stage="agent3",
+                          status="resolved", answer="JSON API", disposition="provided")
+    answers = [Answer(answer_id="old", question_id="q", text="모름", answered_by="pm", answered_at="old"),
+               Answer(answer_id="new", question_id="q", text="JSON API", answered_by="pm", answered_at="new")]
+    actual = answers_with_questions(answers, [question])
+    assert len(actual) == 1 and actual[0].answer_id == "new"
+    assert "JSON API" in actual[0].text and "모름" not in actual[0].text

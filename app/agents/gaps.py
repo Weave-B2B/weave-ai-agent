@@ -12,6 +12,11 @@ from schema.schemas import InfoGap, Question
 _STAGES = ("agent1", "agent2", "agent3")
 
 
+def required_estimation_slot(stage: str, slot: str | None) -> bool:
+    """These confirmations already gate final review; draft mode must not hide them."""
+    return stage == "agent3" and (slot or "").startswith(("effort_condition_", "rate_grade_"))
+
+
 def normalize_slot(slot: str | None, fallback: str) -> str:
     """slot을 비교 가능한 이름으로: 앞뒤 공백 제거, 공백은 _로, 소문자."""
     text = re.sub(r"\s+", "_", (slot or "").strip()).casefold()
@@ -43,7 +48,13 @@ def gaps_from_output(stage: str, output) -> list[InfoGap]:
     if output is None:
         return []
     if getattr(output, "gaps", None):
-        return list(output.gaps)
+        reported = list(output.gaps)
+        # Finalization can add/rename calculation questions after gaps were captured.
+        # Preserve their current IDs so answers reach the estimation that raised them.
+        required = [question_gap(stage, q) for q in getattr(output, "questions", []) or []
+                    if q.blocking and q.status in ("open", "answered") and required_estimation_slot(stage, q.field)]
+        slots = {g.slot for g in required}
+        return [g for g in reported if g.slot not in slots] + required
     gaps: dict[str, InfoGap] = {}
 
     def add(gap: InfoGap):

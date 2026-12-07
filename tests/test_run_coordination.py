@@ -400,3 +400,43 @@ def test_legacy_review_cannot_bypass_final_bundle(ready):
     with pytest.raises(InvalidStateTransition):
         f.client.resolve_review(f.request(ResolveReviewRequest, resolved_by="pm", decision="APPROVED",
                                          requested_run_status="COMPLETED"))
+
+
+def test_unknown_supplement_keeps_other_holds_and_is_idempotent(ready):
+    from app.orchestration.run_coordination import QuestionHold
+    f = ready
+    q = question().model_copy(update={"stage": "agent3", "field": "effort_condition_source"})
+    f.client.save_coordination(f.request(SaveCoordination, state=CoordinationState(questions=[q])))
+    f.client.answer_question(f.request(AnswerQuestion, question_id="q1", answer="모름", answered_by="pm"))
+    current = f.client.get_coordinated_run("run")
+    coord = current.coordination.model_copy(deep=True)
+    coord.hold_reason = "PM이 별도로 검토 보류"
+    coord.question_hold = QuestionHold(reason="과거 질문 보류", question_ids=["q1"])
+    f.client.save_coordination(f.request(SaveCoordination, state=coord))
+    request = f.request(AnswerQuestion, question_id="q1", answer="JSON API", answered_by="pm", supplement=True)
+    first = f.client.answer_question(request)
+    assert f.client.answer_question(request).replayed
+    latest = f.client.get_coordinated_run("run")
+    assert latest.state.state_revision == first.state_revision
+    assert latest.coordination.hold_reason == "PM이 별도로 검토 보류"
+    assert len(latest.coordination.questions[0].answer_history) == 2
+    assert latest.state.agents["agent3"].stale and not latest.state.agents["agent2"].stale
+    with pytest.raises(InvalidStateTransition):
+        f.client.answer_question(f.request(AnswerQuestion, question_id="q1", answer="다른 답", answered_by="pm", supplement=True))
+
+
+def test_unknown_supplement_rejects_active_execution(ready):
+    f = ready
+    f.client.save_coordination(f.request(SaveCoordination, state=CoordinationState(questions=[question()])))
+    f.client.answer_question(f.request(AnswerQuestion, question_id="q1", answer="모름", answered_by="pm"))
+    f.acquire("agent3")
+    with pytest.raises(InvalidStateTransition):
+        f.client.answer_question(f.request(AnswerQuestion, question_id="q1", answer="예", answered_by="pm", supplement=True))
+
+
+def test_explicit_question_hold_owner_mismatch_does_not_use_legacy_fallback():
+    from app.orchestration.run_coordination import QuestionHold, owns_unknown_hold, unknown_hold_reason
+    q = question().model_copy(update={"status": "resolved", "answer": "모름", "disposition": "unknown"})
+    coord = CoordinationState(questions=[q], hold_reason=unknown_hold_reason(q, legacy=True),
+                              question_hold=QuestionHold(reason="다른 보류", question_ids=[q.question_id]))
+    assert not owns_unknown_hold(coord)
