@@ -29,7 +29,6 @@ def test_unestimated_not_required_reply_does_not_query_workbook(monkeypatch):
 
 @pytest.mark.parametrize("changes", [
     {"status": "IMPACT_DRAFT_READY"},
-    {"status": "NEEDS_INPUT"},
     {"estimates": [object()]},
     {"pricing": {"input_hash": "saved"}},
     {"plan_detail": {"plan": {"estimated_end_date": "2026-12-01"}}},
@@ -42,6 +41,29 @@ def test_not_required_label_cannot_bypass_workbook_for_consumed_data(monkeypatch
     monkeypatch.setattr(impact_workbook, "current_source", source)
     with pytest.raises(ToolInputError, match="재산정"):
         impact_workbook.assert_workbook_current(output(**changes))
+    source.assert_called_once_with("project")
+
+
+def test_unestimated_needs_input_skips_workbook_check(monkeypatch):
+    source = Mock(return_value={"documentVersionId": "new", "sha256": "new"})
+    monkeypatch.setattr(impact_workbook, "current_source", source)
+    impact_workbook.assert_workbook_current(output(status="NEEDS_INPUT"))
+    source.assert_not_called()
+
+
+@pytest.mark.parametrize("changes", [
+    {"estimates": [object()]},
+    {"pricing": {"input_hash": "saved"}},
+    {"plan_detail": {"plan": {"estimated_end_date": "2026-12-01"}}},
+    {"schedule_detail": {"business_days": 2}},
+    {"impact_workbook": {"source": {"documentVersionId": "old", "sha256": "old"}}},
+    {"meta": SimpleNamespace(debug={"impact_workbook": {"source": {"documentVersionId": "old", "sha256": "old"}}})},
+])
+def test_needs_input_with_consumed_data_still_checks_workbook(monkeypatch, changes):
+    source = Mock(return_value={"documentVersionId": "new", "sha256": "new"})
+    monkeypatch.setattr(impact_workbook, "current_source", source)
+    with pytest.raises(ToolInputError, match="재산정"):
+        impact_workbook.assert_workbook_current(output(status="NEEDS_INPUT", **changes))
     source.assert_called_once_with("project")
 
 

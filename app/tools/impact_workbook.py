@@ -246,9 +246,10 @@ def load_workbook(project_id: str, *, expected_source=_UNPINNED):
 
 def assert_workbook_current(output):
     reference = getattr(output,'impact_workbook',None) or (output.meta.debug or {}).get('impact_workbook')
-    # A reply without estimation has not consumed a workbook to pin or invalidate.
-    # Keep checking malformed NOT_REQUIRED outputs that still carry derived data.
-    if (getattr(output, 'status', None) == 'NOT_REQUIRED'
+    # An unestimated reply (NOT_REQUIRED or deferred NEEDS_INPUT) has never run
+    # estimation or consumed a workbook to pin or invalidate.
+    # Keep checking outputs with any derived data or a pinned workbook reference.
+    if (getattr(output, 'status', None) in ('NOT_REQUIRED', 'NEEDS_INPUT')
             and not getattr(output, 'estimates', None)
             and getattr(output, 'pricing', None) is None
             and getattr(output, 'plan_detail', None) is None
