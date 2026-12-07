@@ -14,7 +14,7 @@ from contextlib import nullcontext
 from pydantic import ValidationError
 
 from app.core.event_log import emit_event, error_payload, event_context
-from app.worker.runner import Job, Unprocessable
+from app.worker.runner import Job, Unprocessable, RetryLater
 
 
 def _otel_job_span(job_kind: str, key: str):
@@ -37,6 +37,9 @@ def _wrap_job(job_kind: str, key: str, fn, *, run_id: str | None = None, operati
                 emit_event("job", {"job_kind": job_kind, "key": key, "phase": "worker_start"})
                 try:
                     result = fn()
+                except RetryLater as deferred:
+                    emit_event("job", {"job_kind": job_kind, "key": key, "phase": "worker_deferred", "delay_seconds": deferred.seconds})
+                    raise
                 except BaseException as exc:
                     emit_event(
                         "job",
@@ -110,10 +113,17 @@ def orchestration_job(body: dict) -> Job:
         req = OrchestrationRequest.model_validate(body)
     except ValidationError as e:
         raise Unprocessable(f"오케스트레이션 요청 형식 오류: {e.errors()[:3]}") from None
-    # 실패 결과를 보낼 곳이 없다: 상태는 백엔드에 남아 있고, 화면에서 재개하면 다시 실행된다
+    def run():
+        status = continue_run(req, defer_running=True)
+        if status == "skipped":
+            raise RetryLater(30)
+
+    def give_up():
+        raise RuntimeError("Orchestration delivery exhausted; retain for DLQ")
+
     job_key = f"orchestration:{req.run_id}:{req.operation_id}"
     return Job(
         key=job_key,
-        run=_wrap_job("orchestration", job_key, lambda: continue_run(req), run_id=req.run_id, operation_id=req.operation_id),
-        give_up=lambda: None,
+        run=_wrap_job("orchestration", job_key, run, run_id=req.run_id, operation_id=req.operation_id),
+        give_up=give_up,
     )

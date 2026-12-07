@@ -5,7 +5,7 @@
 - HTTP: POST /internal/v1/orchestrations 로 보내면 접수(202) 후 백그라운드로 처리한다.
 상태는 단계마다 백엔드에 저장되므로 결과 큐로 결과를 보내지 않는다. 화면은 상태를 조회한다.
 
-같은 run에 요청이 겹치거나 이미 진행된 뒤 도착한 요청은 상태 리비전 검사에서 걸러지며, 그냥 끝낸다.
+지난 리비전 요청은 최신 상태에서 재판단한다. 점유 중인 실행은 중복 호출하지 않는다.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class OrchestrationRequest(BaseModel):
     operation_id: str = Field(min_length=1)
 
 
-def continue_run(req: OrchestrationRequest) -> str:
+def continue_run(req: OrchestrationRequest, *, defer_running: bool = False) -> str:
     """run을 질문·보류·최종 검토 대기까지 실행하고 마지막 상태를 돌려준다.
 
     다시 보내도 결과가 같은 실패(리비전 충돌, 이미 끝났거나 실행할 수 없는 상태, 에이전트 실패)는
@@ -60,6 +60,16 @@ def continue_run(req: OrchestrationRequest) -> str:
                     },
                 )
                 outcome = svc.runtime.run(req.run_id)
+            if defer_running and outcome["status"] == "running":
+                from datetime import datetime, timezone
+                from math import ceil
+                from app.worker.runner import RetryLater
+                run = outcome.get("run")
+                leases = getattr(run, "executions", {})
+                seconds = [ceil((lease.expires_at - datetime.now(timezone.utc)).total_seconds()) + 1 for lease in leases.values()]
+                deferred = RetryLater(max(seconds, default=600))
+                emit_event("job", {"phase": "continuation", "outcome": "deferred", "status": "running", "delay_seconds": deferred.seconds})
+                raise deferred
             log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
             emit_event(
                 "job",

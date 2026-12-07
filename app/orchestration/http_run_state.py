@@ -36,6 +36,7 @@ class HttpRunStateClient:
         self._actor = actor_member_id
         self._http = http or httpx.Client(base_url=base_url, timeout=timeout)
         self._headers = {TOKEN_HEADER: service_token, ACTOR_HEADER: actor_member_id}
+        self._response_headers = {}
 
     def close(self) -> None:
         self._http.close()
@@ -109,6 +110,7 @@ class HttpRunStateClient:
             )
             raise err from e
         if resp.status_code < 300:
+            self._response_headers = resp.headers
             emit_event(
                 "state",
                 {

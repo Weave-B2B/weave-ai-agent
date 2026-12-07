@@ -13,6 +13,7 @@ from app.agents.agent3.orchestrator_adapter import (
 from app.agents.agent3.workflow import FAKE_EMAIL, WorkflowConflict
 from app.llm.fake import FakeLlm
 from schema.schemas import Agent1Input
+from support.agent3_scope_fixtures import in_scope_confirmation
 
 
 class MemoryHost:
@@ -244,12 +245,21 @@ def test_adapter_restart_requires_explicit_full_estimation(adapter, host, a3_pay
 
 
 def test_scope_reply_without_impact_model_call(adapter, host):
-    host.snapshot.items[0].intent = "confirmation"
-    host.snapshot.a2_result.assessments[0].label = "in_scope"
+    host.snapshot = in_scope_confirmation(host.snapshot)
     result = document(adapter, host, kind="scope_response")
     assert result.status == "ready"
     assert not host.updates[-1].view["impact"]["estimates"]
     assert set(host.updates[-1].view["documents"]) == {"email"}
+
+
+def test_scope_reply_with_contradictory_exclusion_evidence_needs_input(adapter, host):
+    host.snapshot.items[0].intent = "confirmation"
+    host.snapshot.a2_result.assessments[0].label = "in_scope"
+    result = document(adapter, host, kind="scope_response")
+    assert result.status == "needs_input"
+    view = host.updates[-1].view
+    assert view["phase"] == "WAITING_INPUT" and not view["can_final_review"]
+    assert any(need["blocking"] and need["kind"] == "more_evidence" for need in view["needs"])
 
 
 def test_partial_estimate_adapter_keeps_other_item_and_reports_processed_scope(host):

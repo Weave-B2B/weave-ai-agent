@@ -31,6 +31,13 @@ class Unprocessable(ValueError):
     """다시 받아도 처리할 수 없는 메시지"""
 
 
+class RetryLater(Exception):
+    """A durable job is still owned elsewhere; retain its wake-up message."""
+    def __init__(self, seconds: int = 30):
+        self.seconds = max(1, min(43200, seconds))
+        super().__init__("Execution is owned by another worker")
+
+
 @dataclass(frozen=True)
 class Job:
     """메시지 하나를 처리하는 방법."""
@@ -135,6 +142,10 @@ class Worker:
         heartbeat.start()
         try:
             job.run()
+        except RetryLater as deferred:
+            heartbeat.stop()
+            self._change_visibility(queue_url, receipt, deferred.seconds)
+            return
         except Exception:
             log.exception("메시지 처리 실패 key=%s receive=%d/%d", job.key, receive_count, self.max_receive_count)
             heartbeat.stop()

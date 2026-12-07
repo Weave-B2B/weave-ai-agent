@@ -9,6 +9,7 @@ from app.tools.errors import ToolInputError
 from app.agents.agent3.orchestration import Agent3Orchestration, DraftDocuments
 from test_agent3_agent import a3_input, a3_payload
 from test_agent3_orchestration import provisional, tools, review
+from support.agent3_scope_fixtures import in_scope_confirmation
 
 
 def output(**changes):
@@ -60,10 +61,10 @@ def test_status_reply_drafts_restores_and_reviews_with_an_approved_workbook(tool
     provisional.items = [item]
     provisional.target_item_ids = []
     if scenario == "confirmation":
-        item.item_type, item.intent = "function", "confirmation"
+        item.item_type = "function"
         provisional.target_item_ids = [item.item_id]
         provisional.a2_result.assessments = [provisional.a2_result.assessments[0]]
-        provisional.a2_result.assessments[0].label = "in_scope"
+        provisional = in_scope_confirmation(provisional)
     else:
         provisional.a2_result.assessments = []
     provisional.a2_result.questions = []
