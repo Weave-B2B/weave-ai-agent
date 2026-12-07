@@ -321,3 +321,14 @@ def test_document_edit_api_rechecks_numbers_and_preserves_bundle(host, a3_payloa
         assert set(response.json()["documents"]) == {"email", "agreement"}
         assert "5,150,000원" in response.json()["documents"]["email"]["body"]
         assert http.post(f"/agent3/orchestration/{view['session_id']}/documents/edit", json=body).status_code == 409
+
+
+def test_source_request_facts_reach_estimation_without_summary_loss(host):
+    import json
+    from app.agents.agent3.prompts import build_user_prompt
+    source = "API와 접근 권한·필드 문서가 준비되어 있습니다. 신규 수집은 제외합니다."
+    host.snapshot.a1_input.message_text = source
+    inp = host.snapshot.input()
+    assert inp.request_text == source
+    assert json.loads(build_user_prompt(inp))["request_text"] == source
+    assert all(source != row["text"] for row in json.loads(build_user_prompt(inp))["targets"])
