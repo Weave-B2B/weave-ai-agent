@@ -88,13 +88,55 @@ class HttpRunStateClient:
         return StateChangeReceipt.model_validate(data)
 
     def _call(self, method: str, url: str, *, json: Optional[dict] = None, run_id: Optional[str] = None) -> dict:
+        import time
+        from app.core.event_log import emit_event, error_payload
+
+        started = time.perf_counter()
         try:
             resp = self._http.request(method, url, json=json, headers=self._headers)
         except httpx.TransportError as e:
-            raise StatePersistenceError(f"Backend 호출 실패: {type(e).__name__}", run_id=run_id) from e
+            err = StatePersistenceError(f"Backend 호출 실패: {type(e).__name__}", run_id=run_id)
+            emit_event(
+                "state",
+                {
+                    "method": method,
+                    "url": url,
+                    "status": "transport_error",
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    **error_payload(e),
+                },
+                run_id=run_id,
+            )
+            raise err from e
         if resp.status_code < 300:
+            emit_event(
+                "state",
+                {
+                    "method": method,
+                    "url": url,
+                    "http_status": resp.status_code,
+                    "status": "ok",
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+                run_id=run_id,
+            )
             return resp.json()
-        raise _map_error(resp, run_id)
+        mapped = _map_error(resp, run_id)
+        emit_event(
+            "state",
+            {
+                "method": method,
+                "url": url,
+                "http_status": resp.status_code,
+                "status": "error",
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                "expected_revision": getattr(mapped, "expected_revision", None),
+                "actual_revision": getattr(mapped, "actual_revision", None),
+                **error_payload(mapped),
+            },
+            run_id=run_id,
+        )
+        raise mapped
 
 
 def _map_error(resp: httpx.Response, run_id: Optional[str]) -> RunStateError:

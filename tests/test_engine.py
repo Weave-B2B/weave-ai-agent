@@ -74,14 +74,20 @@ def test_a3_not_called_when_no_target(chain):
 
 
 def test_a3_amounts_come_from_calc_cost_with_trace(chain):
-    from app.tools.trace import TOOL_LOG
+    from app.core.event_log import capture_events
     row = next(r for r in chain if r["agent3_gold"]["status"] == "IMPACT_DRAFT_READY")
-    TOOL_LOG.clear()
     eng, _ = make()
-    rec = drive(eng, row)
+    with capture_events() as events:
+        rec = drive(eng, row)
     drafts = [e for e in rec.a3.estimates if e.status == "draft"]
     assert drafts and all(e.totals_source == "calc_cost" and e.totals for e in drafts)
-    calls = [t for t in TOOL_LOG if t["tool"] == "calc_cost" and t["result_id"] == rec.a3.meta.result_id]
+    calls = [
+        ev["data"]
+        for ev in events
+        if ev["type"] == "tool"
+        and ev["data"].get("tool") == "calc_cost"
+        and ev["data"].get("result_id") == rec.a3.meta.result_id
+    ]
     assert len(calls) == len(drafts) and all(t["ok"] for t in calls)     # 문자열이 아니라 실제 호출 기록
 
 

@@ -478,6 +478,8 @@ class Clarifier:
         """
         merged = merge_gaps(gaps)
         asked = coord.questions
+        before_questions = len(coord.questions)
+        before_assumptions = len(coord.assumptions)
 
         def previous(gap: MergedGap):
             """같은 정보를 물은 가장 최근 질문 (재확인 질문이 있으면 그것)."""
@@ -639,4 +641,17 @@ class Clarifier:
                 basis_refs=refs, evidence=to_evidence(refs), target=gap.target, choices=labels,
                 choice_evidence=choice_evidence, assumption_if_unknown=gap.assumption,
                 stage=next((g.stage for g in gap.gaps if g.blocking), gap.stage)))
+        from app.core.event_log import emit_event
+        emit_event(
+            "question",
+            {
+                "gaps_in": len(gaps),
+                "merged_gaps": len(merged),
+                "ask_new": ask_new,
+                "added_questions": len(coord.questions) - before_questions,
+                "added_assumptions": len(coord.assumptions) - before_assumptions,
+                "total_questions": len(coord.questions),
+                "hold_reason": coord.hold_reason,
+            },
+        )
         return coord

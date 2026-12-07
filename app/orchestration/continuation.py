@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from app.agents.base import AgentFailure
+from app.core.event_log import emit_event, error_payload, event_context
 from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
 
 log = logging.getLogger(__name__)
@@ -42,30 +43,71 @@ def continue_run(req: OrchestrationRequest) -> str:
 
     services = build_run_supervisor_services(req.actor_member_id)
     svc = next(services)
-    try:
+    with event_context(run_id=req.run_id, operation_id=req.operation_id):
         try:
-            outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
-        except StateRevisionConflict:
-            # 요청 이후 상태가 바뀌었다(앞선 시도가 일부 진행했거나 다른 요청이 먼저 진행). 건너뛰면 run이 멈출 수 있으므로
-            # 최신 상태에서 이어 간다. 이미 대기 지점이거나 다른 실행이 점유 중이면 runtime이 바로 돌아온다.
-            log.info("요청 리비전 이후 상태가 바뀌어 최신 상태에서 이어 감 run=%s revision=%s", req.run_id, req.expected_state_revision)
-            outcome = svc.runtime.run(req.run_id)
-        log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
-        return outcome["status"]
-    except StateRevisionConflict:
-        log.info("다른 실행과 겹쳐 이번 요청은 끝냄 run=%s", req.run_id)
-        return "skipped"
-    except RunCancelled:
-        # 변경 요청이 휴지통으로 옮겨져 Backend가 실행을 멈췄다. 이어 갈 일이 없으므로 조용히 끝낸다
-        log.info("변경 요청이 삭제되어 실행을 끝냄 run=%s", req.run_id)
-        return "cancelled"
-    except InvalidStateTransition as exc:
-        log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc, exc_info=True)
-        return "invalid_state"
-    except AgentFailure as exc:
-        # 실패는 run 상태에 기록된다. 사용자가 재개하면 다시 실행한다.
-        log.warning("에이전트 실패로 멈춤 run=%s code=%s stage=%s message=%s", req.run_id, exc.error.code,
-                    exc.error.stage, exc.error.message, exc_info=True)
-        return "agent_failed"
-    finally:
-        services.close()
+            try:
+                outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
+            except StateRevisionConflict:
+                # 요청 이후 상태가 바뀌었다(앞선 시도가 일부 진행했거나 다른 요청이 먼저 진행). 건너뛰면 run이 멈출 수 있으므로
+                # 최신 상태에서 이어 간다. 이미 대기 지점이거나 다른 실행이 점유 중이면 runtime이 바로 돌아온다.
+                log.info("요청 리비전 이후 상태가 바뀌어 최신 상태에서 이어 감 run=%s revision=%s", req.run_id, req.expected_state_revision)
+                emit_event(
+                    "job",
+                    {
+                        "phase": "continuation",
+                        "outcome": "revision_retry",
+                        "expected_revision": req.expected_state_revision,
+                    },
+                )
+                outcome = svc.runtime.run(req.run_id)
+            log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
+            emit_event(
+                "job",
+                {
+                    "phase": "continuation",
+                    "outcome": "completed",
+                    "status": outcome.get("status"),
+                },
+            )
+            return outcome["status"]
+        except StateRevisionConflict as exc:
+            log.info("다른 실행과 겹쳐 이번 요청은 끝냄 run=%s", req.run_id)
+            emit_event("job", {"phase": "continuation", "outcome": "skipped", **error_payload(exc)})
+            return "skipped"
+        except RunCancelled as exc:
+            # 변경 요청이 휴지통으로 옮겨져 Backend가 실행을 멈췄다. 이어 갈 일이 없으므로 조용히 끝낸다
+            log.info("변경 요청이 삭제되어 실행을 끝냄 run=%s", req.run_id)
+            emit_event("job", {"phase": "continuation", "outcome": "cancelled", **error_payload(exc)})
+            return "cancelled"
+        except InvalidStateTransition as exc:
+            log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc, exc_info=True)
+            emit_event("job", {"phase": "continuation", "outcome": "invalid_state", **error_payload(exc)})
+            return "invalid_state"
+        except AgentFailure as exc:
+            # 실패는 run 상태에 기록된다. 사용자가 재개하면 다시 실행한다.
+            err_stage = getattr(exc.error, "stage", None)
+            err_code = getattr(exc.error, "code", None)
+            err_message = getattr(exc.error, "message", None)
+            err_retryable = getattr(exc.error, "retryable", None)
+            log.warning(
+                "에이전트 실패로 멈춤 run=%s stage=%s code=%s message=%s",
+                req.run_id,
+                err_stage,
+                err_code,
+                err_message,
+                exc_info=True,
+            )
+            emit_event(
+                "job",
+                {
+                    "phase": "continuation",
+                    "outcome": "agent_failed",
+                    "stage": err_stage,
+                    "code": err_code,
+                    "retryable": err_retryable,
+                    **error_payload(exc),
+                },
+            )
+            return "agent_failed"
+        finally:
+            services.close()

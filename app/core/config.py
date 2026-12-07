@@ -145,5 +145,12 @@ class Settings(BaseSettings):
         # Prometheus HTTP metrics; explicitly enabled per environment.
     metrics_enabled: bool = False
 
+    # 실행 이벤트 추적 (WEAVE-23)
+    event_log_enabled: bool = True
+    event_log_sink: Literal["file", "stdout", "none"] = "file"
+    event_log_dir: Path = ROOT / "logs" / "runs"
+    event_log_include_llm_payload: bool = True
+    event_log_llm_payload_max_chars: int = Field(default=0, ge=0)
+
 
 settings = Settings()

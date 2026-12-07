@@ -38,6 +38,10 @@ pip-delete-this-directory.txt
 
 # Unit test / coverage reports
 htmlcov/
+
+# Local execution event logs (WEAVE-23)
+logs/
+
 .tox/
 .nox/
 .coverage

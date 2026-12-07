@@ -6,10 +6,11 @@
 import functools
 import hashlib
 import json
+import time
 from contextvars import ContextVar
-from datetime import datetime, timezone
 
-TOOL_LOG: list[dict] = []
+from app.core.event_log import emit_event, error_payload
+
 current_result_id: ContextVar[str | None] = ContextVar("current_result_id", default=None)
 tool_activity: ContextVar = ContextVar("tool_activity", default=None)
 
@@ -22,8 +23,14 @@ def traced(name: str, version: str = "1"):
     def deco(fn):
         @functools.wraps(fn)
         def wrap(*a, **kw):
-            rec = {"result_id": current_result_id.get(), "tool": name, "version": version,
-                   "in": _h([a, kw]), "at": datetime.now(timezone.utc).isoformat(), "ok": False}
+            started = time.perf_counter()
+            rec: dict = {
+                "result_id": current_result_id.get(),
+                "tool": name,
+                "version": version,
+                "in": _h([a, kw]),
+                "ok": False,
+            }
             activity = tool_activity.get()
             if activity is not None:
                 activity(name, "start")
@@ -33,8 +40,12 @@ def traced(name: str, version: str = "1"):
                 if activity is not None:
                     activity(name, "done", out)
                 return out
+            except BaseException as exc:
+                rec.update(error_payload(exc))
+                raise
             finally:
-                TOOL_LOG.append(rec)
+                rec["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
+                emit_event("tool", rec)
                 if activity is not None and not rec["ok"]:
                     activity(name, "error")
         return wrap
