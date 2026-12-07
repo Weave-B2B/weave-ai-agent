@@ -3,6 +3,9 @@
 No authoritative local session/cache: each step reads committed results. The
 legacy prototype Supervisor remains available until its UI is explicitly moved.
 """
+import logging
+import threading
+import time
 from uuid import uuid4
 
 from app.agents.agent2.orchestrator_adapter import Agent2CaseSnapshot, Agent2OrchestratorAdapter, SCOPE_INTENTS
@@ -32,6 +35,11 @@ from app.orchestration.tool_state import SharedToolState
 from schema.schemas import Agent1Output, Agent2Output
 from app.agents.gaps import required_estimation_slot
 from app.orchestration.run_coordination import hold_unknown_answer
+
+log = logging.getLogger(__name__)
+# 병렬 항목 검토 중 다른 쓰기와 겹친 예약 충돌만 다시 시도한다 (#109).
+_RESERVE_ATTEMPTS = 5
+_RESERVE_BACKOFF_SEC = 0.05
 
 
 def _as(model, payload):
@@ -319,20 +327,31 @@ class RunSupervisorRuntime:
             run, coord = fresh, merged
         return self._save(run, coord)
 
-    def step(self, run_id, *, expected_revision=None):
-        from app.llm.attempts import account_attempts
+    def _llm_attempt_reserver(self, run_id):
+        """모델 호출 1회 예약. Agent 2는 항목을 병렬로 검토하므로 예약만 잠금으로 한 번에 하나씩 보낸다 (#109).
+        잠금이 없으면 여러 스레드가 같은 state_revision으로 예약해 하나만 성공하고 나머지는 충돌한다.
+        모델 호출 자체는 잠금 밖에서 그대로 병렬로 실행된다. 다른 쓰기와 겹친 충돌만 잠깐 쉬고 다시 시도한다."""
+        lock = threading.Lock()
+
         def reserve():
             operation_id = uuid4().hex
-            for attempt in range(3):
-                state = self.state.get_state(run_id)
-                request = ReserveLlmAttempt(run_id=run_id, expected_state_revision=state.state_revision,
-                                            operation_id=operation_id)
-                try:
-                    return self.runner._write(self.state.reserve_llm_attempt, request)
-                except StateRevisionConflict:
-                    if attempt == 2:
-                        raise
-        with account_attempts(reserve):
+            with lock:
+                for attempt in range(_RESERVE_ATTEMPTS):
+                    state = self.state.get_state(run_id)
+                    request = ReserveLlmAttempt(run_id=run_id, expected_state_revision=state.state_revision,
+                                                operation_id=operation_id)
+                    try:
+                        return self.runner._write(self.state.reserve_llm_attempt, request)
+                    except StateRevisionConflict:
+                        if attempt == _RESERVE_ATTEMPTS - 1:
+                            log.warning("모델 호출 예약 충돌이 계속됨: run_id=%s attempts=%d", run_id, _RESERVE_ATTEMPTS)
+                            raise
+                        time.sleep(_RESERVE_BACKOFF_SEC * (attempt + 1))
+        return reserve
+
+    def step(self, run_id, *, expected_revision=None):
+        from app.llm.attempts import account_attempts
+        with account_attempts(self._llm_attempt_reserver(run_id)):
             try:
                 return self._step(run_id, expected_revision=expected_revision)
             except (AgentFailure, InvalidStateTransition):

@@ -994,3 +994,25 @@ def test_only_latest_supplemented_answer_is_sent_to_agents():
     actual = answers_with_questions(answers, [question])
     assert len(actual) == 1 and actual[0].answer_id == "new"
     assert "JSON API" in actual[0].text and "모름" not in actual[0].text
+
+
+def test_parallel_item_reviews_reserve_model_calls_without_revision_conflict(setup):
+    """#109: Agent 2가 항목을 병렬로 검토할 때 모델 호출 예약이 같은 revision으로 겹쳐 실패하지 않는다."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    state = setup[0]
+    read = state.get_state
+
+    def racing_read(run_id):                         # 읽은 뒤 잠깐 멈춰 다른 스레드도 같은 revision을 읽게 만든다
+        snapshot = read(run_id)
+        time.sleep(0.03)
+        return snapshot
+    state.get_state = racing_read
+    reserve = runtime(setup)._llm_attempt_reserver("run-1")
+    before = state.get_coordinated_run("run-1").coordination.llm_calls
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = [f.result() for f in [pool.submit(reserve) for _ in range(4)]]
+
+    assert len(results) == 4
+    assert state.get_coordinated_run("run-1").coordination.llm_calls == before + 4
