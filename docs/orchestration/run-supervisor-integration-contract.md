@@ -142,3 +142,10 @@ Agent 3은 `source`에 A1/A2 결과 ID·답변 ID·단가표 ID·견적 연결·
 - 질문 보류는 `question_hold={reason,question_ids}`로 사유의 소유자를 기록한다. 현재 hold_reason이 소유자의 사유와 같을 때만 해제한다. 구 데이터는 알려진 ‘모름’ 보류 문장과 정확히 일치할 때만 호환 복구하며, 명시적 소유자가 달라진 경우 텍스트 추론으로 해제하지 않는다. 다른 필수 질문 또는 PM 보류는 유지한다.
 - 보완 저장 응답은 이미 자동 재개됐을 수 있다. `answer_replayed`는 내부 AI→MSA 응답으로 전달해 동일 operation ID 영수증 재조회가 다시 dispatch하지 않게 한다. FE는 불확실한 응답 후 최신 상태를 조회하고 동일 답변이면 저장 성공으로 복구한다.
 - 화면은 미확인 질문에 ‘답변 보완’을 제공하고 완료 뒤에도 답변 이력을 조회할 수 있게 한다. 서버가 재개하면 현재 단계에서 이전 보류 알림을 제거하고 실행 기록에는 보존한다.
+## 답변 이어 실행의 전송 복구
+
+내부 coordination 요청은 `X-Run-Coordination-Features: answer-supplement-v1`을 보낸다. Backend GET `/coordination` 응답의 같은 헤더를 확인한 경우에만 unknown 답변의 supplement 쓰기를 허용한다. 지원하지 않는 backend에는 보완을 일반 답변으로 바꿔 보내지 않는다. 일반 답변의 `supplement=false` 생략 계약은 유지한다.
+
+SQS 오케스트레이션은 유효한 실행 lease로 `running`을 반환하면 해당 메시지를 완료 처리하지 않는다. lease 만료 시점 이후 재노출하도록 visibility를 조정하며 Recent에도 완료로 기록하지 않는다. 최종 전송 실패에서는 no-op give_up 후 삭제하지 않고 큐의 DLQ 이동을 허용한다. index/일반 analysis job의 완료·실패 결과 계약은 유지한다.
+
+HTTP 202는 프로세스 메모리 접수다. Backend의 durable 재개 의도가 실제 대기/종료까지 남아 최신 run/revision/lease로 재판단한다. AI는 질문·PM hold·승인 대기를 강제로 해제하거나 오래된 답변/resume을 반복하지 않는다. Backend의 마이그레이션·복구 작업과 API/worker의 실제 버전 전환을 함께 확인한다.
