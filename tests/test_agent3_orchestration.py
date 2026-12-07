@@ -16,6 +16,7 @@ from app.llm.fake import FakeLlm
 from app.main import app
 from schema.schemas import Schedule
 from app.agents.agent3.contracts import ProvisionalEstimate as Estimate, ProvisionalLine as Line
+from support.agent3_scope_fixtures import in_scope_confirmation
 
 
 @pytest.fixture
@@ -118,15 +119,35 @@ def test_wrong_document_version_cannot_authorize_estimation(tools, provisional):
 
 
 def test_in_scope_confirmation_can_generate_scope_reply_without_estimation(tools, provisional):
-    provisional.items[0].intent = "confirmation"
-    provisional.a2_result.assessments[0].label = "in_scope"
+    provisional = in_scope_confirmation(provisional)
     result = tools.estimate_impact(provisional)
+    saved = tools.source_input(result["session_id"])
+    assert saved.a2_result.assessments[0].label == "in_scope"
+    assert all(e.verified for e in saved.a2_result.assessments[0].evidence)
     assert result["needs"][0]["kind"] == "not_required"
     result = documents(tools, result, kind="scope_reply")
     assert "기존 범위 내" in result["documents"]["email"]["body"]
     assert "agreement" not in result["documents"]
     assert "0 MD" not in result["documents"]["email"]["body"]
     assert tools.review(result["session_id"], review(result))["phase"] == "FINAL_APPROVED"
+    assert not tools.agent.llm.calls
+
+
+def test_confirmation_with_exclusion_evidence_cannot_be_approved_as_in_scope(tools, provisional):
+    # Preserve the original contradictory input as a safety regression.
+    provisional.items[0].intent = "confirmation"
+    provisional.a2_result.assessments[0].label = "in_scope"
+    result = tools.estimate_impact(provisional)
+    saved = tools.source_input(result["session_id"])
+    assert saved.a2_result.assessments[0].label == "unclear"
+    assert any("모순" in text for text in saved.a2_result.assessments[0].missing_info)
+    assert any(need["blocking"] and need["kind"] == "more_evidence" for need in result["needs"])
+    drafted = documents(tools, result, kind="scope_reply")
+    assert drafted["phase"] == "WAITING_INPUT"
+    assert not drafted["can_final_review"]
+    assert "기존 범위 내" not in drafted["documents"]["email"]["body"]
+    with pytest.raises(ValueError, match="blocking"):
+        tools.review(drafted["session_id"], review(drafted))
     assert not tools.agent.llm.calls
 
 
