@@ -139,6 +139,12 @@ class StructuredLlm(ABC):
             except AgentFailure:
                 raise
             except Exception as exc:
+                if attempt == 0 and _is_tool_format_error(exc):
+                    # 모델이 도구 호출 형식을 깨뜨려 Bedrock이 거절했다. 스키마 불일치와 같은 출력 문제라 1회 다시 시도한다 (#130)
+                    log.warning("도구 호출 형식 오류로 다시 시도: %s", exc)
+                    retried = True
+                    retry_user = f"{user}\n이전 응답이 도구 호출 형식에 맞지 않았다. {tool_name} 도구 인자로 스키마에 맞는 JSON 하나만 출력하라."
+                    continue
                 raise _agent_failure(exc) from None
 
             usage = Usage(
@@ -200,6 +206,15 @@ def _validation_summary(error: Exception) -> str:
     else:
         parts = ["$:invalid_payload"]
     return "; ".join(parts[:10])
+
+
+def _is_tool_format_error(error: Exception) -> bool:
+    """Bedrock이 모델의 깨진 도구 호출 출력을 거절한 경우 (ModelErrorException: invalid sequence as part of ToolUse)."""
+    if not isinstance(error, ClientError):
+        return False
+    err = error.response.get("Error", {})
+    message = str(err.get("Message", ""))
+    return err.get("Code") == "ModelErrorException" and "ToolUse" in message and "invalid sequence" in message
 
 
 def _agent_failure(error: Exception) -> AgentFailure:

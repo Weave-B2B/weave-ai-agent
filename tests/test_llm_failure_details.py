@@ -45,3 +45,27 @@ def test_provider_error_detail_is_logged_but_not_exposed(caplog):
     record = next(r for r in caplog.records if "모델 호출 실패" in r.getMessage())
     assert "ModelErrorException: Model produced invalid sequence" in record.getMessage() and record.exc_info
 
+
+
+def _tool_format_error(message="Model produced invalid sequence as part of ToolUse. Please refer to the guide."):
+    return ClientError({"Error": {"Code": "ModelErrorException", "Message": message},
+                        "ResponseMetadata": {"HTTPStatusCode": 424}}, "Converse")
+
+
+def test_broken_tool_use_output_is_retried_once_with_a_format_hint():
+    """#130: Bedrock이 깨진 도구 호출 출력을 거절하면 스키마 오류처럼 한 번 더 시도한다."""
+    llm = Scripted([_tool_format_error(), {"n": 2}])
+    assert llm.complete_structured(system="s", user="u", schema=Rule, tool_name="submit_items").parsed.n == 2
+    assert len(llm.users) == 2 and "submit_items" in llm.users[1] and "도구 호출 형식" in llm.users[1]
+
+
+def test_broken_tool_use_output_twice_still_fails():
+    with pytest.raises(AgentFailure):
+        Scripted([_tool_format_error(), _tool_format_error()]).complete_structured(system="s", user="u", schema=Rule)
+
+
+def test_other_model_errors_are_not_retried():
+    llm = Scripted([_tool_format_error("Model returned an error"), {"n": 2}])
+    with pytest.raises(AgentFailure):
+        llm.complete_structured(system="s", user="u", schema=Rule)
+    assert len(llm.users) == 1
