@@ -4,6 +4,8 @@ from botocore.exceptions import ClientError
 from pydantic import BaseModel, model_validator
 
 from app.agents.base import AgentFailure
+from app.llm.attempts import account_attempts
+from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
 from app.llm.base import RawResponse, StructuredLlm
 
 
@@ -69,3 +71,18 @@ def test_other_model_errors_are_not_retried():
     with pytest.raises(AgentFailure):
         llm.complete_structured(system="s", user="u", schema=Rule)
     assert len(llm.users) == 1
+
+
+@pytest.mark.parametrize("error", [
+    InvalidStateTransition("모델 호출 한도에 도달했습니다(구간 40회 / 요청 80회).", run_id="run-1"),
+    StateRevisionConflict("stale", run_id="run-1", expected_revision=1, actual_revision=2),
+    RunCancelled("deleted", run_id="run-1"),
+])
+def test_reservation_errors_are_not_reported_as_model_failures(error, caplog):
+    """#133: 호출 예약 단계 오류는 모델 실패(AgentFailure)로 바꾸지 않고 그대로 올린다."""
+    def reserve():
+        raise error
+    llm = Scripted([{"n": 1}])
+    with caplog.at_level("WARNING", logger="app.llm.base"), account_attempts(reserve), pytest.raises(type(error)):
+        llm.complete_structured(system="s", user="u", schema=Rule)
+    assert llm.users == [] and not any("모델 호출 실패" in r.getMessage() for r in caplog.records)

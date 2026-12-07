@@ -130,8 +130,9 @@ class StructuredLlm(ABC):
 
             attempt_started = time.perf_counter()
             system_payload = truncate_payload(system) if attempt == 0 else None
+            # 예약은 모델 호출이 아니다 — 한도·상태 충돌·취소는 그대로 올려 보내 실행 상태 처리에 맡긴다 (#133)
+            before_attempt()
             try:
-                before_attempt()
                 raw = self._call(
                     system=system,
                     user=retry_user,
