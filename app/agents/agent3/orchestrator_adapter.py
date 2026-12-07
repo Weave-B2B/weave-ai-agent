@@ -4,6 +4,7 @@ The host implements Agent3StatePort (atomic revision check + update + receipt).
 Agent 3 transactions are forked and published only after that commit succeeds.
 Tool sessions remain in memory; durable recovery belongs to the host integration.
 """
+import logging
 from collections.abc import Callable
 from threading import RLock
 from typing import Annotated, Literal, Protocol
@@ -18,6 +19,8 @@ from app.agents.agent3.orchestration import (
     EditDocument, FullReestimationRequired, WorkEdit,
 )
 from app.agents.agent3.workflow import WorkflowConflict, _hash
+
+log = logging.getLogger(__name__)
 
 VERSION = "a3-orchestration/1.0.0-draft"
 
@@ -397,5 +400,8 @@ class Agent3OrchestratorAdapter:
         elif isinstance(error, KeyError):
             detail = ToolError(code="SESSION_LOST", message="실행 참조가 없습니다. 최신 상태에서 전체 산정을 실행해 주세요.")
         else:
+            # 사용자에게는 일반 문구만 보이므로 원인은 로그로 남긴다 (#109)
+            log.warning("Agent 3 연결 계층 처리 실패: operation_id=%s %s: %s",
+                        operation_id, type(error).__name__, error, exc_info=error)
             detail = ToolError(code="INTERNAL_ERROR", message="Agent 3 연결 계층에서 처리에 실패했습니다.")
         return ToolResult(operation_id=operation_id or "", status="error", summary=detail.message, error=detail)

@@ -4,6 +4,7 @@ Agent 3 어댑터(`app/agents/agent3/orchestrator_adapter.py`)와 같은 형식�
 오케스트레이터 에이전트는 {action, args, reason}만 고르고, 기준선·원문·답변·모델은 호스트 상태에서 채운다.
 Agent 2는 항목별로 독립 판단하므로 세션이 없다. 바뀐 항목만 다시 판단해 이전 결과에 합친다.
 """
+import logging
 from collections.abc import Callable
 from threading import RLock
 from typing import Literal, Optional, Protocol
@@ -15,6 +16,8 @@ from schema.schemas import Agent2Input, Agent2Output, Answer, Context, Item, Que
 from app.agents.agent3.workflow import WorkflowConflict, _hash
 from app.agents.base import AgentFailure
 from app.tools.errors import ToolInputError
+
+log = logging.getLogger(__name__)
 
 VERSION = "a2-orchestration/1.0.0-draft"
 SCOPE_INTENTS = {"change_request", "confirmation", "defect", "issue_report"}   # engine.py와 같은 대상
@@ -297,5 +300,8 @@ class Agent2OrchestratorAdapter:
         elif isinstance(error, (ValidationError, ValueError)):
             detail = ToolError(code="INVALID_ARGUMENT", message="도구 인자 또는 입력 조건을 확인해 주세요.")
         else:
+            # 사용자에게는 일반 문구만 보이므로 원인은 로그로 남긴다 (#109)
+            log.warning("Agent 2 연결 계층 처리 실패: operation_id=%s %s: %s",
+                        operation_id, type(error).__name__, error, exc_info=error)
             detail = ToolError(code="INTERNAL_ERROR", message="Agent 2 연결 계층에서 처리에 실패했습니다.")
         return ToolResult(operation_id=operation_id or "", status="error", summary=detail.message, error=detail)
