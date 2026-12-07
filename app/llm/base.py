@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from abc import ABC, abstractmethod
@@ -20,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agents.base import AgentFailure
 from schema.schemas import AgentError
+
+log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -185,10 +188,11 @@ def _parse_payload(payload: dict[str, Any] | str | None, schema: type[T]) -> T:
 
 
 def _validation_summary(error: Exception) -> str:
-    """Describe schema errors using paths and error types only."""
+    """Describe schema errors using paths, error types and our own validator rules (never input values)."""
     if isinstance(error, ValidationError):
         parts = [
             f"{'.'.join(str(part) for part in item['loc']) or '$'}:{item['type']}"
+            + (f" ({item['msg'].removeprefix('Value error, ')})" if item["type"] == "value_error" else "")
             for item in error.errors(include_input=False, include_url=False)
         ]
     elif isinstance(error, json.JSONDecodeError):
@@ -231,6 +235,13 @@ def _agent_failure(error: Exception) -> AgentFailure:
         }:
             reason = "provider rejected the request"
 
+    # 사용자·저장소에는 일반 사유만 남기므로, 원래 예외(Bedrock 오류 코드·메시지)는 로그로 남긴다 (#128)
+    detail = str(error)
+    if isinstance(error, ClientError):
+        err = error.response.get("Error", {})
+        detail = f"{err.get('Code', '')}: {err.get('Message', '')}"
+    log.warning("모델 호출 실패: %s (%s) code=%s detail=%s", type(error).__name__, reason, error_code,
+                detail[:500], exc_info=error)
     return AgentFailure(
         AgentError(
             code=error_code,

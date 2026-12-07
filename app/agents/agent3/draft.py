@@ -78,6 +78,15 @@ class ProposedEstimate(_Proposal):
     lines: list[ProposedLine] = Field(default_factory=list)
     reason: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def estimable_when_lines_given(cls, data):
+        # 작은 모델은 "범위 밖이라 추가 견적 필요"를 not_estimable로 적으면서 작업 줄도 함께 낸다 (#128).
+        # 작업 줄이 있으면 산정한 것이므로 초안으로 본다.
+        if isinstance(data, dict) and data.get("status") == "not_estimable" and data.get("lines"):
+            return {**data, "status": "draft"}
+        return data
+
     @model_validator(mode="after")
     def check_lines(self):
         if self.status == "draft" and not self.lines:

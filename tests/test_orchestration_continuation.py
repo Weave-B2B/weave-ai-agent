@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agents.base import AgentFailure
+from schema.schemas import AgentError
 from app.core.config import settings
 from app.orchestration import continuation, services
 from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
@@ -59,8 +60,7 @@ def test_repeat_safe_failures_end_without_retry(runtime, error, status):
 
 
 def test_agent_failure_is_not_retried_by_the_queue(runtime):
-    failure = AgentFailure.__new__(AgentFailure)
-    failure.error = SimpleNamespace(code="MODEL_TIMEOUT")
+    failure = AgentFailure(AgentError(code="MODEL_TIMEOUT", message="request timed out", stage=None, retryable=True))
     runtime["runtime"] = FakeRuntime(error=failure)
     assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "agent_failed"
 
@@ -126,3 +126,14 @@ def test_retry_after_partial_progress_continues_from_latest_state(runtime):
 def test_conflict_even_from_latest_state_ends_quietly(runtime):
     runtime["runtime"] = FakeRuntime(error=StateRevisionConflict("moved", run_id="run-1", expected_revision=7, actual_revision=8))
     assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "skipped"
+
+
+def test_agent_failure_log_keeps_message_and_stage(runtime, caplog):
+    """#128: 원인 메시지가 저장되지 않으므로 로그에 code·stage·message를 남긴다."""
+    failure = AgentFailure(AgentError(code="OUTPUT_INVALID", message="impact must cover each selected item exactly once",
+                                      stage="agent3", retryable=False))
+    runtime["runtime"] = FakeRuntime(error=failure)
+    with caplog.at_level("WARNING", logger="app.orchestration.continuation"):
+        continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY))
+    record = next(r for r in caplog.records if "에이전트 실패로 멈춤" in r.getMessage())
+    assert "agent3" in record.getMessage() and "exactly once" in record.getMessage() and record.exc_info

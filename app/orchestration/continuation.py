@@ -60,11 +60,12 @@ def continue_run(req: OrchestrationRequest) -> str:
         log.info("변경 요청이 삭제되어 실행을 끝냄 run=%s", req.run_id)
         return "cancelled"
     except InvalidStateTransition as exc:
-        log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc)
+        log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc, exc_info=True)
         return "invalid_state"
     except AgentFailure as exc:
         # 실패는 run 상태에 기록된다. 사용자가 재개하면 다시 실행한다.
-        log.warning("에이전트 실패로 멈춤 run=%s code=%s", req.run_id, exc.error.code)
+        log.warning("에이전트 실패로 멈춤 run=%s code=%s stage=%s message=%s", req.run_id, exc.error.code,
+                    exc.error.stage, exc.error.message, exc_info=True)
         return "agent_failed"
     finally:
         services.close()
