@@ -1016,3 +1016,231 @@ def test_parallel_item_reviews_reserve_model_calls_without_revision_conflict(set
 
     assert len(results) == 4
     assert state.get_coordinated_run("run-1").coordination.llm_calls == before + 4
+
+
+def test_unestimated_client_input_reanalysis_with_approved_workbook_avoids_workflow_conflict(monkeypatch):
+    """f650072c 재현: 승인 통합시트가 있어도 client_input 미산정 NEEDS_INPUT의 draft_documents·재분석이 WorkflowConflict로 실패하지 않는다."""
+    from unittest.mock import Mock
+    import app.agents.agent2.guards as guards_mod
+    import app.tools.impact_workbook as impact_workbook_mod
+    from app.core.config import settings
+    from app.orchestration.run_coordination import SaveCoordination
+    from schema.schemas import Agent1Output, Agent2Output, Assessment, Context, Evidence, Item, Span
+
+    ctx = Context(
+        project_id="4c4566be-e401-49c5-ada3-1ff477f59628",
+        case_id="c795a34d-f0b9-4e11-b867-5f199f2b14f4",
+        baseline_id="d20d557d-143b-4f43-af2d-66c8b539c9d2",
+        baseline_as_of="2026-07-13",
+    )
+    monkeypatch.setattr(guards_mod, "baselines", lambda: {ctx.baseline_id: {"document_ids": ["DOC-B1"]}})
+    monkeypatch.setattr(guards_mod, "documents", lambda: {"DOC-B1": {"project_id": ctx.project_id, "doc_type": "functional_spec", "version": "DOC-B1"}})
+    monkeypatch.setattr(guards_mod, "verify_quote", lambda q, d, s: {"verified": True})
+    r1_id = f"{ctx.case_id}-1"
+    r2_id = f"{ctx.case_id}-2"
+    inp = Agent1Input(
+        context=ctx,
+        received_at="2026-07-13T01:28:00Z",
+        sender_role="CLIENT",
+        message_text="결제 수단 확장 가능 여부 확인과 변경 시 견적 요청드립니다.",
+    )
+    r1 = Item(
+        item_id=r1_id, case_id=ctx.case_id, display_no="R1", item_type="function",
+        intent="change_request", text="결제 수단 확장", spans=[Span(start=0, end=10, text="결제 수단 확장")],
+    )
+    r2 = Item(
+        item_id=r2_id, case_id=ctx.case_id, display_no="R2", item_type="question",
+        intent="estimate_request", text="변경 시 견적 요청", spans=[Span(start=11, end=20, text="견적 요청")],
+    )
+
+    class ReproAgent1:
+        def run(self, request):
+            return Agent1Output(context=request.context, status="READY", items=[r1, r2])
+
+    class ReproAgent2:
+        def run(self, a2_inp, focus=None):
+            return Agent2Output(
+                context=a2_inp.context,
+                status="NEEDS_INPUT",
+                assessments=[
+                    Assessment(
+                        item_id=r1_id,
+                        label="unclear",
+                        evidence=[
+                            Evidence(
+                                doc_id="DOC-B1",
+                                doc_version="DOC-B1",
+                                section_id="B1-0001",
+                                quote="초기 계약은 기본 카드 결제만 지원한다.",
+                                role="basis",
+                                match_type="direct",
+                                verified=True,
+                            )
+                        ],
+                        rationale="요청 범위에 포함될지 고객 확인이 필요합니다.",
+                        evidence_level="medium",
+                        missing_info=["구체적인 결제 수단 범위 확인 필요"],
+                    )
+                ],
+                questions=[
+                    Question(
+                        question_id=f"{r1_id}-A2Q-01a3d2e980",
+                        case_id=a2_inp.context.case_id,
+                        stage="agent2",
+                        item_ids=[r1_id],
+                        field="scope_missing",
+                        text="추가하려는 구체적인 결제 수단과 연동 방식을 알려주세요.",
+                        reason="요청 범위에 포함될지 고객 확인 필요",
+                        target="client",
+                        blocking=True,
+                    )
+                ],
+            )
+
+    approved_source = {
+        "documentVersionId": "1036674b-edd9-4210-8911-273f510694dc",
+        "sha256": "080b72cc2f8e462fc12ef1fa26e3aa690715dcbb2edc6cb79638f7b829c15c02",
+    }
+    source_mock = Mock(return_value=approved_source)
+    monkeypatch.setattr(impact_workbook_mod, "current_source", source_mock)
+    monkeypatch.setattr(impact_workbook_mod, "load_workbook", lambda _pid, **_kw: {
+        "source": approved_source,
+        "data": {"tasks": [], "people": [], "milestones": []},
+    })
+    monkeypatch.setattr("app.agents.agent3.agent.effort_questions", lambda *_a, **_kw: [])
+    monkeypatch.setattr("app.orchestration.preflight.baselines", lambda: {
+        ctx.baseline_id: {"document_ids": ["DOC-B1"], "project_id": ctx.project_id, "as_of": ctx.baseline_as_of}
+    })
+    monkeypatch.setattr("app.orchestration.preflight.documents", lambda: {
+        "DOC-B1": {"project_id": ctx.project_id, "doc_type": "functional_spec", "version": "DOC-B1"}
+    })
+    monkeypatch.setattr("app.orchestration.clarifier.Clarifier._plan_searches", lambda *_a, **_kw: {})
+    monkeypatch.setattr("app.orchestration.clarifier.Clarifier._write", lambda *_a, **_kw: {})
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    monkeypatch.setattr(settings, "calculation_mode", "fixture")
+
+    estimated_payload = {
+        "estimates": [
+            {
+                "item_numbers": [1],
+                "lines": [
+                    {
+                        "assumption": "기존 PG 모듈 외 신규 연동",
+                        "item_numbers": [1],
+                        "md": 1.5,
+                        "role": "BE",
+                        "rule_id": "general_be_small",
+                        "task": "신규 결제 연동 API",
+                    }
+                ],
+                "status": "draft",
+            }
+        ],
+        "questions": [],
+    }
+
+    state = FakeCoordinatedRunStateClient()
+    state.create_run("f650072c-run", RunInputs(agent1_input=inp, rate_card_id="RC-SYNTH-2026H2-v1"))
+    workers = AgentSet(ReproAgent1(), ReproAgent2(), LlmAgent3(FakeLlm([estimated_payload] * 4)))
+    decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": [r1_id]}, "reason": "범위 확인"},
+        {"action": "link_quote", "args": {"quote_item_id": r2_id, "item_ids": [r1_id]}, "reason": "견적 연결"},
+        {"action": "estimate_impact", "args": {"item_ids": [r1_id]}, "reason": "영향 산정"},
+        {"action": "draft_documents", "args": {"item_ids": [r1_id, r2_id], "kind": "scope_response"}, "reason": "초안 작성"},
+        # 재분석 1회차(판단 변경 전): 다시 산정·초안 작성해도 WorkflowConflict 없이 대기
+        {"action": "estimate_impact", "args": {"item_ids": [r1_id]}, "reason": "재분석 영향 산정"},
+        {"action": "draft_documents", "args": {"item_ids": [r1_id, r2_id], "kind": "scope_response"}, "reason": "재분석 초안 작성"},
+        # 재분석 2회차(고객/PM 답변 + PM 범위 확정 후): 통합시트 소비 산정 → 최종 검토 전환
+        {"action": "estimate_impact", "args": {"item_ids": [r1_id]}, "reason": "확정 후 영향 산정"},
+        {"action": "draft_documents", "args": {"item_ids": [r1_id, r2_id], "kind": "negotiation_email"}, "reason": "확정 후 초안 작성"},
+    ])
+    draft = FakeLlm([copy.deepcopy(FAKE_EMAIL)] * 4)
+    rt = RunSupervisorRuntime(state, workers, decisions, draft)
+
+    # 1) 초기 실행: 미산정 NEEDS_INPUT 상태에서 scope_reply 초안을 만든 뒤 waiting 으로 정지 (WorkflowConflict / request_final_review 409 없음)
+    first = rt.run("f650072c-run")
+    assert first["status"] == "waiting"
+    run_after_first = state.get_coordinated_run("f650072c-run")
+    assert run_after_first.coordination.draft_ready is True
+    assert run_after_first.coordination.hold_reason is not None
+    a3_first = state.get_result("f650072c-run", run_after_first.state.agents["agent3"].current_result_id).result_payload
+    assert a3_first["status"] == "NEEDS_INPUT"
+    assert a3_first["estimates"] == []
+    assert a3_first["impact_workbook"] is None
+    assert "email" in a3_first["documents"]
+    assert source_mock.call_count == 0
+
+    # 2) 답변·판단 변경 없이 Agent 3 재분석을 다시 실행해도 동일하게 WorkflowConflict 없이 완료
+    def simulate_reanalyze(pm_judgments=None):
+        latest = state.get_coordinated_run("f650072c-run")
+        coord = latest.coordination.model_copy(deep=True)
+        coord.hold_reason = None
+        if pm_judgments is not None:
+            coord.pm_judgments = pm_judgments
+        state.save_coordination(SaveCoordination(
+            run_id="f650072c-run",
+            expected_state_revision=latest.state.state_revision,
+            operation_id=f"reanalyze-{latest.state.state_revision}",
+            state=coord,
+        ))
+        stored = state._runs["f650072c-run"]
+        stored.agents["agent3"].status = "STALE"
+        stored.status = "RUNNING"
+
+    simulate_reanalyze()
+    reanalyzed = rt.run("f650072c-run")
+    assert reanalyzed["status"] == "waiting"
+    assert source_mock.call_count == 0
+
+    # 3) 확인 필요 질문 답변 및 PM 범위 외 확정 후 AI 재분석하면 통합시트를 읽어 산정하고 최종 검토(waiting_final_review)로 전환
+    answered = rt.answer(AnswerQuestion(
+        run_id="f650072c-run",
+        expected_state_revision=reanalyzed["run"].state.state_revision,
+        operation_id="client-answer-1",
+        question_id=f"{r1_id}-A2Q-01a3d2e980",
+        answer="카카오페이 신규 PG 연동을 추가해 주세요.",
+        answered_by="pm",
+    ))
+    assert answered.state_revision > reanalyzed["run"].state.state_revision
+    simulate_reanalyze(pm_judgments={r1_id: "out_of_scope"})
+    confirmed = rt.run("f650072c-run")
+    assert confirmed["status"] == "waiting_final_review"
+    a3_final = state.get_result(
+        "f650072c-run",
+        confirmed["run"].state.agents["agent3"].current_result_id,
+    ).result_payload
+    assert a3_final["status"] == "IMPACT_DRAFT_READY"
+    assert len(a3_final["estimates"]) == 1
+    assert a3_final["impact_workbook"]["source"] == approved_source
+    assert source_mock.call_count >= 1
+
+
+def test_choose_action_agent_failure_uses_deterministic_fallback_or_holds_without_stuck_running(setup):
+    """choose_action 모델 호출이 AgentFailure(예: Bedrock ToolUse 오류)로 실패해도 RUNNING에 갇히지 않고 fallback/대기한다."""
+    from app.agents.base import AgentFailure
+    from schema.schemas import AgentError
+
+    state, workers, _, draft = setup
+    err = AgentFailure(AgentError(code="INTERNAL_ERROR", message="ModelErrorException: provider request failed"))
+    decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "범위 확인"},
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": ["CR-A-001-1"]}, "reason": "견적 연결"},
+        # estimate_impact 단계에서 choose_action이 AgentFailure를 내도 결정적 fallback으로 진행
+        err,
+        # draft_documents 단계에서도 choose_action이 AgentFailure를 내도 결정적 fallback으로 진행
+        err,
+    ])
+    rt = RunSupervisorRuntime(state, workers, decisions, draft)
+    outcome = rt.run("run-1")
+    assert outcome["status"] == "waiting_final_review"
+
+    # fallback 경로가 없는 모호한 단계에서 AgentFailure가 나도 waiting + hold_reason 으로 정지(무한 로딩 방지)
+    state2, workers2, _, draft2 = setup
+    state2.create_run("run-ambiguous", RunInputs(agent1_input=state.get_inputs("run-1").agent1_input, rate_card_id="RC-SYNTH-2026H2-v1"))
+    rt2 = RunSupervisorRuntime(state2, workers2, FakeLlm([err, err]), draft2)
+    assert rt2.step("run-ambiguous")["action"] == "analyze_request"
+    assert rt2.step("run-ambiguous")["action"] == "link_quote"
+    held = rt2.step("run-ambiguous")
+    assert held["status"] == "waiting"
+    assert held["run"].coordination.hold_reason is not None

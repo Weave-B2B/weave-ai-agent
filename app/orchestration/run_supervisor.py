@@ -423,14 +423,19 @@ class RunSupervisorRuntime:
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
                           and a3.source.pm_judgments == dict(run.coordination.pm_judgments)
                           and a3.source.quote_links == run.coordination.quote_links)
+
+        def _hold_draft(reason):
+            """초안을 열람 가능 상태로 저장하고 PM/고객 확인 후 재분석할 때까지 대기한다."""
+            coord = run.coordination.model_copy(deep=True)
+            coord.draft_ready = True
+            coord.hold_reason = reason
+            return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+
         if a3_current and a3.documents:
             grade_pending = has_unresolved_effort_questions(a3, RATE_GRADE_PREFIX)
             if grade_pending or has_unresolved_effort_questions(a3):
-                coord = run.coordination.model_copy(deep=True)
-                coord.draft_ready = True
-                coord.hold_reason = ("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요." if grade_pending else
-                                     "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요.")
-                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+                return _hold_draft("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요." if grade_pending else
+                                   "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요.")
         if a3_current and a3.documents and (settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs)):
             try:
                 self._validate_review_pricing(a3)
@@ -438,11 +443,15 @@ class RunSupervisorRuntime:
                 if not settings.supervisor_draft_mode:
                     raise
                 # 초안 모드: 금액을 계산하지 못한 초안은 최종 검토로 넘기지 않고, PM이 할 일을 알려 주며 멈춘다
-                coord = run.coordination.model_copy(deep=True)
-                coord.draft_ready = True
-                coord.hold_reason = ("산정 기준이 부족해 금액을 계산하지 못했습니다. "
-                                     "확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
-                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+                return _hold_draft("산정 기준이 부족해 금액을 계산하지 못했습니다. "
+                                   "확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
+            if settings.supervisor_draft_mode and (
+                a3.status not in ("IMPACT_DRAFT_READY", "NOT_REQUIRED")
+                or any(n.blocking for n in a3.needs)
+            ):
+                # 초안 모드: client_input 등 차단된 확인 필요 사항이 남아 있으면 request_final_review가
+                # InvalidStateTransition(Agent 3 still requires input)으로 거부하므로 초안만 열어 두고 대기한다.
+                return _hold_draft("확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
             if not run.coordination.draft_ready:
                 ready = run.coordination.model_copy(deep=True)
                 ready.draft_ready = True
@@ -495,7 +504,9 @@ class RunSupervisorRuntime:
             choice = choose_action(self.llm, state_summary=summary, allowed_actions=allowed, item_ids=ids,
                 scope_item_ids=eligible, assessed_item_ids=assessed, estimate_item_ids=targets,
                 unlinked_quote_ids=unlinked, all_scope_item_ids=scope_ids)
-        except InvalidDecision:
+        except (InvalidDecision, AgentFailure):
+            # 모델 스키마/ToolUse 오류(예: Bedrock ModelErrorException)가 발생해도 RUNNING 상태로 방치하지 않고
+            # 결정적 fallback 또는 대기(waiting) 상태로 안전하게 전환한다.
             decision_fallback = True
             if "link_quote" in allowed and len(unlinked) == 1 and len(scope_ids) == 1:
                 choice = Decision(action="link_quote",
