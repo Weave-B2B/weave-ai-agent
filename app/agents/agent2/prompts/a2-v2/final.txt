@@ -1,0 +1,3 @@
+조사 단계 상한에 도달했다. 더 조사하지 말고 <history>에서 본 섹션만으로 최종 판단을 낸다.
+본 근거로 판단할 수 없으면 unclear + missing_info로 낸다. sufficient=true, next_queries=[]로 둔다.
+
