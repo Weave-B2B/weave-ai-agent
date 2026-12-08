@@ -154,6 +154,35 @@ def test_agent2_pm_question_stops_before_agent3_and_answer_reaches_new_worker(se
     assert state.get_coordinated_run("run-1").coordination.answers[0].question_id == "reuse-q"
 
 
+def test_item_split_answer_reruns_agent1(setup):
+    """Agent 2의 항목 분리 질문은 Agent 1 질문으로 올린다. 답하면 Agent 1부터 다시 나눈다 (#140).
+
+    agent2 질문으로 두면 답변 후 Agent 2만 다시 돌아 항목이 그대로 남고, 같은 판단 보류가 되풀이된다.
+    """
+    state, workers, decisions, draft = setup
+    original = workers.agent2.run
+    def scope_with_split(inp, focus=None):
+        out = original(inp, focus=focus)
+        if not inp.answers:
+            out.questions.append(Question(question_id="split-q", case_id=inp.context.case_id, stage="agent2",
+                item_ids=["CR-A-001-1"], field="item_split", text="기존 기능과 추가 기능을 나눌까요?",
+                reason="포함·제외 기능이 섞여 있음", target="pm", blocking=True))
+        return out
+    workers.agent2.run = scope_with_split
+    waiting = None
+    for _ in range(4):
+        waiting = runtime(setup).step("run-1")
+        if waiting["status"] == "waiting_input":
+            break
+    assert waiting["status"] == "waiting_input"
+    question = next(q for q in waiting["run"].coordination.questions if q.question_id == "split-q")
+    assert question.stage == "agent1"
+    run = waiting["run"]
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=run.state.state_revision,
+        operation_id="answer-split", question_id="split-q", answer="기존 기능과 추가 기능으로 나눠 주세요", answered_by="pm"))
+    assert state.get_coordinated_run("run-1").state.agents["agent1"].stale
+
+
 def test_unknown_answer_does_not_call_more_models(setup):
     state, workers, decisions, draft = setup
     from app.orchestration.run_coordination import CoordinationState, PMQuestion, SaveCoordination
