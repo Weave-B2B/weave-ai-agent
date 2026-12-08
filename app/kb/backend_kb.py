@@ -74,7 +74,7 @@ def to_kb(resp: dict) -> dict:
     """백엔드 응답 → {"baselines": {...}, "documents": [...], "sections": [...]} (loader 모양).
     판단 기준은 승인된 BASELINE 역할 문서만이다. 참고(REFERENCE)·초안 문서는 근거 후보에 넣지 않는다."""
     bl_id, project_id = resp["baselineId"], resp["projectId"]
-    docs, doc_ids = [], []
+    docs, doc_ids, failed_doc_ids = [], [], []
     by_version: dict[str, dict] = {}
     for d in resp.get("documents", []):
         doc_type, code = DOC_TYPES.get(d["documentType"], ("other", "DOC"))
@@ -90,7 +90,10 @@ def to_kb(resp: dict) -> dict:
         by_version[doc["doc_id"]] = doc
         docs.append(doc)
         if d.get("judgmentRole") == "BASELINE" and d.get("approvalStatus") == "APPROVED":
-            doc_ids.append(doc["doc_id"])
+            if d.get("extractionStatus") == "FAILED":
+                failed_doc_ids.append(doc["doc_id"])
+            else:
+                doc_ids.append(doc["doc_id"])
     secs = []
     for c in resp.get("chunks", []):
         doc = by_version.get(c["documentVersionId"])
@@ -114,6 +117,9 @@ def to_kb(resp: dict) -> dict:
     for doc in docs:
         doc["section_count"] = sum(1 for s in secs if s["doc_id"] == doc["doc_id"])
     baseline = {"project_id": project_id, "as_of": resp.get("baselineEffectiveDate"), "document_ids": doc_ids,
+                "failed_document_ids": failed_doc_ids,
+                "baseline_document_count": len(doc_ids) + len(failed_doc_ids),
+                "searchable_document_count": len(doc_ids),
                 "priority": PRIORITY[:5], "status": resp.get("baselineStatus"),
                 "version_no": resp.get("baselineVersionNo")}
     return {"baselines": {bl_id: baseline}, "documents": docs, "sections": secs}
