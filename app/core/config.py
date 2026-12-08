@@ -135,6 +135,11 @@ class Settings(BaseSettings):
     ollama_model: str = ""
     llm_local_json_mode: str = "prompt"
     llm_fake_responses: str | None = None
+    # 수집 메일 의도 분류 (POST /internal/v1/mail-intents). 모델을 비우면 llm_model 사용 (작은 모델 권장)
+    mail_intent_model: str = ""
+    mail_intent_max_tokens: int = Field(default=512, ge=1)
+    mail_intent_min_confidence: float = Field(default=0.7, ge=0, le=1)  # 미만이면 reviewRequired=true
+    mail_intent_max_body_chars: int = Field(default=6000, ge=1)
     aws_region: str = "ap-northeast-2"
     database_url: str = ""  # Postgres 체크포인터·상태 저장 (thread_id = case_id)
     prototype_supervisor_db: Path | None = None  # Optional local SQLite file for Supervisor checkpoints.
