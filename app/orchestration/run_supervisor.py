@@ -71,8 +71,19 @@ def with_pm_judgments(a2, pm_judgments):
                 assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단: {assessment.label}). {assessment.rationale}"
                 assessment.label = label
                 assessment.approved_change_ref = None
+                if label == "unclear" and not assessment.missing_info:
+                    # unclear는 missing_info 또는 질문이 있어야 입력 검증을 통과한다 (#140)
+                    assessment.missing_info = ["담당자가 범위 판단을 보류했습니다. 확인 후 범위를 확정해야 합니다."]
             elif not assessment.rationale.startswith("담당자가 "):
                 assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단과 동일). {assessment.rationale}"
+    # 담당자가 범위를 확정한 항목만 묻던 질문(예: 항목 분리)은 그 판단으로 해결된 것으로 본다.
+    # 남겨 두면 확정한 항목도 영향 산정에서 빠진다 (#140).
+    decided = {i for i, label in pm_judgments.items() if label in ("in_scope", "out_of_scope")}
+    for question in out.questions:
+        if question.status in ("open", "answered") and question.item_ids and set(question.item_ids) <= decided:
+            question.status = "resolved"
+    if out.status == "NEEDS_INPUT" and not any(q.blocking and q.status == "open" for q in out.questions):
+        out.status = "READY_FOR_REVIEW"
     return out
 
 
@@ -209,8 +220,10 @@ class RunSupervisorRuntime:
                         and (output.status == "NEEDS_INPUT" or previous.disposition == "unknown")):
                     unresolved_hold(previous)
                 if q.status in ("open", "answered"):
+                    # 항목 분리는 Agent 1이 다시 나눠야 풀린다. agent1 질문으로 올려 답하면 Agent 1부터 다시 돈다 (#140)
+                    question_stage = "agent1" if stage == "agent2" and q.field == "item_split" else stage
                     candidates.append(PMQuestion(question_id=q.question_id, item_ids=q.item_ids,
-                        field=field, text=q.text, stage=stage, reason=q.reason, basis_refs=q.basis_refs,
+                        field=field, text=q.text, stage=question_stage, reason=q.reason, basis_refs=q.basis_refs,
                         target=q.target, choices=clean_choices(q.choices)))
             if stage == "agent2":
                 for assessment in output.assessments:

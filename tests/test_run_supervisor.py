@@ -154,6 +154,35 @@ def test_agent2_pm_question_stops_before_agent3_and_answer_reaches_new_worker(se
     assert state.get_coordinated_run("run-1").coordination.answers[0].question_id == "reuse-q"
 
 
+def test_item_split_answer_reruns_agent1(setup):
+    """Agent 2의 항목 분리 질문은 Agent 1 질문으로 올린다. 답하면 Agent 1부터 다시 나눈다 (#140).
+
+    agent2 질문으로 두면 답변 후 Agent 2만 다시 돌아 항목이 그대로 남고, 같은 판단 보류가 되풀이된다.
+    """
+    state, workers, decisions, draft = setup
+    original = workers.agent2.run
+    def scope_with_split(inp, focus=None):
+        out = original(inp, focus=focus)
+        if not inp.answers:
+            out.questions.append(Question(question_id="split-q", case_id=inp.context.case_id, stage="agent2",
+                item_ids=["CR-A-001-1"], field="item_split", text="기존 기능과 추가 기능을 나눌까요?",
+                reason="포함·제외 기능이 섞여 있음", target="pm", blocking=True))
+        return out
+    workers.agent2.run = scope_with_split
+    waiting = None
+    for _ in range(4):
+        waiting = runtime(setup).step("run-1")
+        if waiting["status"] == "waiting_input":
+            break
+    assert waiting["status"] == "waiting_input"
+    question = next(q for q in waiting["run"].coordination.questions if q.question_id == "split-q")
+    assert question.stage == "agent1"
+    run = waiting["run"]
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=run.state.state_revision,
+        operation_id="answer-split", question_id="split-q", answer="기존 기능과 추가 기능으로 나눠 주세요", answered_by="pm"))
+    assert state.get_coordinated_run("run-1").state.agents["agent1"].stale
+
+
 def test_unknown_answer_does_not_call_more_models(setup):
     state, workers, decisions, draft = setup
     from app.orchestration.run_coordination import CoordinationState, PMQuestion, SaveCoordination
@@ -785,6 +814,61 @@ def test_pm_judgments_override_ai_scope_labels_for_impact_input():
     assert out.assessments[0].label == target and "담당자가" in out.assessments[0].rationale
     assert a2.assessments[0].label == original  # 원본 결과는 바꾸지 않는다
     assert with_pm_judgments(a2, {}) is a2
+
+
+def test_pm_unclear_judgment_keeps_impact_input_valid():
+    """PM이 '판단 보류(unclear)'로 확정해도 영향 산정 입력이 검증을 통과해야 한다 (#140).
+
+    AI가 범위를 확정해 missing_info·질문이 없던 항목을 unclear로 덮어쓰면
+    'unclear는 missing_info 또는 질문 필요' 검증에 걸려 실행이 오류로 끝났다.
+    """
+    from app.agents.fixture import load_chain
+    from app.orchestration.run_supervisor import with_pm_judgments
+    from schema.schemas import Agent2Output
+    a2 = Agent2Output.model_validate(load_chain()["CR-A-001"]["agent2_gold"])
+    asked = {i for q in a2.questions for i in q.item_ids}
+    target = next(a for a in a2.assessments if a.label != "unclear" and a.item_id not in asked)
+    target.missing_info = []
+    out = with_pm_judgments(a2, {target.item_id: "unclear"})
+    changed = next(a for a in out.assessments if a.item_id == target.item_id)
+    assert changed.label == "unclear" and changed.missing_info
+    Agent2Output.model_validate(out.model_dump())
+
+
+@pytest.mark.parametrize("question_status", ["open", "answered"])
+def test_pm_confirmed_item_is_estimated_despite_unresolved_split_question(question_status):
+    """PM이 범위를 확정한 항목은 Agent 2의 항목 분리 질문이 남아 있어도 영향 산정 대상이 된다 (#140).
+
+    dev CR-03: R1이 unclear + item_split 질문으로 남은 상태에서 PM이 '범위 밖'으로 확정했지만
+    산정 대상이 0건이라 합의서 초안까지 가지 못했다.
+    """
+    import copy
+    from app.agents.fixture import load_chain
+    from app.agents.agent3.contracts import ProvisionalAgent3Input
+    from app.orchestration.preflight import provisional_selection
+    from app.orchestration.run_supervisor import with_pm_judgments
+    from schema.schemas import Agent2Output
+    chain = load_chain()["CR-A-001"]
+    data = copy.deepcopy(chain["agent2_gold"])
+    item = data["assessments"][0]["item_id"]
+    data["assessments"][0].update(label="unclear", missing_info=["항목 분리 필요"])
+    data["questions"] = [{"question_id": f"{item}-A2Q-split", "case_id": data["context"]["case_id"], "stage": "agent2",
+                          "item_ids": [item], "target": "pm", "field": "item_split", "text": "항목을 나눌까요?",
+                          "reason": "포함·제외 기능이 섞여 있음", "blocking": True, "status": question_status}]
+    if question_status == "open":
+        data["status"] = "NEEDS_INPUT"
+    a2 = Agent2Output.model_validate(data)
+    base = {**chain["agent3_input"], "pm_review": None, "answers": [], "target_item_ids": [item]}
+
+    def selected(scope):
+        allowed, _ = provisional_selection(ProvisionalAgent3Input.model_validate({**base, "a2_result": scope.model_dump()}))
+        return allowed
+
+    assert selected(a2) == []  # PM 확정 전에는 질문이 산정을 막는다
+    effective = with_pm_judgments(a2, {item: "out_of_scope"})
+    Agent2Output.model_validate(effective.model_dump())
+    assert selected(effective) == [item]
+    assert a2.questions[0].status == question_status  # 원본 결과는 바꾸지 않는다
 
 
 def test_pm_judgments_are_recorded_in_impact_source_so_document_step_reuses_estimate(setup):
