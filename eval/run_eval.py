@@ -105,13 +105,51 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
             "tokens": tokens, "confusion(gold→pred)": {f"{a}→{b}": c for (a, b), c in confusion.items() if a != b}}
 
 
+def agent2_noisy(pred_path: str | None = None) -> dict:
+    """② 흔들린 입력(noisy) 평가: 과분할·미분할·추정 항목·의도 오표기·힌트 없음 (#142).
+    정답은 검수 전(review_needed) 초안이다. 라벨 일치와 근거(basis·superseding) Hit만 자동으로 본다."""
+    from schema.schemas import Agent2Input
+    from app.agents.agent2.prompts import PROMPT_VERSION
+    from app.agents.registry import build_agent2
+    from app.llm.client import build_llm
+
+    agent = build_agent2(build_llm(settings))
+    rows = jl(EVAL / "noisy" / "agent2_input.jsonl")
+    n = correct = hit = hit_n = tokens = 0
+    cases, preds = {}, []
+    for r in rows:
+        out = agent.run(Agent2Input.model_validate(r["input"]))
+        preds.append({"noisy_id": r["noisy_id"], **out.model_dump(mode="json")})
+        tokens += out.meta.debug.get("input_tokens", 0) + out.meta.debug.get("output_tokens", 0)
+        gold = {a["item_id"]: a for a in r["expected_output"]["assessments"]}
+        ok = True
+        for a in out.assessments:
+            g = gold.get(a.item_id)
+            if g is None:
+                continue
+            n += 1
+            correct += a.label == g["label"]
+            ok &= a.label == g["label"]
+            want = {(e["doc_id"], e["section_id"]) for e in g["evidence"] if e["role"] in ("basis", "superseding")}
+            if g["label"] != "unclear" and want:
+                hit_n += 1
+                hit += bool(want & {(e.doc_id, e.section_id) for e in a.evidence})
+        cases[f'{r["noisy_id"]}({r["kind"]})'] = "ok" if ok else [f"{a.item_id}:{gold[a.item_id]['label']}→{a.label}"
+                                                              for a in out.assessments if a.item_id in gold]
+    if pred_path:
+        Path(pred_path).write_text("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in preds), encoding="utf-8")
+    return {"items": n, "label_acc": round(correct / n, 3) if n else None,
+            "evidence_hit": round(hit / hit_n, 3) if hit_n else None, "prompt_version": PROMPT_VERSION,
+            "tokens": tokens, "cases": cases}
+
+
 def label_mix() -> dict:
     return dict(Counter(a["label"] for s in SPLITS for g in jl(EVAL / "agent2" / s / "gold.jsonl") for a in g["assessments"]))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", nargs="?", default="all", choices=["retrieval", "contract", "agent2", "all"])
+    ap.add_argument("what", nargs="?", default="all", choices=["retrieval", "contract", "agent2", "agent2-noisy", "all"])
     ap.add_argument("--split", choices=SPLITS)
     ap.add_argument("--pred", help="agent2: 예측 결과를 저장할 jsonl 경로")
     ap.add_argument("--prompt-version", help="agent2: 프롬프트 버전 (기본: AGENT2_PROMPT_VERSION 또는 a2-v1)")
@@ -129,6 +167,9 @@ if __name__ == "__main__":
             import app.agents.agent2.prompts  # noqa: F401  없는 버전이면 여기서 오류
         except ValueError as e:
             sys.exit(str(e))
+    if a.what == "agent2-noisy":
+        print("agent2-noisy:", agent2_noisy(a.pred))
+        sys.exit(0)
     if a.what == "agent2":                              # API 비용이 드므로 'all'에 넣지 않는다. 기본은 validation
         print("agent2:", agent2((a.split or "validation",), a.pred))
         sys.exit(0)
