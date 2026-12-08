@@ -149,6 +149,8 @@ class CoordinationState(_M):
     pm_judgments: dict[str, Literal["in_scope", "out_of_scope", "unclear"]] = Field(default_factory=dict)
     # 1차 초안(영향 산정·문서)까지 끝났는지. 끝난 뒤의 재분석은 새 질문을 만들지 않고 빠진 정보를 가정으로 기록한다
     draft_ready: bool = False
+    # PM이 확인 질문(out_of_scope + verified evidence)을 별도 유상 공수·비용 산정 대상으로 전환한 항목 ID 목록
+    conditional_item_ids: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def distinct_questions(self):

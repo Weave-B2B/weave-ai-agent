@@ -187,13 +187,13 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
                 if run.executions:
                     raise InvalidStateTransition("Close execution before publishing PM questions", run_id=run.run_id)
                 run.status = "WAITING_INPUT"
-            if old.questions != new.questions or old.quote_links != new.quote_links:
+            if old.questions != new.questions or old.quote_links != new.quote_links or old.conditional_item_ids != new.conditional_item_ids:
                 run.review_bundle = None
                 if run.pending:
                     run.pending = None
                     if run.status == "WAITING_PM_REVIEW":
                         run.status = "RUNNING"
-                if old.quote_links != new.quote_links and run.agents["agent3"].current_result_id:
+                if (old.quote_links != new.quote_links or old.conditional_item_ids != new.conditional_item_ids) and run.agents["agent3"].current_result_id:
                     run.agents["agent3"] = run.agents["agent3"].model_copy(update={"stale": True})
             run.coordination = new
             return self._receipt(run, req.operation_id)
