@@ -1,0 +1,13 @@
+{"id": "MI-01", "expected": "CHANGE_REQUEST", "subject": "회원가입 화면 수정 요청", "body": "회원가입 화면에서 휴대폰 본인인증 단계를 추가해 주세요. 다음 배포에 포함되면 좋겠습니다."}
+{"id": "MI-02", "expected": "CHANGE_REQUEST", "subject": "오픈 일정 관련", "body": "내부 사정으로 오픈 일정을 2주 뒤로 미뤄야 할 것 같습니다. 일정 조정 부탁드립니다."}
+{"id": "MI-03", "expected": "CHANGE_REQUEST", "subject": "성능 요구사항", "body": "주문 목록 조회가 너무 느립니다. 1초 안에 응답되도록 개선해 주셨으면 합니다."}
+{"id": "MI-04", "expected": "CHANGE_REQUEST", "subject": "Re: 엑셀 다운로드 기능", "body": "지난번 요청드린 엑셀 다운로드는 빼 주시고, 대신 CSV로만 제공해 주세요.", "thread_summary": "고객이 주문 목록 엑셀 다운로드 기능 추가를 요청함"}
+{"id": "MI-05", "expected": "CHANGE_REQUEST", "subject": "매뉴얼 수정", "body": "운영자 매뉴얼에 정산 메뉴 설명이 빠져 있어서 추가해 주시기 바랍니다."}
+{"id": "MI-06", "expected": "INQUIRY", "subject": "진행 상황 문의", "body": "요청드린 로그인 개선 건 지금 어디까지 진행됐는지 알 수 있을까요?"}
+{"id": "MI-07", "expected": "INQUIRY", "subject": "권한 설정 문의", "body": "관리자 화면에서 부서별 권한은 어디서 설정하나요?"}
+{"id": "MI-08", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 견적서 송부", "body": "견적서 잘 받았습니다. 내부 검토 후 회신드리겠습니다. 감사합니다.", "thread_summary": "개발사가 결제 모듈 변경 견적서를 보냄"}
+{"id": "MI-09", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 배포 완료 안내", "body": "확인했습니다. 수고 많으셨습니다."}
+{"id": "MI-10", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 로그인 화면 시안", "body": "로그인 화면 시안 확인했습니다. 이대로 진행해 주세요.", "thread_summary": "개발사가 요청받은 로그인 화면 시안을 공유함"}
+{"id": "MI-11", "expected": "OTHER", "subject": "주간 회의 일정 안내", "body": "다음 주 주간 회의는 화요일 오후 2시로 변경되었습니다. 결제 모듈 진행 상황도 같이 공유 부탁드립니다."}
+{"id": "MI-12", "expected": "OTHER", "subject": "[공지] 사내 보안 점검", "body": "이번 주 금요일 사내 보안 점검으로 VPN 접속이 일시 중단됩니다."}
+{"id": "MI-13", "expected": "CHANGE_REQUEST", "subject": "회의 후 요청사항", "body": "오늘 회의 감사했습니다. 말씀드린 대로 대시보드에 월별 매출 차트를 추가해 주세요."}
