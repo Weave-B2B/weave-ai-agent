@@ -32,6 +32,7 @@ class Usage(BaseModel):
 
     input_tokens: int = 0
     output_tokens: int = 0
+    cached_input_tokens: int = 0   # input_tokens 중 프롬프트 캐시로 처리된 토큰 (제공자가 알려 줄 때만, #144)
 
 
 class RawResponse(BaseModel):
@@ -186,6 +187,7 @@ class StructuredLlm(ABC):
             usage = Usage(
                 input_tokens=usage.input_tokens + raw.usage.input_tokens,
                 output_tokens=usage.output_tokens + raw.usage.output_tokens,
+                cached_input_tokens=usage.cached_input_tokens + raw.usage.cached_input_tokens,
             )
             try:
                 parsed = _parse_payload(raw.payload, schema)
