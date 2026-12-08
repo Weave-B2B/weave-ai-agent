@@ -34,13 +34,22 @@ def require_active_baseline(baseline_id: str) -> None:
 def list_baseline_docs(baseline_id: str) -> dict:
     b = _baseline(baseline_id)
     secs = sections()
+    all_docs = documents()
     docs = []
     for d in b["document_ids"]:
-        doc = dict(documents()[d])
+        doc = dict(all_docs[d])
         # 효력일 등은 문서 원문에서 판단한다 (#92 / 정책 4). 백엔드 입력값 effective_date는 그대로 둔다
         doc["text_dates"] = extract_dates(s for (doc_id, _), s in secs.items() if doc_id == d)
         docs.append(doc)
-    return {"baseline_id": baseline_id, **b, "documents": docs}
+    failed_docs = [dict(all_docs[d]) for d in b.get("failed_document_ids", []) if d in all_docs]
+    return {
+        "baseline_id": baseline_id,
+        **b,
+        "documents": docs,
+        "failed_documents": failed_docs,
+        "baseline_document_count": b.get("baseline_document_count", len(docs) + len(failed_docs)),
+        "searchable_document_count": len(docs),
+    }
 
 
 @traced("get_section")
