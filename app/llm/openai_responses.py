@@ -40,5 +40,13 @@ class OpenAIResponsesLlm(StructuredLlm):
         payload = "".join(t for t in texts if isinstance(t, str)) if data.get("status") == "completed" else None
         return RawResponse(payload=payload or None,
                            usage=Usage(input_tokens=_token_count(usage, "input_tokens"),
-                                       output_tokens=_token_count(usage, "output_tokens")),
+                                       output_tokens=_token_count(usage, "output_tokens"),
+                                       cached_input_tokens=_cached_tokens(usage)),
                            stop_reason=data.get("status"))
+
+
+def _cached_tokens(usage: dict) -> int:
+    """input_tokens_details.cached_tokens (자동 프롬프트 캐시). 없거나 형식이 다르면 0."""
+    details = usage.get("input_tokens_details")
+    value = details.get("cached_tokens", 0) if isinstance(details, dict) else 0
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
