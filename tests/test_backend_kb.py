@@ -147,3 +147,16 @@ def test_reindexed_document_uses_only_current_extraction_version_chunks():
 
     unknown = dict(doc, extractionVersion=None)                 # 현재 버전 정보가 없으면(이전 데이터) 모두 쓴다
     assert len(to_kb(_resp(str(uuid4()), "ACTIVE", None, [unknown], [old, new]))["sections"]) == 2
+
+
+def test_failed_baseline_docs_are_excluded_from_searchable_but_reported():
+    bl = str(uuid4())
+    ready_dv, failed_dv = str(uuid4()), str(uuid4())
+    ready_doc = _doc(ready_dv, "FUNCTIONAL_SPEC")
+    failed_doc = dict(_doc(failed_dv, "FUNCTIONAL_SPEC"), extractionStatus="FAILED")
+    kb = to_kb(_resp(bl, "ACTIVE", bl, [ready_doc, failed_doc], [_chunk(ready_dv, "F-01", "01. 기능", "본문")]))
+    b = kb["baselines"][bl]
+    assert b["document_ids"] == [ready_dv]
+    assert b["failed_document_ids"] == [failed_dv]
+    assert b["baseline_document_count"] == 2
+    assert b["searchable_document_count"] == 1
