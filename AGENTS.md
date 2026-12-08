@@ -75,6 +75,13 @@ PR 생성·수정 시 원본 템플릿의 모든 섹션을 유지하고 실제 �
    - 작업 단위별 커밋을 정상 진행하고 PR을 **Draft PR**로 생성한다.
    - PR 본문의 `테스트 결과`에 "이번 작업 관련 테스트 N개 통과"와 "기존 레거시 실패 M건(별도 이슈 처리)"을 명확히 분리하여 명시한다.
 
+## 로컬 실행 환경의 수정·검증
+
+- [공통 개발·검증 절차](../weave-infra/docs/agent-development-loop.md)에 따라 관련 테스트 → 작업 코드 반영 → 기동 확인·E2E → 결함 수정·재검증을 수행한다. 위 영역 선택적 검증 기준도 유지한다.
+- AI API와 worker는 동일 작업 소스·image ID로 맞추고 worker의 처리·결과 발행·ACK가 끝난 뒤 교체한다. DB·큐·다른 작업의 환경은 보존한다.
+- 미커밋 수정·worktree 반영은 인프라의 `bash scripts/msa-local.sh dev ai --ai-repo PATH`를 사용한다. 먼저 `--dry-run`으로 실제 소스·런타임 경로를 확인하고 필요하면 `--root PATH`를 명시한다. `dev`는 pull 없이 작업 코드 스냅샷을 빌드하며, `update`/`update --no-pull`은 계속 깨끗한 checkout 전용이다. 임시 커밋·stash/reset으로 우회하지 않는다. 안전한 실행 경로가 없으면 E2E 미실행 범위를 보고한다.
+- sibling 문서 경로가 없으면 실제 인프라 checkout과 검증 환경을 먼저 확인한다. 문서만 바뀌면 서버 교체는 하지 않으며 별도 요청 없이 커밋·push·PR·병합·운영 배포는 하지 않는다.
+
 <!-- manager-dev-workflow:start -->
 ## 매니저형 개발 워크플로
 
