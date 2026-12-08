@@ -787,6 +787,25 @@ def test_pm_judgments_override_ai_scope_labels_for_impact_input():
     assert with_pm_judgments(a2, {}) is a2
 
 
+def test_pm_unclear_judgment_keeps_impact_input_valid():
+    """PM이 '판단 보류(unclear)'로 확정해도 영향 산정 입력이 검증을 통과해야 한다 (#140).
+
+    AI가 범위를 확정해 missing_info·질문이 없던 항목을 unclear로 덮어쓰면
+    'unclear는 missing_info 또는 질문 필요' 검증에 걸려 실행이 오류로 끝났다.
+    """
+    from app.agents.fixture import load_chain
+    from app.orchestration.run_supervisor import with_pm_judgments
+    from schema.schemas import Agent2Output
+    a2 = Agent2Output.model_validate(load_chain()["CR-A-001"]["agent2_gold"])
+    asked = {i for q in a2.questions for i in q.item_ids}
+    target = next(a for a in a2.assessments if a.label != "unclear" and a.item_id not in asked)
+    target.missing_info = []
+    out = with_pm_judgments(a2, {target.item_id: "unclear"})
+    changed = next(a for a in out.assessments if a.item_id == target.item_id)
+    assert changed.label == "unclear" and changed.missing_info
+    Agent2Output.model_validate(out.model_dump())
+
+
 def test_pm_judgments_are_recorded_in_impact_source_so_document_step_reuses_estimate(setup):
     """PM 판단으로 산정한 결과를 문서 작성 단계가 다시 쓸 때, 같은 판단으로 입력을 재구성해야 충돌하지 않는다."""
     from app.orchestration.run_coordination import SaveCoordination
