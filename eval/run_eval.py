@@ -1,4 +1,5 @@
 """평가 실행기 (개발용). 사용: python -m eval.run_eval [retrieval|contract|all] [--split train|validation|test]
+프롬프트 A/B: python -m eval.run_eval agent2 --prompt-version a2-v1 --pred a.jsonl 처럼 버전별로 실행해 비교한다 (#142)
 
 주의
 - 모든 정답이 이미 노출돼 있어 test split을 독립 블라인드 성능으로 주장할 수 없다 (README '분할·검색').
@@ -7,6 +8,7 @@
 """
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -68,6 +70,7 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
     """② LLM 에이전트 실행 평가 (bedrock·local이면 실제 호출 — 비용 발생). 정답은 비교에만 쓰고 에이전트 입력에는 넣지 않는다.
     목표: 라벨 정확도 ≥ 0.80, 근거 Hit ≥ 0.85, 인용 통과율 ≥ 0.95, 근거 없는 out_of_scope 0건."""
     from schema.schemas import Agent2Input
+    from app.agents.agent2.prompts import PROMPT_VERSION
     from app.agents.registry import build_agent2
     from app.llm.client import build_llm
 
@@ -98,7 +101,7 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
     return {"items": n, "label_acc": round(correct / n, 3) if n else None,
             "evidence_hit": round(hit / hit_n, 3) if hit_n else None,
             "quote_pass": round(verified / cited, 3) if cited else None, "unsupported_out_of_scope": unsupported_oos,
-            "style": settings.agent2_style,
+            "style": settings.agent2_style, "prompt_version": PROMPT_VERSION,
             "tokens": tokens, "confusion(gold→pred)": {f"{a}→{b}": c for (a, b), c in confusion.items() if a != b}}
 
 
@@ -111,11 +114,21 @@ if __name__ == "__main__":
     ap.add_argument("what", nargs="?", default="all", choices=["retrieval", "contract", "agent2", "all"])
     ap.add_argument("--split", choices=SPLITS)
     ap.add_argument("--pred", help="agent2: 예측 결과를 저장할 jsonl 경로")
+    ap.add_argument("--prompt-version", help="agent2: 프롬프트 버전 (기본: AGENT2_PROMPT_VERSION 또는 a2-v1)")
     ap.add_argument("--retrieval", choices=["lexical", "vector", "hybrid"], help="검색 방식 (기본: RETRIEVAL_MODE)")
     a = ap.parse_args()
     if a.retrieval:
         settings.retrieval_mode = a.retrieval
         vector_backend.cache_clear()
+    if a.prompt_version:
+        # 프롬프트는 import 시점에 읽으므로 Agent 2 모듈을 불러오기 전에 정한다
+        if "app.agents.agent2.prompts" in sys.modules:
+            sys.exit("--prompt-version은 Agent 2 모듈을 불러오기 전에 정해야 합니다.")
+        os.environ["AGENT2_PROMPT_VERSION"] = a.prompt_version
+        try:
+            import app.agents.agent2.prompts  # noqa: F401  없는 버전이면 여기서 오류
+        except ValueError as e:
+            sys.exit(str(e))
     if a.what == "agent2":                              # API 비용이 드므로 'all'에 넣지 않는다. 기본은 validation
         print("agent2:", agent2((a.split or "validation",), a.pred))
         sys.exit(0)
