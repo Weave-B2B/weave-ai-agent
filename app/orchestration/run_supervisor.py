@@ -71,6 +71,9 @@ def with_pm_judgments(a2, pm_judgments):
                 assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단: {assessment.label}). {assessment.rationale}"
                 assessment.label = label
                 assessment.approved_change_ref = None
+                if label == "unclear" and not assessment.missing_info:
+                    # unclear는 missing_info 또는 질문이 있어야 입력 검증을 통과한다 (#140)
+                    assessment.missing_info = ["담당자가 범위 판단을 보류했습니다. 확인 후 범위를 확정해야 합니다."]
             elif not assessment.rationale.startswith("담당자가 "):
                 assessment.rationale = f"담당자가 '{label}'으로 확정했습니다(AI 판단과 동일). {assessment.rationale}"
     return out
