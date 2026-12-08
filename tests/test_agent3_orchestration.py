@@ -163,6 +163,25 @@ def test_conditional_confirmation_and_explicit_quote_request(tools, provisional)
     assert blocked["needs"][0]["kind"] == "more_evidence"
 
 
+def test_conditional_confirmation_requires_out_of_scope_and_verified_evidence(tools, provisional):
+    provisional.items[0].intent = "confirmation"
+    provisional.conditional_item_ids = provisional.target_item_ids[:]
+
+    in_scope = provisional.model_copy(deep=True)
+    in_scope.a2_result.assessments[0].label = "in_scope"
+    res_in_scope = tools.estimate_impact(in_scope)
+    assert res_in_scope["impact"]["status"] == "NOT_REQUIRED"
+    assert not res_in_scope["impact"]["estimates"]
+
+    unverified = provisional.model_copy(deep=True)
+    for ev in unverified.a2_result.assessments[0].evidence:
+        ev.quote = "계약서에 없는 거짓 근거"
+        ev.verified = False
+    res_unverified = tools.estimate_impact(unverified)
+    assert not res_unverified["impact"]["estimates"]
+    assert res_unverified["needs"][0]["kind"] == "more_evidence"
+
+
 def test_mixed_ready_and_unclear_items_preserve_partial_result(tools, provisional):
     second = provisional.items[0].model_copy(deep=True)
     second.item_id = provisional.context.case_id + "-99"

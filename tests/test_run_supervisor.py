@@ -1328,3 +1328,70 @@ def test_choose_action_agent_failure_uses_deterministic_fallback_or_holds_withou
     held = rt2.step("run-ambiguous")
     assert held["status"] == "waiting"
     assert held["run"].coordination.hold_reason is not None
+
+
+def test_supervisor_switches_confirmation_not_required_to_conditional_estimate_without_rerunning_a1_a2(setup):
+    """confirmation + out_of_scope + verified evidence가 NOT_REQUIRED로 끝난 뒤 conditional_item_ids 설정 시 Agent 1/2 재실행 없이 Agent 3만 산정한다."""
+    from schema.schemas import Agent1Output
+
+    state, workers, _, draft = setup
+    a1_calls = 0
+    a2_calls = 0
+    orig_a1 = workers.agent1.run
+    orig_a2 = workers.agent2.run
+
+    def confirmation_a1(inp):
+        nonlocal a1_calls
+        a1_calls += 1
+        out = orig_a1(inp)
+        first = out.items[0].model_copy(update={"intent": "confirmation", "conditional_followup": None})
+        return Agent1Output.model_validate({**out.model_dump(), "items": [first]})
+
+    def counted_a2(inp, focus=None):
+        nonlocal a2_calls
+        a2_calls += 1
+        return orig_a2(inp, focus=focus)
+
+    workers.agent1.run = confirmation_a1
+    workers.agent2.run = counted_a2
+
+    decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "범위 확인"},
+        {"action": "draft_documents", "args": {"item_ids": ["CR-A-001-1"], "kind": "scope_reply"}, "reason": "범위 확인 답변 초안"},
+        {"action": "estimate_impact", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "PM 요청으로 조건부 유상 산정"},
+        {"action": "draft_documents", "args": {"item_ids": ["CR-A-001-1"], "kind": "negotiation_email"}, "reason": "협의 메일 초안"},
+    ])
+    rt = RunSupervisorRuntime(state, workers, decisions, draft)
+
+    first_outcome = rt.run("run-1")
+    assert first_outcome["status"] == "waiting_final_review"
+    run_before = state.get_coordinated_run("run-1")
+    a1_id_before = run_before.state.agents["agent1"].current_result_id
+    a2_id_before = run_before.state.agents["agent2"].current_result_id
+    a3_before = state.get_result("run-1", run_before.state.agents["agent3"].current_result_id).result_payload
+    assert a3_before["status"] == "NOT_REQUIRED"
+    assert a3_before["estimates"] == []
+    assert len(workers.agent3.llm.calls) == 0
+
+    coord = run_before.coordination.model_copy(deep=True)
+    coord.conditional_item_ids = ["CR-A-001-1"]
+    from app.orchestration.run_coordination import SaveCoordination
+    state.save_coordination(SaveCoordination(
+        run_id="run-1",
+        operation_id="enable-conditional-estimate",
+        expected_state_revision=run_before.state.state_revision,
+        state=coord,
+    ))
+
+    switched_outcome = rt.run("run-1")
+    assert switched_outcome["status"] == "waiting_final_review"
+    run_after = state.get_coordinated_run("run-1")
+    assert run_after.state.agents["agent1"].current_result_id == a1_id_before
+    assert run_after.state.agents["agent2"].current_result_id == a2_id_before
+    assert a1_calls == 1
+    assert a2_calls == 1
+    assert len(workers.agent3.llm.calls) == 1
+    a3_after = state.get_result("run-1", run_after.state.agents["agent3"].current_result_id).result_payload
+    assert a3_after["status"] == "IMPACT_DRAFT_READY"
+    assert len(a3_after["estimates"]) == 1
+    assert a3_after["source"]["conditional_item_ids"] == ["CR-A-001-1"]

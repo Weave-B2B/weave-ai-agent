@@ -31,6 +31,7 @@ class Agent3Source(_M):
     workbook_source: WorkbookReference | None = None
     activity_snapshot_hash: str | None = Field(None, description="산정에 쓴 진행 자료 스냅샷 해시")
     pm_judgments: dict[str, str] = Field(default_factory=dict, description="산정에 쓴 PM 확정 범위 판단 (항목 ID → 라벨)")
+    conditional_item_ids: list[str] = Field(default_factory=list, description="조건부 산정 대상으로 지정한 확인 항목 ID 목록")
 
 
 class CustomerDocumentDraft(_M):

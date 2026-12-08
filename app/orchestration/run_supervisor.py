@@ -435,6 +435,7 @@ class RunSupervisorRuntime:
                           and a3.source.a2_result_id == run.state.agents["agent2"].current_result_id
                           and a3.source.answer_ids == [a.answer_id for a in inp.answers]
                           and a3.source.pm_judgments == dict(run.coordination.pm_judgments)
+                          and sorted(set(a3.source.conditional_item_ids)) == sorted(set(run.coordination.conditional_item_ids))
                           and a3.source.quote_links == run.coordination.quote_links)
 
         def _hold_draft(reason):
@@ -480,8 +481,9 @@ class RunSupervisorRuntime:
         eligible = {i for i in scope_ids if not a2_current or i not in assessed
                     or (a3_current and any(n.kind == "more_evidence" and i in n.item_ids for n in a3.needs)
                         and self._attempts(run, i) < 1)}
+        conditional_ids = set(run.coordination.conditional_item_ids)
         targets = {i.item_id for i in items if i.intent == "change_request" or
-                   (i.intent == "confirmation" and i.conditional_followup)}
+                   (i.intent == "confirmation" and (i.conditional_followup or i.item_id in conditional_ids))}
         targets.update(i for linked in run.coordination.quote_links.values() for i in linked)
         allowed = {"hold"}
         if not a1_current:
@@ -506,6 +508,7 @@ class RunSupervisorRuntime:
             "unconfirmed_scope_item_ids": sorted(i for i in scope_ids if i not in run.coordination.pm_judgments),
             "impact": a3.model_dump(mode="json") if a3 else None, "impact_stale": bool(a3 and not a3_current),
             "needs": [n.model_dump() for n in a3.needs] if a3_current else [],
+            "conditional_item_ids": sorted(conditional_ids),
             "answers": [a.model_dump(mode="json") for a in inp.answers],
             "quote_links": run.coordination.quote_links, "answer_pending_review": bool(a2 and not a2_current)}
         coord = run.coordination.model_copy(deep=True)
@@ -562,7 +565,7 @@ class RunSupervisorRuntime:
         )
         fresh = self.state.get_coordinated_run(run_id)
         signature = lambda r: [r.state.agents, r.coordination.questions, r.coordination.quote_links,
-                               r.coordination.answers, r.coordination.hold_reason]
+                               r.coordination.conditional_item_ids, r.coordination.answers, r.coordination.hold_reason]
         if signature(fresh) != signature(run):
             raise StateRevisionConflict("총괄 판단 중 실행 상태가 변경되었습니다.", run_id=run_id)
         run, coord = fresh, fresh.coordination.model_copy(deep=True)
@@ -673,12 +676,19 @@ class RunSupervisorRuntime:
             raise InvalidStateTransition("Agent 1 returned a different request context")
         return output
 
-    def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None):
+    def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None,
+                      conditional_item_ids=()):
         items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
         constraints = [i for i in a1.items if i not in items]
+        conditional_set = {str(item_id) for item_id in (conditional_item_ids or ())}
+        effective_conditional = sorted(
+            (conditional_set & {i.item_id for i in items})
+            | {i.item_id for i in items if i.intent == "confirmation" and i.conditional_followup}
+        )
         result = Agent3CaseSnapshot(state_revision=0, a1_input=inp, a1_result_id=a1_id,
             items=items, constraints=constraints, a2_result=with_pm_judgments(_as(Agent2Output, a2.model_dump()), pm_judgments),
-            rate_card_id=rate, answers=inp.answers, quote_links=links).input()
+            rate_card_id=rate, answers=inp.answers, quote_links=links,
+            conditional_item_ids=effective_conditional).input()
         if calculation_context is not None:
             result.workbook_source_pinned = True
             if calculation_context.workbook_document_version_id:
@@ -712,7 +722,8 @@ class RunSupervisorRuntime:
         run_inputs = self.state.get_inputs(run.state.run_id)
         current = self._agent3_input(inp, a1, a2, rate, run.coordination.quote_links,
                                      run.state.agents["agent1"].current_result_id, run_inputs.calculation_context,
-                                     pm_judgments=run.coordination.pm_judgments)
+                                     pm_judgments=run.coordination.pm_judgments,
+                                     conditional_item_ids=run.coordination.conditional_item_ids)
         # 진행 자료는 처음 산정 때 고정한 스냅샷을 재산정에서도 그대로 쓴다 (조회는 D단계 조사 단계에서 채운다)
         current.work_activity = old.work_activity if old else None
         if current.work_activity is None and choice.action == "estimate_impact":
@@ -725,7 +736,8 @@ class RunSupervisorRuntime:
             previous_a2 = _as(Agent2RunOutput, self.state.get_result(run.state.run_id, source.a2_result_id).result_payload)
             previous_inp = inp.model_copy(update={"answers": [a for a in inp.answers if a.answer_id in source.answer_ids]}, deep=True)
             previous = self._agent3_input(previous_inp, previous_a1, previous_a2, source.rate_card_id,
-                                          source.quote_links, source.a1_result_id, pm_judgments=source.pm_judgments)
+                                          source.quote_links, source.a1_result_id, pm_judgments=source.pm_judgments,
+                                          conditional_item_ids=source.conditional_item_ids)
             previous.workbook_source_pinned = source.workbook_source_pinned
             previous.workbook_source = source.workbook_source
             previous.work_activity = old.work_activity
@@ -780,6 +792,7 @@ class RunSupervisorRuntime:
             workbook_source_pinned=current.workbook_source_pinned,
             workbook_source=current.workbook_source,
             pm_judgments=dict(run.coordination.pm_judgments),
+            conditional_item_ids=sorted(set(run.coordination.conditional_item_ids)),
             activity_snapshot_hash=current.work_activity.snapshot_hash if current.work_activity else None).model_dump()
         raw["work_activity"] = current.work_activity.model_dump(mode="json") if current.work_activity else None
         return Agent3RunOutput.model_validate(raw)
