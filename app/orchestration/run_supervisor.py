@@ -220,8 +220,10 @@ class RunSupervisorRuntime:
                         and (output.status == "NEEDS_INPUT" or previous.disposition == "unknown")):
                     unresolved_hold(previous)
                 if q.status in ("open", "answered"):
+                    # 항목 분리는 Agent 1이 다시 나눠야 풀린다. agent1 질문으로 올려 답하면 Agent 1부터 다시 돈다 (#140)
+                    question_stage = "agent1" if stage == "agent2" and q.field == "item_split" else stage
                     candidates.append(PMQuestion(question_id=q.question_id, item_ids=q.item_ids,
-                        field=field, text=q.text, stage=stage, reason=q.reason, basis_refs=q.basis_refs,
+                        field=field, text=q.text, stage=question_stage, reason=q.reason, basis_refs=q.basis_refs,
                         target=q.target, choices=clean_choices(q.choices)))
             if stage == "agent2":
                 for assessment in output.assessments:
