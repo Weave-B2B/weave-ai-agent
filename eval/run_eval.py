@@ -9,6 +9,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -66,6 +67,10 @@ def contract() -> dict:
     return {"preflight_cases": len(cases), "match": ok}
 
 
+# 고객에게 보이는 답변(confirmation_answer)에 내부 식별자가 섞였는지: 문서 ID·기준선 ID·조항 ID (#142)
+INTERNAL_ID = re.compile(r"[A-Z]{2,4}-[A-Z]-\d{3}-v\d|P-[A-Z]{3}-\d{3}|\b(?:F|S|C|Q|CO)-\d{2}\b")
+
+
 def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
     """② LLM 에이전트 실행 평가 (bedrock·local이면 실제 호출 — 비용 발생). 정답은 비교에만 쓰고 에이전트 입력에는 넣지 않는다.
     목표: 라벨 정확도 ≥ 0.80, 근거 Hit ≥ 0.85, 인용 통과율 ≥ 0.95, 근거 없는 out_of_scope 0건."""
@@ -76,7 +81,8 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
 
     agent = build_agent2(build_llm(settings))      # LLM_PROVIDER로 fake·local·bedrock, AGENT2_STYLE로 agent·workflow 선택
     n = correct = hit = hit_n = unsupported_oos = cited = verified = 0
-    tokens, preds, confusion = 0, [], Counter()
+    tokens, preds, confusion, misses = 0, [], Counter(), []
+    answers = leaked = 0
     for s in splits:
         golds = {g["context"]["case_id"]: g for g in jl(EVAL / "agent2" / s / "gold.jsonl")}
         for inp in jl(EVAL / "agent2" / s / "input.jsonl"):
@@ -91,6 +97,11 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
                 n += 1
                 correct += a.label == g["label"]
                 confusion[(g["label"], a.label)] += 1
+                if a.confirmation_answer:
+                    answers += 1
+                    leaked += bool(INTERNAL_ID.search(a.confirmation_answer))
+                if a.label != g["label"]:
+                    misses.append(f'{a.item_id}({g.get("kind", "")}):{g["label"]}→{a.label}')
                 unsupported_oos += a.label == "out_of_scope" and not a.evidence
                 want = {(e["doc_id"], e["section_id"]) for e in g["evidence"] if e["role"] in ("basis", "superseding")}
                 if g["label"] != "unclear" and want:
@@ -102,7 +113,8 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
             "evidence_hit": round(hit / hit_n, 3) if hit_n else None,
             "quote_pass": round(verified / cited, 3) if cited else None, "unsupported_out_of_scope": unsupported_oos,
             "style": settings.agent2_style, "prompt_version": PROMPT_VERSION,
-            "tokens": tokens, "confusion(gold→pred)": {f"{a}→{b}": c for (a, b), c in confusion.items() if a != b}}
+            "tokens": tokens, "confusion(gold→pred)": {f"{a}→{b}": c for (a, b), c in confusion.items() if a != b},
+            "answers": answers, "answers_with_internal_id": leaked, "misses": misses}
 
 
 def agent2_noisy(pred_path: str | None = None) -> dict:
@@ -150,7 +162,7 @@ def label_mix() -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("what", nargs="?", default="all", choices=["retrieval", "contract", "agent2", "agent2-noisy", "all"])
-    ap.add_argument("--split", choices=SPLITS)
+    ap.add_argument("--split", choices=SPLITS + ("hard",), help="hard: 힌트 없는 어려운 세트 (agent2 전용)")
     ap.add_argument("--pred", help="agent2: 예측 결과를 저장할 jsonl 경로")
     ap.add_argument("--prompt-version", help="agent2: 프롬프트 버전 (기본: AGENT2_PROMPT_VERSION 또는 a2-v1)")
     ap.add_argument("--retrieval", choices=["lexical", "vector", "hybrid"], help="검색 방식 (기본: RETRIEVAL_MODE)")
