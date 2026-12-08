@@ -806,6 +806,42 @@ def test_pm_unclear_judgment_keeps_impact_input_valid():
     Agent2Output.model_validate(out.model_dump())
 
 
+@pytest.mark.parametrize("question_status", ["open", "answered"])
+def test_pm_confirmed_item_is_estimated_despite_unresolved_split_question(question_status):
+    """PM이 범위를 확정한 항목은 Agent 2의 항목 분리 질문이 남아 있어도 영향 산정 대상이 된다 (#140).
+
+    dev CR-03: R1이 unclear + item_split 질문으로 남은 상태에서 PM이 '범위 밖'으로 확정했지만
+    산정 대상이 0건이라 합의서 초안까지 가지 못했다.
+    """
+    import copy
+    from app.agents.fixture import load_chain
+    from app.agents.agent3.contracts import ProvisionalAgent3Input
+    from app.orchestration.preflight import provisional_selection
+    from app.orchestration.run_supervisor import with_pm_judgments
+    from schema.schemas import Agent2Output
+    chain = load_chain()["CR-A-001"]
+    data = copy.deepcopy(chain["agent2_gold"])
+    item = data["assessments"][0]["item_id"]
+    data["assessments"][0].update(label="unclear", missing_info=["항목 분리 필요"])
+    data["questions"] = [{"question_id": f"{item}-A2Q-split", "case_id": data["context"]["case_id"], "stage": "agent2",
+                          "item_ids": [item], "target": "pm", "field": "item_split", "text": "항목을 나눌까요?",
+                          "reason": "포함·제외 기능이 섞여 있음", "blocking": True, "status": question_status}]
+    if question_status == "open":
+        data["status"] = "NEEDS_INPUT"
+    a2 = Agent2Output.model_validate(data)
+    base = {**chain["agent3_input"], "pm_review": None, "answers": [], "target_item_ids": [item]}
+
+    def selected(scope):
+        allowed, _ = provisional_selection(ProvisionalAgent3Input.model_validate({**base, "a2_result": scope.model_dump()}))
+        return allowed
+
+    assert selected(a2) == []  # PM 확정 전에는 질문이 산정을 막는다
+    effective = with_pm_judgments(a2, {item: "out_of_scope"})
+    Agent2Output.model_validate(effective.model_dump())
+    assert selected(effective) == [item]
+    assert a2.questions[0].status == question_status  # 원본 결과는 바꾸지 않는다
+
+
 def test_pm_judgments_are_recorded_in_impact_source_so_document_step_reuses_estimate(setup):
     """PM 판단으로 산정한 결과를 문서 작성 단계가 다시 쓸 때, 같은 판단으로 입력을 재구성해야 충돌하지 않는다."""
     from app.orchestration.run_coordination import SaveCoordination
