@@ -23,7 +23,7 @@ from schema.schemas import (
 )
 
 from app.agents.agent2.guards import apply_guards
-from app.agents.agent2.prompts import JUDGE_SYSTEM, PLAN_SYSTEM
+from app.agents.agent2.prompts import JUDGE_SYSTEM, PLAN_SYSTEM, PROMPT_VERSION
 from app.agents.base import AgentFailure
 from app.core.config import settings
 from app.embed import EmbedConfigError
@@ -209,7 +209,7 @@ class LlmAgent2:
             meta=Meta(agent_version=self.agent_version, model=",".join(sorted(usage.models)) or None,
                       latency_ms=usage.latency_ms,
                       upstream_result_ids=[inp.a1_result_id] if inp.a1_result_id else [],
-                      debug={"llm_calls": usage.calls, "llm_retries": usage.retries, "input_tokens": usage.input_tokens,
+                      debug={"prompt_version": PROMPT_VERSION, "llm_calls": usage.calls, "llm_retries": usage.retries, "input_tokens": usage.input_tokens,
                              "output_tokens": usage.output_tokens,
                              **({"actions": usage.traces} if usage.traces else {}),
                              **({"steps": usage.steps} if usage.steps else {}),
