@@ -84,6 +84,12 @@ def test_agent_reproduces_gold_when_it_reads_the_evidence(case_id):
     assert out.meta.agent_version.startswith("a2-agent")
 
 
+def test_result_records_prompt_version():   # #142 버전별 평가 비교용
+    from app.agents.agent2.prompts import PROMPT_VERSION
+    out, _ = _run("CR-A-001")
+    assert out.meta.debug["prompt_version"] == PROMPT_VERSION
+
+
 def test_actions_are_chosen_by_llm_and_recorded():
     out, _ = _run("CR-A-001")
     acts = out.meta.debug["actions"]["CR-A-001-1"]
