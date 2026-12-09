@@ -18,14 +18,15 @@ from schema.schemas import Agent2Input, Assessment, Item, Question
 
 from app.agents.agent2.agent import DocType, Judgment, LlmAgent2, _LlmOut, _searching, _Usage
 from app.agents.agent2.guards import find_exclusion_phrase
-from app.agents.agent2.prompts import AGENT_SYSTEM, FINAL_SYSTEM
+from app.core.config import settings
+from app.agents.agent2.prompts import AGENT_SYSTEM, FINAL_SYSTEM, READ_BATCH_NOTE
 from app.kb.loader import sections
 from app.tools.doc_review import compare_values, extract_values, find_same_items
-from app.tools.doc_tools import get_section, search_docs, verify_quote
+from app.tools.doc_tools import get_section, search_docs
 from app.tools.errors import ToolInputError
 
 AGENT_VERSION = "a2-agent-0.1.0"
-Action = Literal["search_docs", "get_section", "find_same_items", "compare_values", "verify_quote", "submit_judgment"]
+Action = Literal["search_docs", "get_section", "find_same_items", "compare_values", "submit_judgment"]
 
 
 class AgentStep(_LlmOut):
@@ -34,9 +35,9 @@ class AgentStep(_LlmOut):
     action: Action
     query: Optional[str] = Field(None, description="search_docs: 검색어")
     doc_types: list[DocType] = Field([], description="search_docs: 좁힐 문서 종류. 비우면 전체")
-    doc_id: Optional[str] = Field(None, description="get_section·verify_quote: 문서 ID")
-    section_id: Optional[str] = Field(None, description="get_section·verify_quote: 섹션 ID")
-    quote: Optional[str] = Field(None, description="verify_quote: 확인할 인용문")
+    doc_id: Optional[str] = Field(None, description="get_section·find_same_items: 문서 ID")
+    section_id: Optional[str] = Field(None, description="get_section·find_same_items: 섹션 ID")
+    section_refs: list[str] = Field([], description="get_section 묶음 읽기: \"doc_id:section_id\" 여러 개 (허용될 때만)")
     refs: list[str] = Field([], description="compare_values: 비교할 읽은 섹션 \"doc_id:section_id\" 2개 이상")
     judgment: Optional[Judgment] = Field(None, description="submit_judgment: 최종 판단")
 
@@ -45,6 +46,17 @@ class ToolAgent2(LlmAgent2):
     agent_version = AGENT_VERSION
     max_steps = 8                                        # 항목당 도구 호출 상한 (비용·지연 울타리)
     snippet_chars = 160                                  # 검색 결과는 앞부분만 보여 주고 전문은 get_section으로
+
+    @property
+    def read_batch(self) -> int:                         # 묶음 읽기 상한 (#144). 1이면 기존처럼 한 개씩
+        return max(1, settings.agent2_read_batch)
+
+    def _system(self, base: str) -> str:
+        """판단 규칙(프롬프트 버전 파일) + 켜진 실험 설정에 맞는 도구 사용 안내. 항목 내내 같아 캐시 앞부분이 유지된다."""
+        notes = []
+        if self.read_batch > 1 and READ_BATCH_NOTE:
+            notes.append(READ_BATCH_NOTE.replace("{n}", str(self.read_batch)))
+        return base + ("\n" + "\n".join(notes) if notes else "")
 
     def _assess(self, item: Item, inp: Agent2Input, shared: str, usage: _Usage) -> tuple[Assessment, Optional[Question], list[str]]:
         ctx = inp.context
@@ -64,7 +76,7 @@ class ToolAgent2(LlmAgent2):
 
         pushed_back = False
         for n in range(self.max_steps):
-            step = self._ask(AGENT_SYSTEM, observe(self.max_steps - n), AgentStep, "choose_next_action", usage)
+            step = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentStep, "choose_next_action", usage)
             if step.action == "submit_judgment" and step.judgment is not None:
                 gaps = [] if pushed_back or n == self.max_steps - 1 else self._precheck(item, hints, seen, read, allowed, step.judgment)
                 if gaps:                                 # 제출 전 점검 — 한 번만 되돌려 빠진 조사를 하게 한다
@@ -76,11 +88,11 @@ class ToolAgent2(LlmAgent2):
                 break
             obs = self._run_tool(step, ctx.baseline_id, allowed, seen, read)
             history.append({"thought": step.thought, "action": step.action,
-                            "args": step.model_dump(include={"query", "doc_types", "doc_id", "section_id", "quote"},
+                            "args": step.model_dump(include={"query", "doc_types", "doc_id", "section_id", "section_refs"},
                                                     exclude_none=True),
                             "result": obs})
         if judgment is None:                             # 상한 도달 — 본 것만으로 판단을 강제한다
-            judgment = self._ask(FINAL_SYSTEM, observe(0), Judgment, "submit_judgment", usage)
+            judgment = self._ask(self._system(FINAL_SYSTEM), observe(0), Judgment, "submit_judgment", usage)
         # 되돌림은 한 번뿐이라 그대로 다시 제출하거나 상한까지 미루면 점검을 피할 수 있다 — 최종 판단에서 항상 다시 확인한다
         judgment = self._hold_unchecked_out_of_scope(judgment, read, allowed)
 
@@ -91,6 +103,45 @@ class ToolAgent2(LlmAgent2):
                 self._to_question(item, judgment, ctx.case_id), hints)
 
     # ---- 도구 실행 (울타리는 여기) ----
+    def _read_many(self, refs: list[str], allowed: set[str], seen: list, read: dict) -> dict:
+        """섹션 읽기. 한 개(기존과 같은 결과) 또는 묶음(상한 read_batch, #144). 전문은 <read_sections>에 싣는다."""
+        keys = [tuple(r.split(":", 1)) for r in refs if ":" in r]
+        if not keys:
+            return {"error": "doc_id·section_id 필요"}
+        if len(keys) > self.read_batch:
+            return {"error": f"한 번에 최대 {self.read_batch}개 섹션까지 읽을 수 있다"}
+        out, notes, errors = [], [], []
+        for key in keys:
+            if key[0] not in allowed:                # 다른 프로젝트·기준선 밖 문서는 열어 주지 않는다
+                errors.append(f"{key[0]}는 이 기준선 문서가 아님")
+                continue
+            if key in read:
+                notes.append(f"{key[0]}:{key[1]} 이미 읽음")
+                continue
+            try:
+                s = get_section(*key)
+            except ToolInputError as e:
+                errors.append(str(e))
+                continue
+            self._see(seen, key)
+            meta = sections()[key]
+            read[key] = {"doc_id": key[0], "section_id": key[1], "doc_type": meta["doc_type"],
+                         "priority_rank": meta["priority_rank"], "heading": meta["heading"], "text": s["text"]}
+            out.append(read[key])
+        if len(keys) == 1:                               # 기존과 같은 모양
+            if errors:
+                return {"error": errors[0]}
+            if notes:
+                return {"note": "이미 읽음 — <read_sections> 참조"}
+            return {"read": f"{out[0]['doc_id']}:{out[0]['section_id']}", "heading": out[0]["heading"]}
+        result: dict = {"read": [f"{r['doc_id']}:{r['section_id']}" for r in out],
+                        "headings": [r["heading"] for r in out]}
+        if notes:
+            result["note"] = notes
+        if errors:
+            result["error"] = errors
+        return result
+
     def _run_tool(self, step: AgentStep, baseline_id: str, allowed: set[str], seen: list, read: dict) -> dict:
         try:
             if step.action == "search_docs":
@@ -107,24 +158,16 @@ class ToolAgent2(LlmAgent2):
                                         else {"snippet": r["text"][:self.snippet_chars]})} for r in res]}
             if step.action == "compare_values":
                 return self._compare(step.refs, read)
+            if step.action == "get_section" and step.section_refs:
+                return self._read_many(step.section_refs, allowed, seen, read)
             if not step.doc_id or not step.section_id:
                 return {"error": "doc_id·section_id 필요"}
             if step.doc_id not in allowed:               # 다른 프로젝트·기준선 밖 문서는 열어 주지 않는다
                 return {"error": f"{step.doc_id}는 이 기준선 문서가 아님"}
             if step.action == "get_section":
-                key = (step.doc_id, step.section_id)
-                if key in read:
-                    return {"note": "이미 읽음 — <read_sections> 참조"}
-                s = get_section(*key)
-                self._see(seen, key)
-                meta = sections()[key]
-                read[key] = {"doc_id": step.doc_id, "section_id": step.section_id, "doc_type": meta["doc_type"],
-                             "priority_rank": meta["priority_rank"], "heading": meta["heading"], "text": s["text"]}
-                return {"read": f"{step.doc_id}:{step.section_id}", "heading": meta["heading"]}   # 전문은 <read_sections>
+                return self._read_many([f"{step.doc_id}:{step.section_id}"], allowed, seen, read)
             if step.action == "find_same_items":
                 return self._find_same((step.doc_id, step.section_id), allowed, seen, read)
-            if step.action == "verify_quote":
-                return verify_quote(step.quote or "", step.doc_id, step.section_id)
             return {"error": "judgment 없이 submit_judgment"}
         except ToolInputError as e:                      # 잘못된 섹션 ID 등 — 에이전트가 고칠 수 있게 결과로 돌려준다
             return {"error": str(e)}
@@ -252,8 +295,6 @@ class ToolAgent2(LlmAgent2):
     def _observation(shared: str, item_desc: str, index: list[dict], read: dict, history: list[dict],
                      steps_left: int) -> str:
         dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))
-        return "\n".join([shared, "", "<item>", item_desc, "</item>", "",
-                          "<contract_sections>", dump(index), "</contract_sections>", "",
-                          "<read_sections>", dump(list(read.values())), "</read_sections>", "",
-                          "<history>", dump(history), "</history>",
-                          f"<steps_left>{steps_left}</steps_left>"])
+        head = [shared, "", "<item>", item_desc, "</item>", "", "<contract_sections>", dump(index), "</contract_sections>", ""]
+        body = ["<read_sections>", dump(list(read.values())), "</read_sections>", "", "<history>", dump(history), "</history>"]
+        return "\n".join(head + body + [f"<steps_left>{steps_left}</steps_left>"])
