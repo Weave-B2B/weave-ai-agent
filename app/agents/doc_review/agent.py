@@ -18,7 +18,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.base import AgentFailure
-from app.agents.doc_review.prompts import AGENT_SYSTEM, FINAL_SYSTEM
+from app.agents.doc_review.prompts import AGENT_SYSTEM, FINAL_SYSTEM, PROMPT_VERSION
 from app.tools.doc_review import (compare_values, find_same_items, item_key, open_document, prior_judgment_refs, read_items,
                                   version_diff)
 
@@ -176,6 +176,7 @@ class DocReviewAgent:
                                     explanation="문서 내용을 추출하지 못해 검토하지 못했습니다. 이 문서에 대해서는 '문제 없음'이 아닙니다.",
                                     confidence="high", source="system"))
         usage["models"] = sorted(usage["models"])
+        usage["prompt_version"] = PROMPT_VERSION          # 어떤 프롬프트로 돌렸는지 결과에 남긴다 (#146)
         return DocReviewResult(findings=findings, unchecked=unchecked,
                                coverage={"items": len(all_keys), "checked": len(checked & set(all_keys)), "failed_documents": len(failed)},
                                version_diffs=[d for d, _ in diffs], trace=history, usage=usage)
