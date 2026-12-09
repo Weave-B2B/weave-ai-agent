@@ -71,6 +71,34 @@ def contract() -> dict:
 INTERNAL_ID = re.compile(r"[A-Z]{2,4}-[A-Z]-\d{3}-v\d|P-[A-Z]{3}-\d{3}|\b(?:F|S|C|Q|CO)-\d{2}\b")
 
 
+def _tool_stats(out, acc: Counter) -> None:
+    """도구 비교용 (#144): 호출·캐시 토큰·시간과 항목별 행동(단계·읽은 섹션·근거로 안 쓴 읽기·같은 항목 찾기)을 모은다."""
+    d = out.meta.debug
+    acc["llm_calls"] += d.get("llm_calls", 0)
+    acc["input_tokens"] += d.get("input_tokens", 0)
+    acc["cached_input_tokens"] += d.get("cached_input_tokens", 0)
+    acc["latency_ms"] += out.meta.latency_ms or 0
+    used = {a.item_id: {f"{e.doc_id}:{e.section_id}" for e in a.evidence} for a in out.assessments}
+    for item_id, steps in d.get("steps", {}).items():
+        acc["agent_items"] += 1
+        acc["steps"] += len(steps)
+        for st in steps:
+            acc["find_same_items"] += st["action"] == "find_same_items"
+            if st["action"] == "get_section" and "read" in st:
+                refs = st["read"] if isinstance(st["read"], list) else [st["read"]]
+                acc["get_section_calls"] += 1
+                acc["sections_read"] += len(refs)
+                acc["unused_reads"] += sum(r not in used.get(item_id, set()) for r in refs)
+
+
+def _tool_summary(acc: Counter) -> dict:
+    from app.core.config import settings as s
+    n = acc["agent_items"] or 1
+    return {"read_batch": s.agent2_read_batch, **dict(acc),
+            "cache_rate": round(acc["cached_input_tokens"] / acc["input_tokens"], 3) if acc["input_tokens"] else None,
+            "steps_per_item": round(acc["steps"] / n, 2), "latency_s": round(acc["latency_ms"] / 1000, 1)}
+
+
 def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
     """② LLM 에이전트 실행 평가 (bedrock·local이면 실제 호출 — 비용 발생). 정답은 비교에만 쓰고 에이전트 입력에는 넣지 않는다.
     목표: 라벨 정확도 ≥ 0.80, 근거 Hit ≥ 0.85, 인용 통과율 ≥ 0.95, 근거 없는 out_of_scope 0건."""
@@ -83,10 +111,12 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
     n = correct = hit = hit_n = unsupported_oos = cited = verified = 0
     tokens, preds, confusion, misses = 0, [], Counter(), []
     answers = leaked = 0
+    stats = Counter()
     for s in splits:
         golds = {g["context"]["case_id"]: g for g in jl(EVAL / "agent2" / s / "gold.jsonl")}
         for inp in jl(EVAL / "agent2" / s / "input.jsonl"):
             out = agent.run(Agent2Input.model_validate(inp))
+            _tool_stats(out, stats)
             preds.append(out.model_dump(mode="json"))
             q = out.meta.debug.get("quotes", {})
             cited, verified = cited + q.get("cited", 0), verified + q.get("verified", 0)
@@ -114,7 +144,8 @@ def agent2(splits=("validation",), pred_path: str | None = None) -> dict:
             "quote_pass": round(verified / cited, 3) if cited else None, "unsupported_out_of_scope": unsupported_oos,
             "style": settings.agent2_style, "prompt_version": PROMPT_VERSION,
             "tokens": tokens, "confusion(gold→pred)": {f"{a}→{b}": c for (a, b), c in confusion.items() if a != b},
-            "answers": answers, "answers_with_internal_id": leaked, "misses": misses}
+            "answers": answers, "answers_with_internal_id": leaked, "misses": misses,
+            "tools": _tool_summary(stats)}
 
 
 def agent2_noisy(pred_path: str | None = None) -> dict:
@@ -128,9 +159,10 @@ def agent2_noisy(pred_path: str | None = None) -> dict:
     agent = build_agent2(build_llm(settings))
     rows = jl(EVAL / "noisy" / "agent2_input.jsonl")
     n = correct = hit = hit_n = tokens = 0
-    cases, preds = {}, []
+    cases, preds, stats = {}, [], Counter()
     for r in rows:
         out = agent.run(Agent2Input.model_validate(r["input"]))
+        _tool_stats(out, stats)
         preds.append({"noisy_id": r["noisy_id"], **out.model_dump(mode="json")})
         tokens += out.meta.debug.get("input_tokens", 0) + out.meta.debug.get("output_tokens", 0)
         gold = {a["item_id"]: a for a in r["expected_output"]["assessments"]}
@@ -152,7 +184,7 @@ def agent2_noisy(pred_path: str | None = None) -> dict:
         Path(pred_path).write_text("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in preds), encoding="utf-8")
     return {"items": n, "label_acc": round(correct / n, 3) if n else None,
             "evidence_hit": round(hit / hit_n, 3) if hit_n else None, "prompt_version": PROMPT_VERSION,
-            "tokens": tokens, "cases": cases}
+            "tokens": tokens, "cases": cases, "tools": _tool_summary(stats)}
 
 
 def label_mix() -> dict:
