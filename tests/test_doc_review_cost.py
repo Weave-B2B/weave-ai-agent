@@ -19,7 +19,7 @@ def cost(monkeypatch):
 def test_defaults_are_multi_action_and_read_cap_15():
     fields = type(settings).model_fields
     assert fields["doc_review_multi_action"].default is True and fields["doc_review_read_cap"].default == 15
-    assert prompts.DEFAULT_PROMPT_VERSION == "dr-v3"
+    assert prompts.DEFAULT_PROMPT_VERSION == "dr-v5"
 
 
 def test_single_action_mode_keeps_previous_system_prompt(cost):
