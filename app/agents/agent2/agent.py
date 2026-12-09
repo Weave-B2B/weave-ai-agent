@@ -116,7 +116,7 @@ class _Usage:
     """항목들(스레드)의 LLM 호출 지연·토큰·모델을 합친다."""
 
     def __init__(self):
-        self.calls = self.latency_ms = self.input_tokens = self.output_tokens = self.retries = 0
+        self.calls = self.latency_ms = self.input_tokens = self.output_tokens = self.retries = self.cached_input_tokens = 0
         self.models: set[str] = set()
         self.traces: dict[str, list[str]] = {}          # 항목별 행동 순서 (도구 사용 에이전트만)
         self.steps: dict[str, list[dict]] = {}          # 항목별 행동 상세 (검색어·결과·읽은 조항) — 트러블슈팅용
@@ -146,6 +146,7 @@ class _Usage:
         self.latency_ms += r.latency_ms
         self.input_tokens += r.usage.input_tokens
         self.output_tokens += r.usage.output_tokens
+        self.cached_input_tokens += getattr(r.usage, "cached_input_tokens", 0)
         self.models.add(r.label)
 
 
@@ -210,7 +211,7 @@ class LlmAgent2:
                       latency_ms=usage.latency_ms,
                       upstream_result_ids=[inp.a1_result_id] if inp.a1_result_id else [],
                       debug={"prompt_version": PROMPT_VERSION, "llm_calls": usage.calls, "llm_retries": usage.retries, "input_tokens": usage.input_tokens,
-                             "output_tokens": usage.output_tokens,
+                             "output_tokens": usage.output_tokens, "cached_input_tokens": usage.cached_input_tokens,
                              **({"actions": usage.traces} if usage.traces else {}),
                              **({"steps": usage.steps} if usage.steps else {}),
                              **({"judgments": usage.notes} if usage.notes else {})}),
