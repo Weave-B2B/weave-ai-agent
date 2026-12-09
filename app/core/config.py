@@ -72,10 +72,9 @@ class Settings(BaseSettings):
     agent_mode: str = "fixture"
     agent2_style: str = "agent"      # agent: LLM이 도구를 골라 쓰는 에이전트 · workflow: 고정 흐름 (비교용)
     agent2_use_hints: bool = True    # ①의 feature_candidates를 검색 없이 후보에 넣을지 (평가 시 힌트 유무 비교)
-    # 문서 검토 에이전트 비용 실험 (#148). 기본값은 기존 동작
-    doc_review_multi_action: bool = False   # 한 단계에 행동 여러 개 (확인 표시·기록·읽기를 한 번에)
-    doc_review_read_cap: int = 6            # read_items 한 번에 읽는 항목 상한
-    doc_review_obs_order: str = "default"   # default · cache(변하지 않는 앞부분과 뒤에만 쌓이는 원문을 앞에, 바뀌는 목록을 뒤에)
+    # 문서 검토 에이전트 비용 설정 (#148). 26개 사례 비교: 둘 다 켜면 정확도 유지·입력 토큰 −65%·시간 −55%
+    doc_review_multi_action: bool = True    # 한 단계에 행동 여러 개 (확인 표시·기록·읽기를 한 번에). false=한 단계 한 행동
+    doc_review_read_cap: int = 15           # read_items 한 번에 읽는 항목 상한 (이전 6)
 
     # ② 검색 임베딩 (LLM provider와 별개). none이면 어휘 검색만
     embed_provider: str = "none"     # none · fake · openai · gemini · bedrock

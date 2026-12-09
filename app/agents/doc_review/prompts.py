@@ -12,7 +12,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-DEFAULT_PROMPT_VERSION = "dr-v1"
+DEFAULT_PROMPT_VERSION = "dr-v3"
 PROMPT_DIR = Path(__file__).parent / "prompts"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 PROMPT_FILES = ("agent", "final")
