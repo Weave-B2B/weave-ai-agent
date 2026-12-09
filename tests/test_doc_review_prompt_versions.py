@@ -6,9 +6,18 @@ from app.llm.fake import FakeLlm
 from test_doc_review_agent import _case
 
 
+@pytest.fixture(autouse=True)
+def _single_action(monkeypatch):
+    """이 파일의 행동 스크립트는 한 단계 한 행동 형식이다 (기본값은 여러 행동, #148)."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "doc_review_multi_action", False)
+    monkeypatch.setattr(settings, "doc_review_read_cap", 6)
+
+
+
 def test_default_version_and_listing():
-    assert prompts.DEFAULT_PROMPT_VERSION == "dr-v1"
-    assert "dr-v1" in prompts.available_prompt_versions()
+    assert prompts.DEFAULT_PROMPT_VERSION == "dr-v3"
+    assert {"dr-v1", "dr-v2", "dr-v3"} <= set(prompts.available_prompt_versions())
 
 
 def test_env_selects_version(monkeypatch):
