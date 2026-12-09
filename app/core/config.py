@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     agent2_use_hints: bool = True    # ①의 feature_candidates를 검색 없이 후보에 넣을지 (평가 시 힌트 유무 비교)
     agent2_multi_action: bool = True   # 한 응답에 도구 호출 여러 개 (#149: 두 번 평균 정확도 유지·호출 −16%·입력 토큰 −10%). false=한 단계 한 행동
     agent2_read_batch: int = 3       # get_section 한 번에 읽을 수 있는 섹션 수 상한 (1=한 개씩). #144 비교: 3이 토큰·정확도 균형
+    # 문서 검토 에이전트 비용 설정 (#148). 26개 사례 비교: 둘 다 켜면 정확도 유지·입력 토큰 −65%·시간 −55%
+    doc_review_multi_action: bool = True    # 한 단계에 행동 여러 개 (확인 표시·기록·읽기를 한 번에). false=한 단계 한 행동
+    doc_review_read_cap: int = 15           # read_items 한 번에 읽는 항목 상한 (이전 6)
 
     # ② 검색 임베딩 (LLM provider와 별개). none이면 어휘 검색만
     embed_provider: str = "none"     # none · fake · openai · gemini · bedrock

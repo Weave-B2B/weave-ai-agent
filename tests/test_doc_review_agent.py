@@ -1,7 +1,17 @@
 """문서 검토 에이전트 (#91) — FakeLlm으로 울타리·빠짐없음·기록 확인."""
+import pytest
 from app.agents.doc_review import DocReviewAgent, DocReviewInput
 from app.llm.fake import FakeLlm
 from eval.doc_review.dataset import load_cases, materialize
+
+
+@pytest.fixture(autouse=True)
+def _single_action(monkeypatch):
+    """이 파일의 행동 스크립트는 한 단계 한 행동 형식이다 (기본값은 여러 행동, #148)."""
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "doc_review_multi_action", False)
+    monkeypatch.setattr(settings, "doc_review_read_cap", 6)
+
 
 
 def _case(cid):
@@ -167,3 +177,16 @@ def test_same_document_version_difference_is_recorded_as_change():
     ] + [{"thought": "끝", "action": "finish", "keys": [], "codes": []}] * 2)
     result = DocReviewAgent(llm).run(DocReviewInput(documents=[v1, v2]))
     assert [(f.type, f.change) for f in result.findings if f.codes == ["제2조"]] == [("CHANGE", "modified")]
+
+
+def test_code_reuse_removed_and_added_recorded_separately_with_both_keys():
+    """에이전트가 삭제·추가를 각각 기록하며 두 항목 키를 모두 적어도, 두 번째가 중복으로 버려지지 않는다 (#148)."""
+    _, inp = _case("V09")
+    old = next(k for k in _keys(inp) if k.startswith("FSP-A-001-v1.0@v1") and k.endswith("#B1-00011"))
+    new = next(k for k in _keys(inp) if k.startswith("FSP-A-001-v1.0@v2") and k.endswith("#ADD-A-F09"))
+    rec = lambda change: {"thought": change, "action": "record_finding", "keys": [], "codes": [],
+                          "finding": {"type": "CHANGE", "items": [old, new], "title": change, "explanation": change,
+                                      "confidence": "high", "change": change}}
+    llm = FakeLlm([rec("removed"), rec("added"), {"thought": "끝", "action": "finish", "keys": [], "codes": []}])
+    result = DocReviewAgent(llm).run(inp)
+    assert sorted((f.change, tuple(f.items)) for f in result.findings) == [("added", (new,)), ("removed", (old,))]

@@ -18,7 +18,8 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.base import AgentFailure
-from app.agents.doc_review.prompts import AGENT_SYSTEM, FINAL_SYSTEM, PROMPT_VERSION
+from app.agents.doc_review.prompts import AGENT_SYSTEM, FINAL_SYSTEM, MULTI_ACTION_NOTE, PROMPT_VERSION, READ_CAP_NOTE
+from app.core.config import settings
 from app.tools.doc_review import (compare_values, find_same_items, item_key, open_document, prior_judgment_refs, read_items,
                                   version_diff)
 
@@ -51,6 +52,24 @@ class Step(_Out):
     document_id: Optional[str] = Field(None, description="prior_judgments: 문서 ID")
     codes: list[str] = Field([], description="prior_judgments: 조항 코드")
     finding: Optional[FindingDraft] = Field(None, description="record_finding: 기록할 후보")
+
+
+class ActionCall(_Out):
+    """여러 행동 모드(#148)의 행동 하나. action에 맞는 인자만 채운다."""
+    action: Action
+    query: Optional[str] = Field(None, description="find_same_items: 찾을 내용(조항 코드·핵심 단어)")
+    keys: list[str] = Field([], description="read_items·mark_checked: 항목 키 목록")
+    before_key: Optional[str] = Field(None, description="compare_values: 비교할 앞 항목 키")
+    after_key: Optional[str] = Field(None, description="compare_values: 비교할 뒤 항목 키")
+    document_id: Optional[str] = Field(None, description="prior_judgments: 문서 ID")
+    codes: list[str] = Field([], description="prior_judgments: 조항 코드")
+    finding: Optional[FindingDraft] = Field(None, description="record_finding: 기록할 후보")
+
+
+class MultiStep(_Out):
+    """LLM이 고르는 다음 행동 목록 (#148). 위에서부터 차례로 실행한다."""
+    thought: str = Field(description="이 행동들을 고른 이유 한두 문장")
+    actions: list[ActionCall] = Field(description="차례로 실행할 행동. finish는 마지막에만")
 
 
 class FinalFindings(_Out):
@@ -89,6 +108,24 @@ class DocReviewResult(BaseModel):
 class DocReviewAgent:
     max_steps = 40                       # 비용·지연 울타리 (항목이 많으면 mark_checked로 묶어 표시)
     max_pushbacks = 2                    # finish 거절(남은 항목 알림) 횟수
+    max_actions = 6                      # 여러 행동 모드에서 한 단계에 실행하는 행동 수 상한 (#148)
+
+    @property
+    def multi_action(self) -> bool:
+        return bool(settings.doc_review_multi_action)
+
+    @property
+    def read_cap(self) -> int:
+        return max(1, settings.doc_review_read_cap)
+
+    def _system(self) -> str:
+        """행동 지침 + 켜진 비용 실험 설정의 안내(#148). 실행 내내 같아 캐시 앞부분이 유지된다."""
+        notes = []
+        if self.multi_action and MULTI_ACTION_NOTE:
+            notes.append(MULTI_ACTION_NOTE.replace("{n}", str(self.max_actions)))
+        if self.read_cap != 6 and READ_CAP_NOTE:
+            notes.append(READ_CAP_NOTE.replace("{n}", str(self.read_cap)))
+        return AGENT_SYSTEM + ("\n" + "\n".join(notes) if notes else "")
 
     def __init__(self, llm):
         self.llm = llm
@@ -105,7 +142,7 @@ class DocReviewAgent:
         checked: set[str] = set()
         findings: list[Finding] = []
         history: list[dict] = []
-        usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "models": set()}
+        usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "models": set()}
 
         diffs = self._version_diffs(ready)
         # 같은 문서 버전들의 같은 항목은 한 묶음 — 하나를 확인·기록하면 다른 버전도 확인한 것으로 본다
@@ -146,21 +183,33 @@ class DocReviewAgent:
         overview = self._overview(inp, ready, failed, [d for d, _ in diffs])
 
         pushbacks = 0
+        system = self._system()
+        finished = False
         for n in range(self.max_steps):
             remaining = [k for k in all_keys if k not in checked]
-            step = self._ask(AGENT_SYSTEM, self._observe(overview, history, findings, remaining, self.max_steps - n), Step,
-                             "choose_next_action", usage)
-            if step.action == "finish":
-                if remaining and pushbacks < self.max_pushbacks:
-                    pushbacks += 1
-                    history.append({"action": "finish", "result": {"rejected": "아직 확인하지 않은 항목이 있다", "remaining": remaining[:40]}})
-                    continue
-                history.append({"action": "finish"})
+            obs = self._observe(overview, history, findings, remaining, self.max_steps - n)
+            if self.multi_action:
+                multi = self._ask(system, obs, MultiStep, "choose_next_actions", usage)
+                thought, calls = multi.thought, multi.actions[:self.max_actions] or [ActionCall(action="finish")]
+            else:
+                step = self._ask(system, obs, Step, "choose_next_action", usage)
+                thought, calls = step.thought, [step]
+            for i, call in enumerate(calls):
+                if call.action == "finish":
+                    remaining = [k for k in all_keys if k not in checked]
+                    if remaining and pushbacks < self.max_pushbacks:
+                        pushbacks += 1
+                        history.append({"action": "finish", "result": {"rejected": "아직 확인하지 않은 항목이 있다", "remaining": remaining[:40]}})
+                        break
+                    history.append({"action": "finish"})
+                    finished = True
+                    break
+                result = self._run_tool(call, inp, ready, all_keys, checked, findings)
+                history.append({**({"thought": thought} if i == 0 else {}), "action": call.action,
+                                "args": call.model_dump(exclude={"thought", "action", "finding"}, exclude_defaults=True),
+                                "result": result})
+            if finished:
                 break
-            result = self._run_tool(step, inp, ready, all_keys, checked, findings)
-            history.append({"thought": step.thought, "action": step.action,
-                            "args": step.model_dump(exclude={"thought", "action", "finding"}, exclude_defaults=True),
-                            "result": result})
         else:
             extra = self._ask(FINAL_SYSTEM, self._observe(overview, history, findings, [k for k in all_keys if k not in checked], 0),
                               FinalFindings, "submit_findings", usage)
@@ -177,6 +226,7 @@ class DocReviewAgent:
                                     confidence="high", source="system"))
         usage["models"] = sorted(usage["models"])
         usage["prompt_version"] = PROMPT_VERSION          # 어떤 프롬프트로 돌렸는지 결과에 남긴다 (#146)
+        usage["settings"] = {"multi_action": self.multi_action, "read_cap": self.read_cap}
         return DocReviewResult(findings=findings, unchecked=unchecked,
                                coverage={"items": len(all_keys), "checked": len(checked & set(all_keys)), "failed_documents": len(failed)},
                                version_diffs=[d for d, _ in diffs], trace=history, usage=usage)
@@ -227,15 +277,15 @@ class DocReviewAgent:
         # 비용 울타리: 행동 기록은 최근 10개(읽은 원문은 기록이 아니라 <read_items>에 따로 있어 잊지 않는다)
         recent = history[-10:]
         read = [{"key": k, **v} for k, v in self._read.items()]
-        return "\n".join([overview,
-                          "<read_items>\n" + json.dumps(read, ensure_ascii=False) + "\n</read_items>",
+        read_block = "<read_items>\n" + json.dumps(read, ensure_ascii=False) + "\n</read_items>"
+        return "\n".join([overview, read_block,
                           "<findings>\n" + json.dumps([f.model_dump(include={"type", "items", "title"}) for f in findings], ensure_ascii=False) + "\n</findings>",
                           "<history>\n" + json.dumps(recent, ensure_ascii=False)[:24000] + "\n</history>",
                           f"<remaining count=\"{len(remaining)}\">" + json.dumps(remaining[:60], ensure_ascii=False) + "</remaining>",
                           f"<steps_left>{steps_left}</steps_left>"])
 
     # ---- 도구 ----
-    def _run_tool(self, step: Step, inp: DocReviewInput, ready: list[dict], all_keys: dict, checked: set, findings: list) -> dict:
+    def _run_tool(self, step: Step | ActionCall, inp: DocReviewInput, ready: list[dict], all_keys: dict, checked: set, findings: list) -> dict:
         if step.action == "find_same_items":
             if not step.query:
                 return {"error": "query 필요"}
@@ -243,14 +293,16 @@ class DocReviewAgent:
         if step.action == "read_items":
             if not step.keys:
                 return {"error": "keys 필요"}
-            new = [k for k in step.keys[:6] if k not in self._read]
+            cap = self.read_cap
+            new = [k for k in step.keys[:cap] if k not in self._read]
             got = read_items(new, ready) if new else []
             for r in got:
                 if "error" not in r:
                     self._read[r["key"]] = {k: r[k] for k in ("code", "heading", "page", "text")}
             # 원문은 <read_items>에 한 번만 싣고, 기록에는 키만 남긴다
             return {"read": [r["key"] for r in got if "error" not in r],
-                    **({"already_read": [k for k in step.keys[:6] if k not in new]} if len(new) < len(step.keys[:6]) else {}),
+                    **({"already_read": [k for k in step.keys[:cap] if k not in new]} if len(new) < len(step.keys[:cap]) else {}),
+                    **({"skipped": step.keys[cap:], "note": f"한 번에 최대 {cap}개까지 읽는다"} if len(step.keys) > cap else {}),
                     **({"errors": [r for r in got if "error" in r]} if any("error" in r for r in got) else {})}
         if step.action == "compare_values":
             if step.before_key not in all_keys or step.after_key not in all_keys:
@@ -304,6 +356,10 @@ class DocReviewAgent:
             for key, change in zip(pair, ("removed", "added")):
                 self._record(draft.model_copy(update={"items": [key], "change": change}), all_keys, checked, findings)
             return {"recorded": len(findings), "note": "같은 번호 재사용 — 삭제·추가로 나눠 기록함"}
+        if draft.type == "CHANGE" and pair and draft.change in ("removed", "added"):
+            # 같은 번호 재사용: 삭제는 이전 항목, 추가는 새 항목만 가리킨다 — 둘 다 적으면 삭제·추가 기록이 같은 후보로 겹친다
+            own = pair[0] if draft.change == "removed" else pair[1]
+            draft = draft.model_copy(update={"items": [k for k in draft.items if k not in pair] + [own]})
         keys = [k for k in draft.items if k in all_keys]
         if not keys:
             return {"error": "items에 문서 항목 키가 하나도 없음 — 지어낸 키는 쓸 수 없다"}
@@ -313,7 +369,7 @@ class DocReviewAgent:
         versions = {all_keys[k][0].get("version_no") for k in keys}
         if len(docs) == 1 and len(versions) > 1 and draft.type in ("VALUE_MISMATCH", "SCOPE_MISMATCH", "MISSING"):
             draft = draft.model_copy(update={"type": "CHANGE", "change": draft.change or "modified"})
-        dup = next((f for f in findings if f.type == draft.type and set(f.items) == set(keys)), None)
+        dup = next((f for f in findings if f.type == draft.type and f.change == draft.change and set(f.items) == set(keys)), None)
         if dup:
             return {"note": "이미 같은 후보가 있음"}
         findings.append(Finding(type=draft.type, docs=docs, codes=codes, items=keys, title=draft.title, explanation=draft.explanation,
@@ -332,5 +388,6 @@ class DocReviewAgent:
         if u is not None:
             usage["input_tokens"] += getattr(u, "input_tokens", 0) or 0
             usage["output_tokens"] += getattr(u, "output_tokens", 0) or 0
+            usage["cached_input_tokens"] += getattr(u, "cached_input_tokens", 0) or 0
         usage["models"].add(r.label)
         return r.parsed

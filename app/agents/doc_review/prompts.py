@@ -12,10 +12,12 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-DEFAULT_PROMPT_VERSION = "dr-v1"
+DEFAULT_PROMPT_VERSION = "dr-v3"
 PROMPT_DIR = Path(__file__).parent / "prompts"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 PROMPT_FILES = ("agent", "final")
+# 선택 파일 (#148): 비용 실험 설정을 켰을 때만 행동 지침 뒤에 붙인다. 없는 버전은 빈 문자열
+OPTIONAL_FILES = ("multi_action", "read_cap")
 
 
 def configured_prompt_version() -> str:
@@ -37,17 +39,22 @@ def available_prompt_versions() -> tuple[str, ...]:
 
 
 def load_prompts(prompt_version: str | None = None) -> dict[str, str]:
-    """반환 키: AGENT_SYSTEM, FINAL_SYSTEM"""
+    """반환 키: AGENT_SYSTEM, FINAL_SYSTEM, MULTI_ACTION_NOTE, READ_CAP_NOTE"""
     version = (prompt_version or configured_prompt_version()).strip()
     folder = PROMPT_DIR / version
     if not all((folder / f"{n}.txt").is_file() for n in PROMPT_FILES):
         available = ", ".join(available_prompt_versions()) or "none"
         raise ValueError(f"Unknown doc review prompt version '{version}'. Available: {available}")
+    optional = {n: (folder / f"{n}.txt").read_text(encoding="utf-8").strip() if (folder / f"{n}.txt").is_file() else ""
+                for n in OPTIONAL_FILES}
     return {"AGENT_SYSTEM": (folder / "agent.txt").read_text(encoding="utf-8"),
-            "FINAL_SYSTEM": (folder / "final.txt").read_text(encoding="utf-8")}
+            "FINAL_SYSTEM": (folder / "final.txt").read_text(encoding="utf-8"),
+            "MULTI_ACTION_NOTE": optional["multi_action"], "READ_CAP_NOTE": optional["read_cap"]}
 
 
 PROMPT_VERSION = configured_prompt_version()
 _PROMPTS = load_prompts(PROMPT_VERSION)
 AGENT_SYSTEM = _PROMPTS["AGENT_SYSTEM"]
 FINAL_SYSTEM = _PROMPTS["FINAL_SYSTEM"]
+MULTI_ACTION_NOTE = _PROMPTS["MULTI_ACTION_NOTE"]
+READ_CAP_NOTE = _PROMPTS["READ_CAP_NOTE"]
