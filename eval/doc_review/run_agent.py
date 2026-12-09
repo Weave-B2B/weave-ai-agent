@@ -1,6 +1,6 @@
 """문서 검토 에이전트(#91)를 평가셋으로 돌리고 채점한다 (실제 LLM 호출 — 비용 발생).
 
-사용: python -m eval.doc_review.run_agent [--cases V01,M03] [--out 결과.json] [--prompt-version dr-v1]
+사용: python -m eval.doc_review.run_agent [--cases V01,M03] [--out 결과.json] [--prompt-version dr-v1] [--set base|hard|all]
 LLM 설정은 .env(LLM_PROVIDER·LLM_MODEL 등)를 따른다. 결과 파일에 후보·트레이스·토큰 사용량을 남긴다.
 """
 import argparse
@@ -13,11 +13,11 @@ from pathlib import Path
 
 def _imports():
     """프롬프트는 import 시점에 읽으므로 --prompt-version을 정한 뒤에 불러온다."""
-    global DocReviewAgent, DocReviewInput, settings, build_llm, load_cases, materialize, score
+    global DocReviewAgent, DocReviewInput, settings, build_llm, load_cases, materialize, score, DATA
     from app.agents.doc_review import DocReviewAgent, DocReviewInput
     from app.core.config import settings
     from app.llm.factory import build_llm
-    from eval.doc_review.dataset import load_cases, materialize
+    from eval.doc_review.dataset import DATA, load_cases, materialize
     from eval.doc_review.score import score
 
 
@@ -30,6 +30,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", default="")
     ap.add_argument("--out", default="")
+    ap.add_argument("--set", choices=["base", "hard", "all"], default="base", help="hard: 힌트 없는 어려운 사례 (#147)")
     ap.add_argument("--prompt-version", help="문서 검토 프롬프트 버전 (기본: DOC_REVIEW_PROMPT_VERSION 또는 dr-v1)")
     a = ap.parse_args()
     if a.prompt_version:
@@ -40,7 +41,8 @@ if __name__ == "__main__":
         sys.exit(str(e))
     from app.agents.doc_review.prompts import PROMPT_VERSION
     print(f"prompt_version: {PROMPT_VERSION}", flush=True)
-    cases = load_cases()
+    cases = (load_cases() if a.set in ("base", "all") else []) + \
+        (load_cases(DATA / "hard" / "cases.jsonl") if a.set in ("hard", "all") else [])
     if a.cases:
         wanted = set(a.cases.split(","))
         cases = [c for c in cases if c["id"] in wanted]

@@ -40,3 +40,22 @@ def test_score_perfect_empty_and_forbidden():
     assert score(cases, noisy)["forbidden_hits"] == 1
     folded = dict(perfect, V05=[{"type": "CHANGE", "docs": ["SOW-A-001-v1.0"], "codes": ["S-09"], "minor": True}])
     assert score(cases, folded)["forbidden_hits"] == 0
+
+
+def test_hard_cases_materialize_and_are_up_to_date():
+    """어려운 사례 (#147): build.py 결과와 같고, ops가 원문에 맞으며, 음성 사례는 금지 후보를 가진다."""
+    import importlib.util
+    from eval.doc_review.dataset import DATA
+    spec = importlib.util.spec_from_file_location("hard_build", DATA / "hard" / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    cases = load_cases(DATA / "hard" / "cases.jsonl")
+    assert cases == build.CASES
+    ids = {c["id"] for c in cases}
+    assert ids.isdisjoint({c["id"] for c in load_cases()})
+    for case in cases:
+        docs = materialize(case)
+        assert all(d["items"] for d in docs)
+        assert all(e["type"] in TYPES for e in case["expected"] + case.get("forbidden", []))
+        if case["kind"].endswith("negative"):
+            assert case["forbidden"] and not any(e.get("required", True) for e in case["expected"])
