@@ -118,10 +118,6 @@ class DocReviewAgent:
     def read_cap(self) -> int:
         return max(1, settings.doc_review_read_cap)
 
-    @property
-    def obs_order(self) -> str:
-        return "cache" if settings.doc_review_obs_order == "cache" else "default"
-
     def _system(self) -> str:
         """행동 지침 + 켜진 비용 실험 설정의 안내(#148). 실행 내내 같아 캐시 앞부분이 유지된다."""
         notes = []
@@ -230,7 +226,7 @@ class DocReviewAgent:
                                     confidence="high", source="system"))
         usage["models"] = sorted(usage["models"])
         usage["prompt_version"] = PROMPT_VERSION          # 어떤 프롬프트로 돌렸는지 결과에 남긴다 (#146)
-        usage["settings"] = {"multi_action": self.multi_action, "read_cap": self.read_cap, "obs_order": self.obs_order}
+        usage["settings"] = {"multi_action": self.multi_action, "read_cap": self.read_cap}
         return DocReviewResult(findings=findings, unchecked=unchecked,
                                coverage={"items": len(all_keys), "checked": len(checked & set(all_keys)), "failed_documents": len(failed)},
                                version_diffs=[d for d, _ in diffs], trace=history, usage=usage)
@@ -282,14 +278,6 @@ class DocReviewAgent:
         recent = history[-10:]
         read = [{"key": k, **v} for k, v in self._read.items()]
         read_block = "<read_items>\n" + json.dumps(read, ensure_ascii=False) + "\n</read_items>"
-        if self.obs_order == "cache":
-            # 캐시 친화 순서 (#148): 실행 내내 같은 부분 → 뒤에만 쌓이는 원문 → 매 단계 바뀌는 목록·기록
-            fixed = text.replace("{documents}", "", 1).strip()
-            return "\n".join([fixed, read_block, self._documents(docs, set(remaining)),
-                              "<findings>\n" + json.dumps([f.model_dump(include={"type", "items", "title"}) for f in findings], ensure_ascii=False) + "\n</findings>",
-                              "<history>\n" + json.dumps(recent, ensure_ascii=False)[:24000] + "\n</history>",
-                              f"<remaining count=\"{len(remaining)}\">" + json.dumps(remaining[:60], ensure_ascii=False) + "</remaining>",
-                              f"<steps_left>{steps_left}</steps_left>"])
         return "\n".join([overview, read_block,
                           "<findings>\n" + json.dumps([f.model_dump(include={"type", "items", "title"}) for f in findings], ensure_ascii=False) + "\n</findings>",
                           "<history>\n" + json.dumps(recent, ensure_ascii=False)[:24000] + "\n</history>",
@@ -368,6 +356,10 @@ class DocReviewAgent:
             for key, change in zip(pair, ("removed", "added")):
                 self._record(draft.model_copy(update={"items": [key], "change": change}), all_keys, checked, findings)
             return {"recorded": len(findings), "note": "같은 번호 재사용 — 삭제·추가로 나눠 기록함"}
+        if draft.type == "CHANGE" and pair and draft.change in ("removed", "added"):
+            # 같은 번호 재사용: 삭제는 이전 항목, 추가는 새 항목만 가리킨다 — 둘 다 적으면 삭제·추가 기록이 같은 후보로 겹친다
+            own = pair[0] if draft.change == "removed" else pair[1]
+            draft = draft.model_copy(update={"items": [k for k in draft.items if k not in pair] + [own]})
         keys = [k for k in draft.items if k in all_keys]
         if not keys:
             return {"error": "items에 문서 항목 키가 하나도 없음 — 지어낸 키는 쓸 수 없다"}
@@ -377,7 +369,7 @@ class DocReviewAgent:
         versions = {all_keys[k][0].get("version_no") for k in keys}
         if len(docs) == 1 and len(versions) > 1 and draft.type in ("VALUE_MISMATCH", "SCOPE_MISMATCH", "MISSING"):
             draft = draft.model_copy(update={"type": "CHANGE", "change": draft.change or "modified"})
-        dup = next((f for f in findings if f.type == draft.type and set(f.items) == set(keys)), None)
+        dup = next((f for f in findings if f.type == draft.type and f.change == draft.change and set(f.items) == set(keys)), None)
         if dup:
             return {"note": "이미 같은 후보가 있음"}
         findings.append(Finding(type=draft.type, docs=docs, codes=codes, items=keys, title=draft.title, explanation=draft.explanation,
