@@ -80,7 +80,7 @@ def test_system_prompt_adds_notes_only_when_enabled(tuning):
 
 
 def test_defaults_are_v6_with_batch_3():
-    assert prompts.DEFAULT_PROMPT_VERSION == "a2-v6"
+    assert prompts.DEFAULT_PROMPT_VERSION in ("a2-v6", "a2-v7")     # a2-v7은 v6 판단 지침 + 여러 행동 안내 (#149)
     assert type(settings).model_fields["agent2_read_batch"].default == 3
 
 

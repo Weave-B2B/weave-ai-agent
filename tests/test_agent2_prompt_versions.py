@@ -5,9 +5,9 @@ import pytest
 from app.agents.agent2 import prompts
 
 
-def test_default_version_is_a2_v6_and_all_versions_listed():
-    assert prompts.DEFAULT_PROMPT_VERSION == "a2-v6"
-    assert {"a2-v1", "a2-v2", "a2-v3", "a2-v4", "a2-v5", "a2-v6"} <= set(prompts.available_prompt_versions())
+def test_default_version_is_a2_v7_and_all_versions_listed():
+    assert prompts.DEFAULT_PROMPT_VERSION == "a2-v7"
+    assert {"a2-v1", "a2-v2", "a2-v3", "a2-v4", "a2-v5", "a2-v6", "a2-v7"} <= set(prompts.available_prompt_versions())
 
 
 def test_env_selects_version(monkeypatch):
