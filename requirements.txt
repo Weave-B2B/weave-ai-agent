@@ -10,6 +10,7 @@ pydantic-settings
 # 2. AWS & LLM Provider
 # ==========================================
 boto3>=1.35  # AWS Bedrock Converse provider
+langgraph>=0.2,<1  # Chat workflow orchestration (chat module only)
 
 # ==========================================
 # 3. Database & Vector Search
