@@ -19,7 +19,7 @@ from schema.schemas import Agent2Input, Assessment, Item, Question
 from app.agents.agent2.agent import DocType, Judgment, LlmAgent2, _LlmOut, _searching, _Usage
 from app.agents.agent2.guards import find_exclusion_phrase
 from app.core.config import settings
-from app.agents.agent2.prompts import AGENT_SYSTEM, FINAL_SYSTEM, READ_BATCH_NOTE
+from app.agents.agent2.prompts import AGENT_SYSTEM, FINAL_SYSTEM, MULTI_ACTION_NOTE, READ_BATCH_NOTE
 from app.kb.loader import sections
 from app.tools.doc_review import compare_values, extract_values, find_same_items
 from app.tools.doc_tools import get_section, search_docs
@@ -42,10 +42,33 @@ class AgentStep(_LlmOut):
     judgment: Optional[Judgment] = Field(None, description="submit_judgment: 최종 판단")
 
 
+class ActionCall(_LlmOut):
+    """여러 행동 모드(#149)의 도구 호출 하나. action에 맞는 인자만 채운다."""
+    action: Action
+    query: Optional[str] = Field(None, description="search_docs: 검색어")
+    doc_types: list[DocType] = Field([], description="search_docs: 좁힐 문서 종류. 비우면 전체")
+    doc_id: Optional[str] = Field(None, description="get_section·find_same_items: 문서 ID")
+    section_id: Optional[str] = Field(None, description="get_section·find_same_items: 섹션 ID")
+    section_refs: list[str] = Field([], description="get_section 묶음 읽기: \"doc_id:section_id\" 여러 개 (허용될 때만)")
+    refs: list[str] = Field([], description="compare_values: 비교할 읽은 섹션 \"doc_id:section_id\" 2개 이상")
+    judgment: Optional[Judgment] = Field(None, description="submit_judgment: 최종 판단 (목록의 첫 번째일 때만)")
+
+
+class AgentSteps(_LlmOut):
+    """LLM이 고르는 다음 행동 목록 (#149). 위에서부터 차례로 실행한다."""
+    thought: str = Field(description="이 행동들을 고른 이유 한두 문장")
+    actions: list[ActionCall] = Field(description="차례로 실행할 도구 호출. submit_judgment는 첫 번째(유일한) 행동으로만")
+
+
 class ToolAgent2(LlmAgent2):
     agent_version = AGENT_VERSION
     max_steps = 8                                        # 항목당 도구 호출 상한 (비용·지연 울타리)
     snippet_chars = 160                                  # 검색 결과는 앞부분만 보여 주고 전문은 get_section으로
+    max_actions = 4                                      # 여러 행동 모드에서 한 응답에 실행하는 호출 수 상한 (#149)
+
+    @property
+    def multi_action(self) -> bool:
+        return bool(settings.agent2_multi_action)
 
     @property
     def read_batch(self) -> int:                         # 묶음 읽기 상한 (#144). 1이면 기존처럼 한 개씩
@@ -56,6 +79,8 @@ class ToolAgent2(LlmAgent2):
         notes = []
         if self.read_batch > 1 and READ_BATCH_NOTE:
             notes.append(READ_BATCH_NOTE.replace("{n}", str(self.read_batch)))
+        if self.multi_action and MULTI_ACTION_NOTE:
+            notes.append(MULTI_ACTION_NOTE.replace("{n}", str(self.max_actions)))
         return base + ("\n" + "\n".join(notes) if notes else "")
 
     def _assess(self, item: Item, inp: Agent2Input, shared: str, usage: _Usage) -> tuple[Assessment, Optional[Question], list[str]]:
@@ -76,21 +101,32 @@ class ToolAgent2(LlmAgent2):
 
         pushed_back = False
         for n in range(self.max_steps):
-            step = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentStep, "choose_next_action", usage)
-            if step.action == "submit_judgment" and step.judgment is not None:
-                gaps = [] if pushed_back or n == self.max_steps - 1 else self._precheck(item, hints, seen, read, allowed, step.judgment)
-                if gaps:                                 # 제출 전 점검 — 한 번만 되돌려 빠진 조사를 하게 한다
-                    pushed_back = True
-                    history.append({"action": "submit_judgment", "result": {"rejected": "제출 전 확인 필요", "gaps": gaps}})
-                    continue
-                judgment = step.judgment
-                history.append({"action": "submit_judgment"})
+            if self.multi_action:
+                multi = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentSteps, "choose_next_actions", usage)
+                thought, calls = multi.thought, multi.actions[:self.max_actions]
+            else:
+                step = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentStep, "choose_next_action", usage)
+                thought, calls = step.thought, [step]
+            for i, call in enumerate(calls):
+                if call.action == "submit_judgment" and call.judgment is not None:
+                    if i > 0:                            # 앞 호출 결과를 보지 않고 낸 판단은 받지 않는다 (#149)
+                        history.append({"action": "submit_judgment", "result": {"rejected": "앞 도구 결과를 본 뒤 제출해야 한다"}})
+                        break
+                    gaps = [] if pushed_back or n == self.max_steps - 1 else self._precheck(item, hints, seen, read, allowed, call.judgment)
+                    if gaps:                             # 제출 전 점검 — 한 번만 되돌려 빠진 조사를 하게 한다
+                        pushed_back = True
+                        history.append({"action": "submit_judgment", "result": {"rejected": "제출 전 확인 필요", "gaps": gaps}})
+                        break
+                    judgment = call.judgment
+                    history.append({"action": "submit_judgment"})
+                    break
+                obs = self._run_tool(call, ctx.baseline_id, allowed, seen, read)
+                history.append({**({"thought": thought} if i == 0 else {}), "action": call.action,
+                                "args": call.model_dump(include={"query", "doc_types", "doc_id", "section_id", "section_refs"},
+                                                        exclude_none=True),
+                                "result": obs})
+            if judgment is not None:
                 break
-            obs = self._run_tool(step, ctx.baseline_id, allowed, seen, read)
-            history.append({"thought": step.thought, "action": step.action,
-                            "args": step.model_dump(include={"query", "doc_types", "doc_id", "section_id", "section_refs"},
-                                                    exclude_none=True),
-                            "result": obs})
         if judgment is None:                             # 상한 도달 — 본 것만으로 판단을 강제한다
             judgment = self._ask(self._system(FINAL_SYSTEM), observe(0), Judgment, "submit_judgment", usage)
         # 되돌림은 한 번뿐이라 그대로 다시 제출하거나 상한까지 미루면 점검을 피할 수 있다 — 최종 판단에서 항상 다시 확인한다
@@ -142,7 +178,7 @@ class ToolAgent2(LlmAgent2):
             result["error"] = errors
         return result
 
-    def _run_tool(self, step: AgentStep, baseline_id: str, allowed: set[str], seen: list, read: dict) -> dict:
+    def _run_tool(self, step: "AgentStep | ActionCall", baseline_id: str, allowed: set[str], seen: list, read: dict) -> dict:
         try:
             if step.action == "search_docs":
                 if not step.query:
