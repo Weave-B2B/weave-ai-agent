@@ -13,12 +13,12 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-DEFAULT_PROMPT_VERSION = "a2-v6"
+DEFAULT_PROMPT_VERSION = "a2-v7"
 PROMPT_DIR = Path(__file__).parent / "prompts"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 PROMPT_FILES = ("plan", "judge", "agent_tools", "final")
 # 선택 파일 (#144): 묶음 읽기(read_batch>1)일 때만 도구 사용 안내에 덧붙인다. 없는 버전은 빈 문자열
-OPTIONAL_FILES = ("read_batch",)
+OPTIONAL_FILES = ("read_batch", "multi_action")
 
 
 def configured_prompt_version() -> str:
@@ -64,6 +64,7 @@ def load_prompts(prompt_version: str | None = None) -> dict[str, str]:
         "AGENT_SYSTEM": text["agent_tools"] + judge_rules,
         "FINAL_SYSTEM": text["final"] + judge_rules,
         "READ_BATCH_NOTE": optional["read_batch"],
+        "MULTI_ACTION_NOTE": optional["multi_action"],
     }
 
 
@@ -76,3 +77,4 @@ _JUDGE_RULES = _PROMPTS["JUDGE_RULES"]
 AGENT_SYSTEM = _PROMPTS["AGENT_SYSTEM"]
 FINAL_SYSTEM = _PROMPTS["FINAL_SYSTEM"]
 READ_BATCH_NOTE = _PROMPTS["READ_BATCH_NOTE"]
+MULTI_ACTION_NOTE = _PROMPTS["MULTI_ACTION_NOTE"]
