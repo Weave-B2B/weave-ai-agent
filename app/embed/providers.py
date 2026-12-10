@@ -61,11 +61,20 @@ class OpenAIEmbedder:
 
 
 class BedrockEmbedder:
-    """Bedrock Titan Text Embeddings v2 (dimensions 256·512·1024). 요청 하나에 텍스트 하나."""
+    """Bedrock 임베딩. Titan Text Embeddings v2(dimensions 256·512·1024, 요청 하나에 텍스트 하나)와
+    Cohere Embed v4(output_dimension 256·512·1024·1536, 요청 하나에 최대 96개, 문서·질의 input_type 구분).
+    Cohere v4는 서울 리전에서 리전 간 추론 프로필(apac.·global. 접두사)로 호출한다."""
+
+    COHERE_BATCH = 96
 
     def __init__(self, *, model: str, dim: int, region: str, client: Any = None):
-        if not model.startswith("amazon.titan-embed-text-v2"):
-            raise ValueError("BedrockEmbedder는 amazon.titan-embed-text-v2 계열만 지원")   # 다른 모델은 요청 형식이 다르다
+        base = model.split(".", 1)[1] if model.startswith(("apac.", "global.", "us.", "eu.")) else model
+        if base.startswith("amazon.titan-embed-text-v2"):
+            self.kind = "titan"
+        elif base.startswith("cohere.embed-v4"):
+            self.kind = "cohere"
+        else:
+            raise ValueError("BedrockEmbedder는 amazon.titan-embed-text-v2·cohere.embed-v4 계열만 지원")   # 다른 모델은 요청 형식이 다르다
         self.model = model
         self.dim = dim
         self.model_id = f"bedrock:{model}"
@@ -74,10 +83,31 @@ class BedrockEmbedder:
             client = boto3.client("bedrock-runtime", region_name=region)
         self.client = client
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        out = []
-        for t in texts:
-            r = self.client.invoke_model(modelId=self.model, contentType="application/json", accept="application/json",
-                                         body=json.dumps({"inputText": t, "dimensions": self.dim, "normalize": True}))
-            out.append(normalize(json.loads(r["body"].read())["embedding"]))
+    def _invoke(self, body: dict) -> dict:
+        r = self.client.invoke_model(modelId=self.model, contentType="application/json", accept="application/json",
+                                     body=json.dumps(body))
+        return json.loads(r["body"].read())
+
+    def _cohere(self, texts: list[str], input_type: str) -> list[list[float]]:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.COHERE_BATCH):
+            chunk = texts[i:i + self.COHERE_BATCH]
+            data = self._invoke({"texts": chunk, "input_type": input_type, "embedding_types": ["float"],
+                                 "output_dimension": self.dim})["embeddings"]["float"]
+            if len(data) != len(chunk):
+                raise ValueError("embedding count mismatch")
+            out += [normalize(v) for v in data]
         return out
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """색인할 문서 텍스트. Cohere는 search_document로 보낸다."""
+        if self.kind == "cohere":
+            return self._cohere(texts, "search_document")
+        return [normalize(self._invoke({"inputText": t, "dimensions": self.dim, "normalize": True})["embedding"])
+                for t in texts]
+
+    def embed_query(self, texts: list[str]) -> list[list[float]]:
+        """검색 질의. Cohere는 질의와 문서를 다르게 임베딩해야 검색 품질이 나온다. Titan은 구분 없음."""
+        if self.kind == "cohere":
+            return self._cohere(texts, "search_query")
+        return self.embed(texts)
