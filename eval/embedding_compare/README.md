@@ -227,9 +227,11 @@ python -m eval.embedding_compare.agent2_compare score           # 조항 기준�
 ```bash
 python -m eval.embedding_compare.embed_stress run --reps 2             # 색인 + 7개 설정 × 2회 (LLM 비용 발생)
 python -m eval.embedding_compare.embed_stress score
+python -m eval.embedding_compare.embed_stress run --mode vector --configs text-embedding-3-small   # 벡터 검색만
+python -m eval.embedding_compare.embed_stress score --mode vector
 ```
 
-- **출력 위치:** `data/index/compare/stress/embed_wide/`에 저장되고 gitignore 대상이다.
+- **출력 위치:** `data/index/compare/stress/embed_wide/`에 저장되고 gitignore 대상이다. 벡터 검색만 쓴 결과는 `runs_vector/`에 있다.
 - **사례:** 바꿔 말한 질문은 `embed_stress.py`의 `PARAPHRASE`에 있다.
 
 ### 조건
@@ -261,3 +263,27 @@ python -m eval.embedding_compare.embed_stress score
 - **바꿔 말한 질문:** 직접 만든 13개다. 실제 고객 표현보다 쉬울 수 있다.
 - **섞은 문서:** 다른 프로젝트라 내용이 꽤 다르다. 같은 프로젝트의 비슷한 문서가 쌓이는 경우는 확인하지 않았다.
 - **규모:** 문서가 훨씬 많아지면 첫 검색 품질의 차이가 판정에 드러날 수 있다.
+
+## 검색 방식별 Agent2 비교: 어휘·벡터·하이브리드 (2026-12-10)
+
+위와 같은 세트(문서 수를 늘린 KB, 41항목)에서 검색 방식만 바꿨다. 임베딩은 text-embedding-3-small이다. 실행은 위 "실행"의 `--mode vector` 명령이다.
+
+| 검색 방식 | 검색 1위 적중 (KMS 고객 원문 14건) | Agent2 판정 | 근거 찾음 | 인용 조항 번호 맞음 | 회당 LLM 호출 | 회당 토큰 |
+|---|---|---|---|---|---|---|
+| 어휘 검색만 | 42.9% | 78/82 (95%) | 75/76 (99%) | 69/75 (92%) | 209회 | 269만 |
+| 하이브리드 | 64.3% | 80/82 (98%) | 75/76 (99%) | 75/75 (100%) | 196회 | 252만 |
+| 벡터 검색만 | 28.6% | 80/82 (98%) | 75/76 (99%) | 75/75 (100%) | 191회 | 242만 |
+
+- **판정·근거:** 세 방식이 같은 수준이다. 검색 한 번의 점수는 크게 달라도 Agent2 판정에서는 차이가 없었다.
+- **인용 조항 번호:** 어휘 검색만 쓰면 6건에서 정답 조항 대신 내용이 비슷한 표 행·하위 제목 청크를 인용했다.
+- **호출:** 어휘 검색만 쓰면 다시 찾는 단계가 늘어 호출이 약 7% 많았다. 회당 비용 차이는 $0.01~0.02다.
+- **시간:** 벡터 검색만 쓴 2회는 회당 약 18~21분으로 하이브리드(약 11분)보다 길었다. 호출 수는 더 적어서 원인은 확인하지 못했다.
+
+## 고찰
+
+**Agent2는 검색 순위를 메우지만, KB의 내용은 메우지 못한다.**
+
+- **순위는 메운다:** Agent2는 항목당 약 6단계에 걸쳐 검색어를 바꿔 다시 찾고, 조항 4~5개를 직접 읽는다. 그래서 임베딩 모델과 검색 방식에 따른 검색 점수 차이가 판정까지 이어지지 않았다.
+- **내용은 메우지 못한다:** 파서 비교에서는 결과가 달랐다. 글자가 없거나(스캔), 문서가 색인에서 빠졌거나, 청크에 틀린 조항 번호가 붙은 경우는 판정과 인용이 그대로 나빠졌다. 결과는 `docs/indexing/parser-chunking-adoption.md` 7.7과 10장에 있다.
+- **비용:** 메우는 데도 비용이 든다. 이번 규모에서는 작지만, 문서가 훨씬 많아지면 다시 찾기로 메우기 어려워질 수 있다.
+- **선택:** 임베딩은 비용과 Bedrock 지원으로 고르고(운영 Cohere v4, dev 3-small), 검색은 하이브리드를 쓴다. 품질을 더 올리려면 임베딩이나 검색보다 파서와 Agent2의 판단에 힘을 쓴다.
