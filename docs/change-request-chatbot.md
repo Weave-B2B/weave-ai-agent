@@ -50,8 +50,8 @@ LangGraph Chat Workflow (app/agents/chat/workflow.py)
 ## 4. 전체 개발 로드맵 (Phase 1 ~ Phase 5)
 
 - **Phase 1**: Basic Conversational RAG 및 Zipper AI 답변 UX *(완료)*
-- **Phase 2-1**: Jira Tool Integration 및 Multi-source Agentic Workflow *(이번 구현)*
-- **Phase 2-2**: GitHub Tool Integration 및 Jira·GitHub 데이터 연결 *(예정)*
+- **Phase 2-1**: Jira Tool Integration 및 Multi-source Agentic Workflow *(완료)*
+- **Phase 2-2**: GitHub Integration 및 공용 개발 활동 분석 Tool *(완료)*
 - **Phase 3**: Conversational Advanced RAG (Reranking, Ragas 평가) 및 통합 성능 평가 *(예정)*
 - **Phase 4**: Knowledge Graph / GraphRAG *(예정)*
 - **Phase 5**: Historical Effort Estimation 및 Agent 3 공수 산정 고도화 *(예정)*
@@ -59,4 +59,8 @@ LangGraph Chat Workflow (app/agents/chat/workflow.py)
 ### Phase 2-1: Jira Tool Integration 및 Multi-source Agentic Workflow
 - 기존 `WorkActivityTools` 4종(`search_jira_issues`, `get_jira_issue`, `get_epic_progress`, `list_project_components`)과 신규 Jira 조회 4종(`get_jira_worklogs`, `get_jira_changelog`, `get_related_issues`, `list_jira_issues`) 및 결정론적 계산 3종(`calculate_issue_effort`, `calculate_issue_progress`, `calculate_cycle_time`)을 연결한다.
 - 고정 Route 대신 `required_sources`(`analysis`, `document`, `jira`) 기반 Multi-source Planner 및 Dynamic Tool Calling 루프(호출 예산·반복 상한 제어)를 적용한다.
-- 향후 `github` 소스를 추가할 수 있도록 Source Registry 및 `presentation` 스키마를 확장 가능하게 유지한다.
+
+### Phase 2-2: GitHub Integration 및 공용 개발 활동 분석 Tool
+- `weave-msa`: GitHub App User-to-Server OAuth(`GithubIntegrationController`), 복수 저장소 매핑(`project_github_repository_mapping`), AI 내부 조회 API(`InternalGithubIntegrationController`), `ChatService` GitHub 권한 마스킹.
+- `weave-ai-agent`: `BackendGithubSource`, `CompositeWorkActivitySource`, `activity_matching`, `effort_quality`, 공용 분석 Tool 8종(`activity_analytics`), Agent 3 `ActivityProbe`/Clarifier/Zipper AI `github` 소스 및 7종 시각화 연동.
+- `weave-frontend`: 설정 화면 GitHub 연결 및 복수 저장소 매핑 UI, `ChatEvidenceCard` GitHub 출처 카드, `ChatPresentationCards` 7종 시각화.

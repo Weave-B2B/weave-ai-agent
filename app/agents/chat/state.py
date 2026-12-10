@@ -12,6 +12,7 @@ from app.agents.chat.schemas import (
     ContextCitationDraft,
     DataSourceKind,
     DocumentCitationDraft,
+    GithubToolCall,
     GroundingStatus,
     JiraToolCall,
     PresentationType,
@@ -44,6 +45,7 @@ class ChatState(TypedDict, total=False):
     search_queries: list[str]
     doc_types: list[str]
     initial_jira_tools: list[JiraToolCall]
+    initial_github_tools: list[GithubToolCall]
 
     # Document retrieval
     retrieved_documents: list[dict[str, Any]]
@@ -61,16 +63,35 @@ class ChatState(TypedDict, total=False):
     jira_partial_failures: list[dict[str, Any]]
     jira_truncated: bool
 
+    # GitHub execution & deterministic analytics
+    github_repos: list[dict[str, Any]]
+    github_prs: list[dict[str, Any]]
+    github_commits: list[dict[str, Any]]
+    github_files: dict[str, list[dict[str, Any]]]
+    github_reviews: dict[str, list[dict[str, Any]]]
+    github_calc_results: dict[str, Any]
+    github_tool_logs: list[dict[str, Any]]
+    github_unavailable_reason: Optional[str]
+    github_status: str
+    github_partial_failures: list[dict[str, Any]]
+    github_truncated: bool
+
+    # Combined Jira+GitHub analytics
+    combined_calc_results: dict[str, Any]
+
     # Generation & verification
     answer: str
     has_sufficient_evidence: bool
     draft_document_citations: list[DocumentCitationDraft]
     draft_context_citations: list[ContextCitationDraft]
     draft_jira_issue_keys: list[str]
+    draft_github_pr_refs: list[str]
+    draft_github_commit_refs: list[str]
     requested_visualizations: list[PresentationType]
     citations: list[ChatCitation]
     presentation: list[ChatPresentation]
     used_analysis: bool
     used_document_search: bool
     used_jira: bool
+    used_github: bool
     grounding_status: GroundingStatus

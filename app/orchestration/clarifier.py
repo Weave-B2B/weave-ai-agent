@@ -331,14 +331,25 @@ class ActivityCandidates:
         status = {"done": "완료", "in_progress": "진행 중", "todo": "할 일"}.get(issue.status_category, issue.status)
         return {"ref": issue.key, "source": "activity", "snippet": f"{prefix}{issue.title} · {status}"}
 
+    def _pr_candidate(self, pr) -> dict:
+        self.evidence[pr.ref] = EvidenceRef(
+            source_type="activity", system="github", ref=pr.ref, title=pr.title,
+            url=pr.url, fetched_at=self.tools._clock(),
+        )
+        state_ko = {"merged": "병합됨", "open": "진행 중", "draft": "초안", "closed": "닫힘"}.get(pr.state, pr.state)
+        return {"ref": pr.ref, "source": "activity", "snippet": f"PR: {pr.title} · {state_ko}"}
+
     def epic_titles(self) -> list[str]:
         """진행 중 에픽 제목 — 검색어를 정하는 모델에 실제 작업 영역 이름으로 보여준다 (한 번만 조회)."""
         from app.integrations.work_activity.base import WorkActivityError
         if self._epics is None:
-            try:
-                self._epics = self.tools.list_project_components().epics[:self.max_epics]
-            except WorkActivityError:
+            if not getattr(self.tools.source, "jira_projects", ()):
                 self._epics = []
+            else:
+                try:
+                    self._epics = self.tools.list_project_components().epics[:self.max_epics]
+                except WorkActivityError:
+                    self._epics = []
         return [e.title for e in self._epics]
 
     @staticmethod
@@ -352,19 +363,32 @@ class ActivityCandidates:
         """preferred(모델이 정한 검색어)를 먼저 쓰고, 결과가 없으면 문장에서 뽑은 핵심 단어로 찾는다."""
         from app.integrations.work_activity.base import WorkActivityError
         found = []
-        try:
-            if self._epics is None:
-                self._epics = self.tools.list_project_components().epics[:self.max_epics]
-            attempts = list(dict.fromkeys(([preferred] if preferred else []) + self.queries(query)))
-            for text in attempts[:3]:
-                found = self.tools.search_jira_issues(text, limit=self.max_issues)
-                if found:
-                    break
-        except WorkActivityError:
+        attempts = list(dict.fromkeys(([preferred] if preferred else []) + self.queries(query)))
+        if getattr(self.tools.source, "jira_projects", ()):
+            try:
+                if self._epics is None:
+                    self._epics = self.tools.list_project_components().epics[:self.max_epics]
+                for text in attempts[:3]:
+                    found = self.tools.search_jira_issues(text, limit=self.max_issues)
+                    if found:
+                        break
+            except WorkActivityError:
+                self._epics = self._epics or []
+        else:
             self._epics = self._epics or []
+
+        pr_candidates: list[dict] = []
+        if getattr(self.tools.source, "github_repos", ()) and attempts and len(found) < self.max_issues:
+            try:
+                prs = self.tools.search_pull_requests(attempts[0], state="all", per_page=3)
+                pr_candidates = [self._pr_candidate(p) for p in prs[:3]]
+            except WorkActivityError:
+                pass
+
         seen = {i.key for i in found}
         return ([self._candidate(i) for i in found]
-                + [self._candidate(e, "에픽: ") for e in self._epics or [] if e.key not in seen])
+                + [self._candidate(e, "에픽: ") for e in self._epics or [] if e.key not in seen]
+                + pr_candidates)
 
 
 class Clarifier:

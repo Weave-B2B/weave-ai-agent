@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from app.agents.chat.citations import verify_and_build_citations
+from app.agents.chat.github_executor import run_github_investigation
 from app.agents.chat.jira_executor import run_jira_investigation
 from app.agents.chat.prompts import ANSWER_SYSTEM, PLANNER_SYSTEM
 from app.agents.chat.retriever import retrieve_baseline_documents
@@ -19,6 +20,12 @@ from app.agents.chat.schemas import (
     QueryPlan,
 )
 from app.agents.chat.state import ChatState
+from app.integrations.work_activity.activity_analytics import (
+    calculate_feature_effort,
+    compare_jira_github_status,
+    get_feature_activity_summary,
+)
+from app.integrations.work_activity.models import Commit, JiraIssue, JiraWorklog, PullRequest
 from app.llm.base import LlmClient
 
 MAX_HISTORY_TURNS = 8
@@ -118,11 +125,13 @@ def _derive_legacy_route(sources: list[str], out_of_scope: bool) -> ChatRoute:
     if out_of_scope or not sources:
         return "OUT_OF_SCOPE"
     s = set(sources)
-    if "jira" in s and "document" not in s and "analysis" not in s:
+    if s == {"github"}:
+        return "GITHUB_QA"
+    if "jira" in s and "document" not in s and "analysis" not in s and "github" not in s:
         return "JIRA_QA"
-    if "document" in s and ("analysis" in s or "jira" in s):
+    if "document" in s and ("analysis" in s or "jira" in s or "github" in s):
         return "COMBINED_QA"
-    if "jira" in s:
+    if "jira" in s or "github" in s:
         return "COMBINED_QA"
     if "document" in s:
         return "DOCUMENT_QA"
@@ -146,6 +155,17 @@ def prepare_context_node(state: ChatState) -> dict[str, Any]:
         "jira_status": "empty",
         "jira_partial_failures": [],
         "jira_truncated": False,
+        "github_repos": [],
+        "github_prs": [],
+        "github_commits": [],
+        "github_files": {},
+        "github_reviews": {},
+        "github_calc_results": {},
+        "github_tool_logs": [],
+        "github_status": "empty",
+        "github_partial_failures": [],
+        "github_truncated": False,
+        "combined_calc_results": {},
         "citations": [],
         "presentation": [],
     }
@@ -176,6 +196,7 @@ def make_plan_query_node(llm: LlmClient):
             "search_queries": list(plan.doc_queries),
             "doc_types": list(plan.doc_types),
             "initial_jira_tools": list(plan.initial_jira_tools),
+            "initial_github_tools": list(plan.initial_github_tools),
         }
 
     return plan_query_node
@@ -186,6 +207,7 @@ def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
         sources = set(state.get("required_sources") or [])
         need_doc = "document" in sources
         need_jira = "jira" in sources
+        need_github = "github" in sources
 
         updates: dict[str, Any] = {}
 
@@ -208,21 +230,43 @@ def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
                 source_override=jira_source_override,
             )
 
-        if need_doc and need_jira:
-            with cf.ThreadPoolExecutor(max_workers=2) as pool:
-                doc_fut = pool.submit(_run_doc)
-                jira_fut = pool.submit(_run_jira)
-                docs, warning = doc_fut.result()
-                jira_res = jira_fut.result()
-        elif need_doc:
-            docs, warning = _run_doc()
-            jira_res = None
-        elif need_jira:
-            docs, warning = [], None
-            jira_res = _run_jira()
+        def _run_github():
+            return run_github_investigation(
+                project_id=state["project_id"],
+                actor_member_id=state.get("actor_member_id"),
+                resolved_question=state.get("resolved_question") or state["question"],
+                initial_tools=state.get("initial_github_tools") or [],
+                llm=llm,
+                source_override=jira_source_override,
+            )
+
+        docs, warning = [], None
+        jira_res = None
+        github_res = None
+
+        tasks = {}
+        active_count = sum([need_doc, need_jira, need_github])
+        if active_count > 1:
+            with cf.ThreadPoolExecutor(max_workers=active_count) as pool:
+                if need_doc:
+                    tasks["doc"] = pool.submit(_run_doc)
+                if need_jira:
+                    tasks["jira"] = pool.submit(_run_jira)
+                if need_github:
+                    tasks["github"] = pool.submit(_run_github)
+                if "doc" in tasks:
+                    docs, warning = tasks["doc"].result()
+                if "jira" in tasks:
+                    jira_res = tasks["jira"].result()
+                if "github" in tasks:
+                    github_res = tasks["github"].result()
         else:
-            docs, warning = [], None
-            jira_res = None
+            if need_doc:
+                docs, warning = _run_doc()
+            elif need_jira:
+                jira_res = _run_jira()
+            elif need_github:
+                github_res = _run_github()
 
         if need_doc:
             updates["retrieved_documents"] = docs
@@ -242,6 +286,47 @@ def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
             updates["jira_partial_failures"] = jira_res.get("partial_failures") or []
             updates["jira_truncated"] = bool(jira_res.get("truncated", False))
             updates["used_jira"] = jira_status not in ("unavailable", "error")
+
+        if github_res is not None:
+            gh_status = github_res.get("github_status") or (
+                "unavailable" if github_res.get("github_unavailable_reason") else "ok"
+            )
+            updates["github_status"] = gh_status
+            updates["github_unavailable_reason"] = github_res.get("github_unavailable_reason")
+            updates["github_repos"] = github_res.get("github_repos") or []
+            updates["github_prs"] = github_res.get("github_prs") or []
+            updates["github_commits"] = github_res.get("github_commits") or []
+            updates["github_files"] = github_res.get("github_files") or {}
+            updates["github_reviews"] = github_res.get("github_reviews") or {}
+            updates["github_calc_results"] = github_res.get("github_calc_results") or {}
+            updates["github_tool_logs"] = github_res.get("github_tool_logs") or []
+            updates["github_partial_failures"] = github_res.get("github_partial_failures") or []
+            updates["github_truncated"] = bool(github_res.get("github_truncated", False))
+            updates["used_github"] = gh_status not in ("unavailable", "error")
+
+        # Jira + GitHub 통합 분석 계산 (중복 API 호출 없이 조회된 데이터 재사용)
+        j_issues = [JiraIssue.model_validate(i) for i in updates.get("jira_issues", [])]
+        j_worklogs = [JiraWorklog.model_validate(w) for w in updates.get("jira_worklogs", [])]
+        g_prs = [PullRequest.model_validate(p) for p in updates.get("github_prs", [])]
+        g_commits = [Commit.model_validate(c) for c in updates.get("github_commits", [])]
+        if j_issues or g_prs or g_commits:
+            combined: dict[str, Any] = {
+                "feature_summary": get_feature_activity_summary(
+                    issues=j_issues,
+                    pull_requests=g_prs,
+                    commits=g_commits,
+                    worklogs=j_worklogs,
+                    truncated=bool(updates.get("jira_truncated") or updates.get("github_truncated")),
+                )
+            }
+            if j_issues and g_prs:
+                combined["status_comparison"] = compare_jira_github_status(j_issues, g_prs)
+            if j_issues and (j_worklogs or g_prs):
+                combined["feature_effort"] = calculate_feature_effort(
+                    j_issues, j_worklogs, pull_requests=g_prs, commits=g_commits,
+                    query_complete=not bool(updates.get("jira_truncated") or updates.get("github_truncated")),
+                )
+            updates["combined_calc_results"] = combined
 
         return updates
 
@@ -316,7 +401,7 @@ def _format_jira_for_prompt(state: ChatState) -> str:
                 li = lnk.get("issue") or {}
                 if isinstance(li, dict) and li.get("key"):
                     rel_lines.append(
-                        f"- {root_key}의 관계({lnk.get('relation') or 'related'}): {li.get('key')} | {li.get('title')} | 상태={li.get('status')}"
+                        f"- {root_key}의 관계({lnk.get('relation_type') or lnk.get('relation') or 'related'}): {li.get('key')} | {li.get('title')} | 상태={li.get('status')}"
                     )
         if rel_lines:
             blocks.append("[Jira 연관·선행·후행·차단 관계]\n" + "\n".join(rel_lines))
@@ -325,6 +410,61 @@ def _format_jira_for_prompt(state: ChatState) -> str:
     if calc:
         blocks.append("[결정론적 집계 결과]\n" + json.dumps(calc, ensure_ascii=False))
 
+    return "\n\n".join(blocks)
+
+
+def _format_github_for_prompt(state: ChatState) -> str:
+    gh_status = state.get("github_status") or "empty"
+    if state.get("github_unavailable_reason") or gh_status in ("unavailable", "error"):
+        reason = state.get("github_unavailable_reason") or "GitHub 조회 중 오류가 발생했습니다."
+        return f"(GitHub 조회 실패/불가 [{gh_status}]: {reason} — 확인되지 않은 개발 현황을 추측하지 마세요.)"
+    repos = state.get("github_repos") or []
+    prs = state.get("github_prs") or []
+    commits = state.get("github_commits") or []
+    calc = state.get("github_calc_results") or {}
+    if not repos and not prs and not commits and not calc:
+        return "(조회된 관련 GitHub 개발 활동이 없습니다.)"
+
+    blocks: list[str] = []
+    if gh_status == "partial":
+        notes: list[str] = []
+        if state.get("github_truncated"):
+            notes.append("조회 상한 또는 페이지네이션으로 인해 일부 PR/Commit만 포함됨")
+        if state.get("github_partial_failures"):
+            notes.append(f"일부 도구 조회 실패 {len(state['github_partial_failures'])}건 존재")
+        if notes:
+            blocks.append("[GitHub 조회 범위 제한 안내]\n- " + "\n- ".join(notes))
+
+    if repos:
+        repo_lines = [f"- {r.get('full_name')} (기본 브랜치={r.get('default_branch') or '-'}, URL={r.get('url') or '-'})" for r in repos]
+        blocks.append("[연결된 GitHub 저장소]\n" + "\n".join(repo_lines))
+
+    if prs:
+        pr_lines = []
+        for p in prs[:15]:
+            ref = f"{p.get('repo')}#{p.get('number')}"
+            pr_lines.append(
+                f"- {ref} | {p.get('title')} | 상태={p.get('state')} | 작성자={p.get('author') or '-'} | "
+                f"생성={p.get('created_at') or '-'} | 병합={p.get('merged_at') or '-'} | "
+                f"이슈키={p.get('issue_keys') or []} | +{p.get('additions') or 0}/-{p.get('deletions') or 0}"
+            )
+            if p.get("changed_files"):
+                pr_lines.append(f"  변경 파일: {', '.join(p['changed_files'][:15])}")
+        blocks.append("[조회된 GitHub PR]\n" + "\n".join(pr_lines))
+
+    if commits:
+        c_lines = [
+            f"- {c.get('repo')}@{str(c.get('sha') or '')[:12]} | {c.get('message')} | "
+            f"작성자={c.get('author_login') or c.get('author') or '-'} | 작성일={c.get('authored_at') or c.get('committed_at') or '-'}"
+            for c in commits[:20]
+        ]
+        blocks.append("[조회된 GitHub Commit]\n" + "\n".join(c_lines))
+
+    if calc:
+        blocks.append("[GitHub 결정론적 집계 결과]\n" + json.dumps(calc, ensure_ascii=False))
+    combined = state.get("combined_calc_results") or {}
+    if combined:
+        blocks.append("[Jira·GitHub 통합 분석 결과]\n" + json.dumps(combined, ensure_ascii=False))
     return "\n\n".join(blocks)
 
 
@@ -342,13 +482,16 @@ def make_generate_answer_node(llm: LlmClient):
         else:
             docs_text = state.get("retrieval_warning") or "(추가 문서 검색 미실행)"
 
-        jira_text = _format_jira_for_prompt(state) if "jira" in (state.get("required_sources") or []) else "(Jira 조회 미실행)"
+        sources = set(state.get("required_sources") or [])
+        jira_text = _format_jira_for_prompt(state) if "jira" in sources else "(Jira 조회 미실행)"
+        github_text = _format_github_for_prompt(state) if "github" in sources else "(GitHub 조회 미실행)"
 
         user_prompt = (
             f"[최근 대화 이력]\n{state['history_text']}\n\n"
             f"[변경 요청 분석 컨텍스트]\n{state['context_text']}\n\n"
             f"[추가 검색된 문서]\n{docs_text}\n\n"
             f"[Jira 작업 및 집계 결과]\n{jira_text}\n\n"
+            f"[GitHub 개발 활동 및 집계 결과]\n{github_text}\n\n"
             f"[해석된 질문]\n{state.get('resolved_question') or state['question']}"
         )
         draft = llm.complete_structured(
@@ -358,17 +501,19 @@ def make_generate_answer_node(llm: LlmClient):
             tool_name="submit_chat_answer",
             max_tokens=2048,
         ).parsed
-        sources = set(state.get("required_sources") or [])
         return {
             "answer": draft.answer,
             "has_sufficient_evidence": draft.has_sufficient_evidence,
             "draft_document_citations": list(draft.document_citations),
             "draft_context_citations": list(draft.context_citations),
             "draft_jira_issue_keys": list(draft.jira_issue_keys),
+            "draft_github_pr_refs": list(draft.github_pr_refs),
+            "draft_github_commit_refs": list(draft.github_commit_refs),
             "requested_visualizations": list(draft.requested_visualizations),
             "used_analysis": "analysis" in sources,
             "used_document_search": bool(state.get("used_document_search", False)),
             "used_jira": bool(state.get("used_jira", False)),
+            "used_github": bool(state.get("used_github", False)),
         }
 
     return generate_answer_node
@@ -378,10 +523,22 @@ def _build_presentation(
     requested: list[PresentationType],
     issues: list[dict[str, Any]],
     calc: dict[str, Any],
+    *,
+    prs: list[dict[str, Any]] | None = None,
+    commits: list[dict[str, Any]] | None = None,
+    gh_calc: dict[str, Any] | None = None,
+    combined_calc: dict[str, Any] | None = None,
+    gh_truncated: bool = False,
 ) -> list[ChatPresentation]:
     """Assemble verified visualization payloads strictly from retrieved/calculated data (never LLM numbers)."""
     out: list[ChatPresentation] = []
     seen: set[str] = set()
+    prs = prs or []
+    commits = commits or []
+    gh_calc = gh_calc or {}
+    combined_calc = combined_calc or {}
+    dev_act = gh_calc.get("development_activity") or {}
+
     for ptype in requested:
         if ptype in seen:
             continue
@@ -423,6 +580,96 @@ def _build_presentation(
         elif ptype == "issue_timeline" and isinstance(calc.get("cycle_time"), dict) and calc["cycle_time"].get("hasChangelog"):
             seen.add(ptype)
             out.append(ChatPresentation(type="issue_timeline", data=calc["cycle_time"]))
+        elif ptype == "github_activity_summary" and (prs or commits or dev_act):
+            seen.add(ptype)
+            out.append(ChatPresentation(
+                type="github_activity_summary",
+                data={
+                    "repositoryCount": len({p.get("repo") for p in prs if p.get("repo")} | {c.get("repo") for c in commits if c.get("repo")}),
+                    "pullRequestCount": len(prs),
+                    "mergedCount": sum(1 for p in prs if p.get("state") == "merged"),
+                    "openCount": sum(1 for p in prs if p.get("state") in ("open", "draft")),
+                    "closedCount": sum(1 for p in prs if p.get("state") == "closed"),
+                    "commitCount": len(commits),
+                    "contributorCount": dev_act.get("contributor_count", 0),
+                    "activeDaysCount": dev_act.get("active_days_count", 0),
+                    "truncated": gh_truncated,
+                },
+            ))
+        elif ptype == "github_pr_table" and prs:
+            seen.add(ptype)
+            rows = [
+                {
+                    "ref": f"{p.get('repo')}#{p.get('number')}",
+                    "repo": p.get("repo"),
+                    "number": p.get("number"),
+                    "title": p.get("title"),
+                    "state": p.get("state"),
+                    "author": p.get("author") or "-",
+                    "mergedAt": p.get("merged_at"),
+                    "createdAt": p.get("created_at"),
+                    "issueKeys": p.get("issue_keys") or [],
+                    "url": p.get("url"),
+                }
+                for p in prs[:12]
+            ]
+            out.append(ChatPresentation(type="github_pr_table", data={"pullRequests": rows, "total": len(prs), "truncated": gh_truncated}))
+        elif ptype == "github_pr_progress" and prs:
+            seen.add(ptype)
+            by_repo: dict[str, dict[str, int]] = {}
+            for p in prs:
+                r = p.get("repo") or "unknown"
+                entry = by_repo.setdefault(r, {"merged": 0, "open": 0, "closed": 0})
+                if p.get("state") == "merged":
+                    entry["merged"] += 1
+                elif p.get("state") in ("open", "draft"):
+                    entry["open"] += 1
+                else:
+                    entry["closed"] += 1
+            out.append(ChatPresentation(type="github_pr_progress", data={
+                "total": len(prs),
+                "merged": sum(1 for p in prs if p.get("state") == "merged"),
+                "open": sum(1 for p in prs if p.get("state") in ("open", "draft")),
+                "closed": sum(1 for p in prs if p.get("state") == "closed"),
+                "byRepository": by_repo,
+                "truncated": gh_truncated,
+            }))
+        elif ptype == "github_commit_timeline" and commits:
+            seen.add(ptype)
+            out.append(ChatPresentation(type="github_commit_timeline", data={
+                "commits": [
+                    {
+                        "ref": f"{c.get('repo')}@{str(c.get('sha') or '')[:12]}",
+                        "message": c.get("message"),
+                        "author": c.get("author_login") or c.get("author") or "-",
+                        "authoredAt": c.get("authored_at") or c.get("committed_at"),
+                        "url": c.get("url"),
+                    }
+                    for c in commits[:15]
+                ],
+                "total": len(commits),
+                "truncated": gh_truncated,
+            }))
+        elif ptype == "github_change_footprint" and isinstance(gh_calc.get("change_footprint"), dict):
+            seen.add(ptype)
+            fp = gh_calc["change_footprint"]
+            out.append(ChatPresentation(type="github_change_footprint", data={
+                "repositories": fp.get("repositories") or [],
+                "changedFileCount": fp.get("changed_file_count", 0),
+                "additions": fp.get("additions", 0),
+                "deletions": fp.get("deletions", 0),
+                "workAreas": fp.get("work_areas") or {},
+                "modules": fp.get("modules") or {},
+            }))
+        elif ptype == "github_contributor_activity" and dev_act.get("by_author"):
+            seen.add(ptype)
+            out.append(ChatPresentation(type="github_contributor_activity", data={
+                "contributors": dev_act["by_author"],
+                "activeDaysCount": dev_act.get("active_days_count", 0),
+            }))
+        elif ptype == "combined_feature_activity" and isinstance(combined_calc.get("feature_summary"), dict):
+            seen.add(ptype)
+            out.append(ChatPresentation(type="combined_feature_activity", data=combined_calc["feature_summary"]))
     return out
 
 
@@ -431,23 +678,34 @@ def verify_citations_node(state: ChatState) -> dict[str, Any]:
         doc_drafts=state.get("draft_document_citations") or [],
         ctx_drafts=state.get("draft_context_citations") or [],
         jira_issue_keys=state.get("draft_jira_issue_keys") or [],
+        github_pr_refs=state.get("draft_github_pr_refs") or [],
+        github_commit_refs=state.get("draft_github_commit_refs") or [],
         retrieved_documents=state.get("retrieved_documents") or [],
         retrieved_jira_issues=state.get("jira_issues") or [],
         retrieved_worklogs=state.get("jira_worklogs") or [],
         retrieved_changelogs=state.get("jira_changelogs") or [],
+        retrieved_github_prs=state.get("github_prs") or [],
+        retrieved_github_commits=state.get("github_commits") or [],
+        retrieved_github_reviews=state.get("github_reviews") or {},
         analysis_context=state["analysis_context"],
     )
     presentation = _build_presentation(
         state.get("requested_visualizations") or [],
         state.get("jira_issues") or [],
         state.get("jira_calc_results") or {},
+        prs=state.get("github_prs") or [],
+        commits=state.get("github_commits") or [],
+        gh_calc=state.get("github_calc_results") or {},
+        combined_calc=state.get("combined_calc_results") or {},
+        gh_truncated=bool(state.get("github_truncated", False)),
     )
 
     sources = set(state.get("required_sources") or [])
     llm_sufficient = bool(state.get("has_sufficient_evidence", False))
     jira_status = state.get("jira_status") or "empty"
+    gh_status = state.get("github_status") or "empty"
 
-    if "document" in sources and "jira" not in sources and "analysis" not in sources:
+    if "document" in sources and "jira" not in sources and "github" not in sources and "analysis" not in sources:
         if ver.verified_doc_count == 0:
             warning = state.get("retrieval_warning")
             fallback_msg = (
@@ -512,7 +770,30 @@ def verify_citations_node(state: ChatState) -> dict[str, Any]:
             "grounding_status": "INSUFFICIENT_EVIDENCE",
         }
 
-    if "jira" in sources and not (state.get("jira_issues") or []) and "analysis" not in sources and "document" not in sources:
+    if "github" in sources and gh_status in ("unavailable", "error"):
+        if "analysis" not in sources and "document" not in sources and "jira" not in sources:
+            reason = state.get("github_unavailable_reason") or "GitHub 저장소 조회에 실패해 개발 활동을 확인할 수 없어요."
+            return {
+                "answer": f"GitHub 연동 정보를 확인하는 중 문제가 생겨 개발 활동을 안내해 드릴 수 없어요.\n\n({reason})",
+                "citations": ver.citations,
+                "presentation": [],
+                "grounding_status": "INSUFFICIENT_EVIDENCE",
+            }
+        # 다른 출처가 성공한 복합 질의에서는 확인된 출처 근거는 유지하되 INSUFFICIENT_EVIDENCE로 표시
+        return {
+            "citations": ver.citations,
+            "presentation": [p for p in presentation if not p.type.startswith("github_") and p.type != "combined_feature_activity"],
+            "grounding_status": "INSUFFICIENT_EVIDENCE",
+        }
+
+    if "jira" in sources and not (state.get("jira_issues") or []) and "analysis" not in sources and "document" not in sources and "github" not in sources:
+        return {
+            "citations": ver.citations,
+            "presentation": [],
+            "grounding_status": "INSUFFICIENT_EVIDENCE",
+        }
+
+    if "github" in sources and not (state.get("github_repos") or state.get("github_prs") or state.get("github_commits")) and "analysis" not in sources and "document" not in sources and "jira" not in sources:
         return {
             "citations": ver.citations,
             "presentation": [],
@@ -531,13 +812,14 @@ def handle_out_of_scope_node(state: ChatState) -> dict[str, Any]:
     return {
         "answer": (
             f"지금은 **{cr_label}**의 핵심 내용, 계약 범위 판단 이유, 담당자 확정 판단, 예상 공수·견적, "
-            f"연결된 계약 문서, 그리고 Jira 작업 진행 현황을 쉽게 풀어서 설명해 드릴 수 있어요.\n\n"
-            f"데이터나 Jira 이슈를 직접 수정하거나 이 변경 요청과 관련 없는 작업은 아직 지원하지 않아요."
+            f"연결된 계약 문서, 그리고 Jira·GitHub 개발 진행 현황을 쉽게 풀어서 설명해 드릴 수 있어요.\n\n"
+            f"데이터나 Jira·GitHub 상태를 직접 수정하거나 이 변경 요청과 관련 없는 작업은 아직 지원하지 않아요."
         ),
         "citations": [],
         "presentation": [],
         "used_analysis": False,
         "used_document_search": False,
         "used_jira": False,
+        "used_github": False,
         "grounding_status": "OUT_OF_SCOPE",
     }
