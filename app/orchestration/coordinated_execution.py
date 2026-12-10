@@ -48,8 +48,16 @@ class CoordinatedAgentRunner:
                 output.meta.result_id = result_id
             payload = to_commit_payload(output)
         except Exception as error:
-            from app.tools.impact_workbook import ImpactWorkbookMissing
-            error_code = 'IMPACT_WORKBOOK_MISSING' if isinstance(error, ImpactWorkbookMissing) else 'TOOL_EXECUTION_FAILED'
+            from app.tools.impact_workbook import ImpactWorkbookChanged, ImpactWorkbookMissing
+            # WorkflowConflict can wrap a source change during draft validation.
+            cause = error
+            seen = set()
+            while cause.__cause__ is not None and id(cause) not in seen:
+                seen.add(id(cause))
+                cause = cause.__cause__
+            error_code = ('IMPACT_WORKBOOK_MISSING' if isinstance(cause, ImpactWorkbookMissing)
+                          else 'IMPACT_WORKBOOK_CHANGED' if isinstance(cause, ImpactWorkbookChanged)
+                          else 'TOOL_EXECUTION_FAILED')
             current = self.state.get_state(run_id)
             self._write(self.state.commit_result, FencedCommit(
                 run_id=run_id, agent_type=agent_type, expected_state_revision=current.state_revision,

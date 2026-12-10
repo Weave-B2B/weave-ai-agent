@@ -31,6 +31,10 @@ class ImpactWorkbookMissing(BackendCalcError):
     """등록된 일정·공수 원본 객체가 저장소에 없는 경우."""
 
 
+class ImpactWorkbookChanged(ToolInputError):
+    """고정된 일정·공수 원본과 현재 승인된 원본이 다른 경우."""
+
+
 def _xml(data):
     if len(data) > 4_194_304 or b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
         raise ToolInputError('허용되지 않는 엑셀 XML입니다.')
@@ -224,7 +228,7 @@ def load_workbook(project_id: str, *, expected_source=_UNPINNED):
         expected = expected_source or {}
         if ((source or {}).get('documentVersionId') != expected.get('document_version_id')
                 or (source or {}).get('sha256') != expected.get('sha256')):
-            raise ToolInputError('고정한 일정·공수 자료가 변경되었습니다. 최신 자료로 재산정해주세요.')
+            raise ImpactWorkbookChanged('고정한 일정·공수 자료가 변경되었습니다. 최신 자료로 재산정해주세요.')
     if source is None: return None
     from app.core.config import settings
     from app.indexing.objects import S3Store
@@ -260,4 +264,4 @@ def assert_workbook_current(output):
     source = current_source(project_id)
     expected = (reference or {}).get('source') or {}
     if (source or {}).get('documentVersionId') != expected.get('documentVersionId') or (source or {}).get('sha256') != expected.get('sha256'):
-        raise ToolInputError('일정·공수 자료가 변경되었습니다. 재산정 후 검토해주세요.')
+        raise ImpactWorkbookChanged('일정·공수 자료가 변경되었습니다. 재산정 후 검토해주세요.')
