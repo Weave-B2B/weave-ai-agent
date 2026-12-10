@@ -47,16 +47,16 @@ LangGraph Chat Workflow (app/agents/chat/workflow.py)
 
 ---
 
-## 4. 후속 고도화 로드맵 (Phase 2 ~ 4 — 미구현 설계)
+## 4. 전체 개발 로드맵 (Phase 1 ~ Phase 5)
 
-### Phase 2. Conversational Advanced RAG 고도화
-- **Query Rewriting & Decomposition**: `route_and_resolve` 노드를 확장해 복합 질문을 하위 검색 질의로 분해하고, 검색 결과 충분성 평가 노드를 Conditional Edge로 추가한다.
-- **Cross-Encoder Reranking & Context Compression**: Hybrid RRF 상위 후보(예: top 20)에 대해 Reranker를 적용한 뒤 답변 생성 노드에 압축 전달한다.
-- **정량 평가 및 LLMOps**: Ragas 기반 Retrieval/Answer 평가셋 및 LLM-as-a-Judge 파이프라인, 프롬프트 버전 관리, SSE 스트리밍 응답(`text/event-stream`)을 도입한다.
+- **Phase 1**: Basic Conversational RAG 및 Zipper AI 답변 UX *(완료)*
+- **Phase 2-1**: Jira Tool Integration 및 Multi-source Agentic Workflow *(이번 구현)*
+- **Phase 2-2**: GitHub Tool Integration 및 Jira·GitHub 데이터 연결 *(예정)*
+- **Phase 3**: Conversational Advanced RAG (Reranking, Ragas 평가) 및 통합 성능 평가 *(예정)*
+- **Phase 4**: Knowledge Graph / GraphRAG *(예정)*
+- **Phase 5**: Historical Effort Estimation 및 Agent 3 공수 산정 고도화 *(예정)*
 
-### Phase 3. Knowledge Graph 및 GraphRAG
-- `ChangeRequest → RequestItem → ScopeJudgment → ContractClause/DocumentChunk`, `RequestItem → WorkTask → EstimateLine` 도메인 관계를 모델링한다.
-- 단순 SQL JOIN으로 해결 가능한 단일 CR 질의와 다중 홉 관계 추론이 필요한 질의를 구분하여, 실익이 검증된 영역에 한해 Neo4j / GraphRAG 연동을 검토한다.
-
-### Phase 4. 실행형 AI 챗봇 확장
-- Jira/GitHub 실시간 조사, 다중 CR/프로젝트 단위 검색, 공수 재산정 및 Agent/Supervisor 재실행 등 쓰기 작업은 별도 Tool Calling 및 Human-in-the-loop 승인 흐름 설계 후 도입한다.
+### Phase 2-1: Jira Tool Integration 및 Multi-source Agentic Workflow
+- 기존 `WorkActivityTools` 4종(`search_jira_issues`, `get_jira_issue`, `get_epic_progress`, `list_project_components`)과 신규 Jira 조회 4종(`get_jira_worklogs`, `get_jira_changelog`, `get_related_issues`, `list_jira_issues`) 및 결정론적 계산 3종(`calculate_issue_effort`, `calculate_issue_progress`, `calculate_cycle_time`)을 연결한다.
+- 고정 Route 대신 `required_sources`(`analysis`, `document`, `jira`) 기반 Multi-source Planner 및 Dynamic Tool Calling 루프(호출 예산·반복 상한 제어)를 적용한다.
+- 향후 `github` 소스를 추가할 수 있도록 Source Registry 및 `presentation` 스키마를 확장 가능하게 유지한다.

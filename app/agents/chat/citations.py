@@ -1,4 +1,4 @@
-"""Citation verification reusing existing verify_quote and context allowlists."""
+"""Citation verification reusing existing verify_quote, context allowlists, and retrieved Jira issues."""
 
 from __future__ import annotations
 
@@ -20,21 +20,29 @@ class CitationVerificationResult:
     verified_doc_count: int
     rejected_doc_count: int
     verified_context_count: int
+    verified_jira_count: int
+    rejected_jira_count: int
 
 
 def verify_and_build_citations(
     *,
     doc_drafts: list[DocumentCitationDraft],
     ctx_drafts: list[ContextCitationDraft],
+    jira_issue_keys: list[str] | None = None,
     retrieved_documents: list[dict[str, Any]],
+    retrieved_jira_issues: list[dict[str, Any]] | None = None,
+    retrieved_worklogs: list[dict[str, Any]] | None = None,
+    retrieved_changelogs: list[dict[str, Any]] | None = None,
     analysis_context: ChatAnalysisContext,
 ) -> CitationVerificationResult:
-    """Validate document quotes via verify_quote separately from context ID allowlist checks."""
+    """Validate document quotes, analysis IDs, and Jira issue keys against retrieved data."""
     citations: list[ChatCitation] = []
     seen_keys: set[tuple[str, str, str]] = set()
     verified_doc_count = 0
     rejected_doc_count = 0
     verified_context_count = 0
+    verified_jira_count = 0
+    rejected_jira_count = 0
 
     retrieved_map = {
         (str(doc["doc_id"]), str(doc["section_id"])): doc
@@ -109,9 +117,63 @@ def verify_and_build_citations(
             )
         )
 
+    # Verify Jira citations strictly against retrieved issues
+    jira_by_key = {str(i["key"]): i for i in (retrieved_jira_issues or []) if i.get("key")}
+    worklog_keys = {str(w["issue_key"]) for w in (retrieved_worklogs or []) if w.get("issue_key")}
+    changelog_keys = {str(c["issue_key"]) for c in (retrieved_changelogs or []) if c.get("issue_key")}
+
+    requested_keys = list(jira_issue_keys or [])
+    for ikey in requested_keys:
+        issue = jira_by_key.get(ikey)
+        if issue is None:
+            rejected_jira_count += 1
+            continue
+        dedupe = ("JIRA_ISSUE", ikey, "")
+        if dedupe in seen_keys:
+            continue
+        seen_keys.add(dedupe)
+        verified_jira_count += 1
+        citations.append(
+            ChatCitation(
+                source_type="JIRA_ISSUE",
+                reference_id=ikey,
+                label=f"{ikey} · {issue.get('title') or ''}".strip(" ·"),
+                url=issue.get("url"),
+                status=issue.get("status"),
+                assignee=issue.get("assignee"),
+                updated_at=issue.get("updated_at"),
+                issue_type=issue.get("issue_type"),
+                verified=True,
+            )
+        )
+        if ikey in worklog_keys and ("JIRA_WORKLOG", ikey, "") not in seen_keys:
+            seen_keys.add(("JIRA_WORKLOG", ikey, ""))
+            citations.append(
+                ChatCitation(
+                    source_type="JIRA_WORKLOG",
+                    reference_id=ikey,
+                    label=f"{ikey} Worklog 기록",
+                    url=issue.get("url"),
+                    verified=True,
+                )
+            )
+        if ikey in changelog_keys and ("JIRA_CHANGELOG", ikey, "") not in seen_keys:
+            seen_keys.add(("JIRA_CHANGELOG", ikey, ""))
+            citations.append(
+                ChatCitation(
+                    source_type="JIRA_CHANGELOG",
+                    reference_id=ikey,
+                    label=f"{ikey} 상태 변경 이력",
+                    url=issue.get("url"),
+                    verified=True,
+                )
+            )
+
     return CitationVerificationResult(
         citations=citations,
         verified_doc_count=verified_doc_count,
         rejected_doc_count=rejected_doc_count,
         verified_context_count=verified_context_count,
+        verified_jira_count=verified_jira_count,
+        rejected_jira_count=rejected_jira_count,
     )

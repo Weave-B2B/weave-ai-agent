@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
@@ -29,7 +29,6 @@ class ChatContextEvidence(_CamelModel):
     section_id: Optional[str] = None
     chunk_id: Optional[str] = None
     quote: Optional[str] = None
-    explanation: Optional[str] = None
     verified: Optional[bool] = None
 
 
@@ -95,13 +94,26 @@ class ChatAnswerRequest(_CamelModel):
     change_request_id: str
     review_version_id: Optional[str] = None
     baseline_id: Optional[str] = None
+    actor_member_id: Optional[str] = None
     question: str = Field(min_length=1, max_length=4000)
     conversation_history: list[ChatHistoryMessage] = Field(default_factory=list)
     analysis_context: ChatAnalysisContext = Field(default_factory=ChatAnalysisContext)
 
 
+CitationSourceType = Literal[
+    "DOCUMENT",
+    "ANALYSIS",
+    "ESTIMATE",
+    "JUDGMENT",
+    "JIRA_ISSUE",
+    "JIRA_WORKLOG",
+    "JIRA_CHANGELOG",
+    "CALCULATION",
+]
+
+
 class ChatCitation(_CamelModel):
-    source_type: Literal["DOCUMENT", "ANALYSIS", "ESTIMATE", "JUDGMENT"]
+    source_type: CitationSourceType
     document_id: Optional[str] = None
     document_title: Optional[str] = None
     document_version_id: Optional[str] = None
@@ -115,10 +127,30 @@ class ChatCitation(_CamelModel):
     verified: Optional[bool] = None
     reference_id: Optional[str] = None
     label: Optional[str] = None
+    url: Optional[str] = None
+    status: Optional[str] = None
+    assignee: Optional[str] = None
+    updated_at: Optional[str] = None
+    issue_type: Optional[str] = None
 
 
-ChatRoute = Literal["ANALYSIS_QA", "DOCUMENT_QA", "COMBINED_QA", "OUT_OF_SCOPE"]
+PresentationType = Literal[
+    "issue_progress",
+    "issue_table",
+    "effort_summary",
+    "effort_breakdown",
+    "issue_timeline",
+]
+
+
+class ChatPresentation(_CamelModel):
+    type: PresentationType
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+ChatRoute = Literal["ANALYSIS_QA", "DOCUMENT_QA", "COMBINED_QA", "JIRA_QA", "OUT_OF_SCOPE"]
 GroundingStatus = Literal["GROUNDED", "INSUFFICIENT_EVIDENCE", "OUT_OF_SCOPE"]
+DataSourceKind = Literal["analysis", "document", "jira"]
 
 
 class ChatAnswerResponse(_CamelModel):
@@ -126,31 +158,79 @@ class ChatAnswerResponse(_CamelModel):
     route: ChatRoute
     resolved_question: str
     citations: list[ChatCitation] = Field(default_factory=list)
+    presentation: list[ChatPresentation] = Field(default_factory=list)
+    required_sources: list[str] = Field(default_factory=list)
     used_analysis: bool = False
     used_document_search: bool = False
+    used_jira: bool = False
     grounding_status: GroundingStatus = "GROUNDED"
 
 
 # ---- Internal LLM Structured Outputs ----
 
-class RouteDecision(_StrictLlmOut):
+JiraToolName = Literal[
+    "search_jira_issues",
+    "get_jira_issue",
+    "get_epic_progress",
+    "list_project_components",
+    "get_jira_worklogs",
+    "get_jira_changelog",
+    "get_related_issues",
+    "list_jira_issues",
+    "calculate_issue_effort",
+    "calculate_issue_progress",
+    "calculate_cycle_time",
+]
+
+
+class JiraToolArgs(_StrictLlmOut):
+    query: Optional[str] = None
+    key: Optional[str] = None
+    epic_key: Optional[str] = None
+    status_category: Optional[Literal["todo", "in_progress", "done"]] = None
+    assignee: Optional[str] = None
+    component: Optional[str] = None
+    issue_type: Optional[str] = None
+    updated_since: Optional[str] = None
+    created_since: Optional[str] = None
+    limit: Optional[int] = None
+
+
+class JiraToolCall(_StrictLlmOut):
+    tool: JiraToolName
+    arguments: JiraToolArgs = Field(default_factory=JiraToolArgs)
+
+
+class QueryPlan(_StrictLlmOut):
     resolved_question: str = Field(description="대화 맥락을 반영해 대명사/생략을 보완한 명확한 단일 질문")
-    route: ChatRoute = Field(
-        description=(
-            "ANALYSIS_QA: 제공된 분석/판단/견적/원문 컨텍스트만으로 충분히 답변 가능; "
-            "DOCUMENT_QA: 계약서·요구사항 문서 추가 검색이 중심; "
-            "COMBINED_QA: 기존 분석 결과와 계약서 추가 검색이 모두 필요; "
-            "OUT_OF_SCOPE: 현재 변경 요청과 무관하거나 데이터 수정/외부 작업 요청"
-        )
+    required_sources: list[DataSourceKind] = Field(
+        default_factory=list,
+        description="질문 답변에 필요한 데이터 소스 목록(analysis, document, jira). 지원 범위 외면 빈 리스트",
     )
-    search_queries: list[str] = Field(
+    intent: str = Field(description="질문 의도 요약 (예: cr_summary, scope_reason, contract_clause, development_progress, effort_actual, delay_history, scope_vs_jira)")
+    out_of_scope: bool = Field(default=False, description="변경 요청과 무관한 잡담이나 쓰기/수정 요청이면 true")
+    doc_queries: list[str] = Field(
         default_factory=list,
         max_length=3,
-        description="DOCUMENT_QA 또는 COMBINED_QA일 때 사용할 한국어/영문 검색어 1~3개. ANALYSIS_QA/OUT_OF_SCOPE면 빈 리스트",
+        description="document 소스가 필요할 때 사용할 검색어 1~3개",
     )
     doc_types: list[Literal["contract", "sow", "functional_spec", "quote", "change_order"]] = Field(
         default_factory=list,
-        description="특정 문서 유형으로 좁힐 때만 지정. 전체 검색 시 빈 리스트",
+        description="특정 문서 유형으로 좁힐 때만 지정",
+    )
+    initial_jira_tools: list[JiraToolCall] = Field(
+        default_factory=list,
+        max_length=3,
+        description="jira 소스가 필요할 때 우선 호출할 도구 1~3개",
+    )
+
+
+class ToolStepDecision(_StrictLlmOut):
+    done: bool = Field(description="현재까지 조회된 Jira 데이터로 충분하면 true, 추가 조회/계산이 필요하면 false")
+    next_tools: list[JiraToolCall] = Field(
+        default_factory=list,
+        max_length=2,
+        description="done=false일 때 추가로 실행할 Jira 조회 또는 계산 도구 1~2개",
     )
 
 
@@ -171,7 +251,15 @@ class ContextCitationDraft(_StrictLlmOut):
 
 
 class AnswerDraft(_StrictLlmOut):
-    answer: str = Field(description="사용자에게 전달할 한국어 답변. 근거가 부족하면 확인할 수 없는 이유를 명확히 서술")
-    has_sufficient_evidence: bool = Field(description="질문에 답할 충분한 근거가 컨텍스트 또는 검색 문서에 있는지 여부")
+    answer: str = Field(description="사용자에게 전달할 친절한 해요체 Markdown 답변. 근거가 부족하면 확인할 수 없는 이유를 명확히 서술")
+    has_sufficient_evidence: bool = Field(description="질문에 답할 충분한 근거가 컨텍스트/검색 문서/Jira 조회 결과에 있는지 여부")
     document_citations: list[DocumentCitationDraft] = Field(default_factory=list)
     context_citations: list[ContextCitationDraft] = Field(default_factory=list)
+    jira_issue_keys: list[str] = Field(
+        default_factory=list,
+        description="답변에 근거로 인용할 실제 조회된 Jira 이슈 키 목록",
+    )
+    requested_visualizations: list[PresentationType] = Field(
+        default_factory=list,
+        description="답변과 함께 표시할 시각화 카드 유형(실제 수치가 있는 경우에만 선택)",
+    )

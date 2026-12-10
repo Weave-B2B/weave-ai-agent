@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import Field
 
 from app.integrations.work_activity.models import (
-    ActivitySource, Commit, JiraIssue, PullRequest, WorkActivitySnapshot,
+    ActivitySource, Commit, JiraChangelogEntry, JiraIssue, JiraRelatedIssues, JiraWorklog, PullRequest, WorkActivitySnapshot,
 )
 from schema.schemas import _M
 
@@ -65,6 +65,21 @@ class WorkActivitySource(ABC):
 
     def search_pull_requests(self, query: str, **kw) -> list[PullRequest]:
         raise WorkActivityError("unavailable", "GitHub 조회가 연결되지 않았습니다.")
+
+    def get_jira_worklogs(self, key: str) -> list[JiraWorklog]:
+        raise WorkActivityError("unavailable", "Jira Worklog 조회를 지원하지 않는 어댑터입니다.")
+
+    def get_jira_changelog(self, key: str) -> list[JiraChangelogEntry]:
+        raise WorkActivityError("unavailable", "Jira 변경 이력 조회를 지원하지 않는 어댑터입니다.")
+
+    def get_related_issues(self, key: str) -> JiraRelatedIssues:
+        raise WorkActivityError("unavailable", "Jira 연관 이슈 조회를 지원하지 않는 어댑터입니다.")
+
+    def list_jira_issues(self, *, assignee: str | None = None, status_category: StatusCategory | None = None,
+                         epic_key: str | None = None, component: str | None = None, issue_type: str | None = None,
+                         updated_since: str | None = None, created_since: str | None = None,
+                         limit: int = SEARCH_LIMIT) -> list[JiraIssue]:
+        raise WorkActivityError("unavailable", "Jira 조건 검색을 지원하지 않는 어댑터입니다.")
 
 
 def project_of(key: str) -> str:
@@ -165,6 +180,58 @@ class WorkActivityTools:
         self._spend()
         catalog = self.source.list_project_components()
         return catalog.model_copy(update={"epics": [e for e in catalog.epics if project_of(e.key) in self.source.jira_projects]})
+
+    def get_jira_worklogs(self, key: str) -> list[JiraWorklog]:
+        self._allowed_key(key)
+        self._spend()
+        return self.source.get_jira_worklogs(key)
+
+    def get_jira_changelog(self, key: str) -> list[JiraChangelogEntry]:
+        self._allowed_key(key)
+        self._spend()
+        return self.source.get_jira_changelog(key)
+
+    def get_related_issues(self, key: str) -> JiraRelatedIssues:
+        self._allowed_key(key)
+        self._spend()
+        related = self.source.get_related_issues(key)
+        allowed = set(self.source.jira_projects)
+        parent = related.parent if related.parent and project_of(related.parent.key) in allowed else None
+        subtasks = [s for s in related.subtasks if project_of(s.key) in allowed]
+        links = [l for l in related.links if project_of(l.issue.key) in allowed]
+        return JiraRelatedIssues(
+            source_issue_key=related.source_issue_key,
+            parent=parent,
+            subtasks=subtasks,
+            links=links,
+        )
+
+    def list_jira_issues(self, *, assignee: str | None = None, status_category: str | None = None,
+                         epic_key: str | None = None, component: str | None = None, issue_type: str | None = None,
+                         updated_since: str | None = None, created_since: str | None = None,
+                         limit: int = SEARCH_LIMIT) -> list[JiraIssue]:
+        if status_category not in (None, "todo", "in_progress", "done"):
+            raise WorkActivityError("invalid", "status_category는 todo·in_progress·done 중 하나입니다.")
+        if epic_key is not None:
+            self._allowed_key(epic_key)
+        for d in (updated_since, created_since):
+            if d is not None and not _DATE.match(d):
+                raise WorkActivityError("invalid", "날짜 필터는 YYYY-MM-DD 형식입니다.")
+        self._spend()
+        found = self.source.list_jira_issues(
+            assignee=assignee,
+            status_category=status_category,
+            epic_key=epic_key,
+            component=component,
+            issue_type=issue_type,
+            updated_since=updated_since,
+            created_since=created_since,
+            limit=max(1, min(int(limit or SEARCH_LIMIT), 20)),
+        )
+        found = [i for i in found if project_of(i.key) in self.source.jira_projects]
+        for issue in found:
+            self._seen.setdefault(issue.key, issue)
+        return found
 
     def keep(self, keys) -> list[str]:
         """검색으로 본 이슈 중 관련 있다고 고른 것을 스냅샷에 남긴다. 보지 않은 키는 무시한다."""

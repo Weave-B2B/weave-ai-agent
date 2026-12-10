@@ -1,16 +1,22 @@
-"""LangGraph workflow nodes for the Change Request AI Chatbot."""
+"""LangGraph workflow nodes for the Multi-source Zipper AI Chatbot."""
 
 from __future__ import annotations
 
+import concurrent.futures as cf
+import json
 from typing import Any
 
 from app.agents.chat.citations import verify_and_build_citations
-from app.agents.chat.prompts import ANSWER_SYSTEM, ROUTE_SYSTEM
+from app.agents.chat.jira_executor import run_jira_investigation
+from app.agents.chat.prompts import ANSWER_SYSTEM, PLANNER_SYSTEM
 from app.agents.chat.retriever import retrieve_baseline_documents
 from app.agents.chat.schemas import (
     AnswerDraft,
     ChatAnalysisContext,
-    RouteDecision,
+    ChatPresentation,
+    ChatRoute,
+    PresentationType,
+    QueryPlan,
 )
 from app.agents.chat.state import ChatState
 from app.llm.base import LlmClient
@@ -108,6 +114,21 @@ def _format_context(ctx: ChatAnalysisContext, state: ChatState) -> str:
     return "\n\n".join(parts)
 
 
+def _derive_legacy_route(sources: list[str], out_of_scope: bool) -> ChatRoute:
+    if out_of_scope or not sources:
+        return "OUT_OF_SCOPE"
+    s = set(sources)
+    if "jira" in s and "document" not in s and "analysis" not in s:
+        return "JIRA_QA"
+    if "document" in s and ("analysis" in s or "jira" in s):
+        return "COMBINED_QA"
+    if "jira" in s:
+        return "COMBINED_QA"
+    if "document" in s:
+        return "DOCUMENT_QA"
+    return "ANALYSIS_QA"
+
+
 def prepare_context_node(state: ChatState) -> dict[str, Any]:
     history_text = _format_history(state.get("conversation_history") or [])
     ctx = state["analysis_context"]
@@ -116,104 +137,273 @@ def prepare_context_node(state: ChatState) -> dict[str, Any]:
         "history_text": history_text,
         "context_text": context_text,
         "retrieved_documents": [],
+        "jira_issues": [],
+        "jira_worklogs": [],
+        "jira_changelogs": [],
+        "jira_related": [],
+        "jira_calc_results": {},
+        "jira_tool_logs": [],
         "citations": [],
+        "presentation": [],
     }
 
 
-def make_route_node(llm: LlmClient):
-    def route_and_resolve_node(state: ChatState) -> dict[str, Any]:
+def make_plan_query_node(llm: LlmClient):
+    def plan_query_node(state: ChatState) -> dict[str, Any]:
         user_prompt = (
             f"[최근 대화 이력]\n{state['history_text']}\n\n"
             f"[변경 요청 컨텍스트]\n{state['context_text']}\n\n"
             f"[현재 사용자 질문]\n{state['question']}"
         )
-        res = llm.complete_structured(
-            system=ROUTE_SYSTEM,
+        plan = llm.complete_structured(
+            system=PLANNER_SYSTEM,
             user=user_prompt,
-            schema=RouteDecision,
-            tool_name="route_chat_question",
-            max_tokens=512,
-        )
-        decision = res.parsed
+            schema=QueryPlan,
+            tool_name="plan_chat_query",
+            max_tokens=640,
+        ).parsed
+        sources = list(dict.fromkeys(plan.required_sources))
+        route = _derive_legacy_route(sources, plan.out_of_scope)
         return {
-            "resolved_question": decision.resolved_question or state["question"],
-            "route": decision.route,
-            "search_queries": list(decision.search_queries),
-            "doc_types": list(decision.doc_types),
+            "resolved_question": plan.resolved_question or state["question"],
+            "required_sources": sources,
+            "intent": plan.intent,
+            "out_of_scope": plan.out_of_scope,
+            "route": route,
+            "search_queries": list(plan.doc_queries),
+            "doc_types": list(plan.doc_types),
+            "initial_jira_tools": list(plan.initial_jira_tools),
         }
 
-    return route_and_resolve_node
+    return plan_query_node
 
 
-def retrieve_documents_node(state: ChatState) -> dict[str, Any]:
-    queries = state.get("search_queries") or [state.get("resolved_question") or state["question"]]
-    docs, warning = retrieve_baseline_documents(
-        project_id=state["project_id"],
-        baseline_id=state.get("baseline_id"),
-        queries=queries,
-        doc_types=state.get("doc_types") or None,
-    )
-    return {
-        "retrieved_documents": docs,
-        "retrieval_warning": warning,
-        "used_document_search": True,
-    }
+def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
+    def execute_sources_node(state: ChatState) -> dict[str, Any]:
+        sources = set(state.get("required_sources") or [])
+        need_doc = "document" in sources
+        need_jira = "jira" in sources
+
+        updates: dict[str, Any] = {}
+
+        def _run_doc():
+            queries = state.get("search_queries") or [state.get("resolved_question") or state["question"]]
+            return retrieve_baseline_documents(
+                project_id=state["project_id"],
+                baseline_id=state.get("baseline_id"),
+                queries=queries,
+                doc_types=state.get("doc_types") or None,
+            )
+
+        def _run_jira():
+            return run_jira_investigation(
+                project_id=state["project_id"],
+                actor_member_id=state.get("actor_member_id"),
+                resolved_question=state.get("resolved_question") or state["question"],
+                initial_tools=state.get("initial_jira_tools") or [],
+                llm=llm,
+                source_override=jira_source_override,
+            )
+
+        if need_doc and need_jira:
+            with cf.ThreadPoolExecutor(max_workers=2) as pool:
+                doc_fut = pool.submit(_run_doc)
+                jira_fut = pool.submit(_run_jira)
+                docs, warning = doc_fut.result()
+                jira_res = jira_fut.result()
+        elif need_doc:
+            docs, warning = _run_doc()
+            jira_res = None
+        elif need_jira:
+            docs, warning = [], None
+            jira_res = _run_jira()
+        else:
+            docs, warning = [], None
+            jira_res = None
+
+        if need_doc:
+            updates["retrieved_documents"] = docs
+            updates["retrieval_warning"] = warning
+            updates["used_document_search"] = True
+
+        if jira_res is not None:
+            updates["jira_unavailable_reason"] = jira_res.get("unavailable_reason")
+            updates["jira_issues"] = jira_res.get("issues") or []
+            updates["jira_worklogs"] = jira_res.get("worklogs") or []
+            updates["jira_changelogs"] = jira_res.get("changelogs") or []
+            updates["jira_related"] = jira_res.get("related") or []
+            updates["jira_calc_results"] = jira_res.get("calc_results") or {}
+            updates["jira_tool_logs"] = jira_res.get("tool_logs") or []
+            updates["used_jira"] = jira_res.get("unavailable_reason") is None
+
+        return updates
+
+    return execute_sources_node
+
+
+def _format_jira_for_prompt(state: ChatState) -> str:
+    if state.get("jira_unavailable_reason"):
+        return f"(Jira 조회 불가: {state['jira_unavailable_reason']})"
+    issues = state.get("jira_issues") or []
+    if not issues and not (state.get("jira_calc_results") or {}):
+        return "(조회된 관련 Jira 작업이 없습니다.)"
+
+    blocks: list[str] = []
+    if issues:
+        issue_lines = []
+        for i in issues[:15]:
+            issue_lines.append(
+                f"- {i.get('key')} | {i.get('title')} | 상태={i.get('status')}({i.get('status_category')}) | "
+                f"담당자={i.get('assignee') or '미배정'} | 유형={i.get('issue_type') or '-'} | "
+                f"업데이트={i.get('updated_at') or '-'} | 예상={i.get('original_estimate_hours')}h | "
+                f"잔여={i.get('remaining_estimate_hours')}h | 기록={i.get('time_spent_hours')}h"
+            )
+            if i.get("description"):
+                issue_lines.append(f"  설명: {str(i['description'])[:400]}")
+        blocks.append("[조회된 Jira 이슈]\n" + "\n".join(issue_lines))
+
+    worklogs = state.get("jira_worklogs") or []
+    if worklogs:
+        wl_lines = [
+            f"- {w.get('issue_key')} | 작업자={w.get('author') or '미지정'} | {w.get('time_spent_hours')}h | 시작={w.get('started_at') or '-'}"
+            for w in worklogs[:20]
+        ]
+        blocks.append("[Jira Worklog 기록]\n" + "\n".join(wl_lines))
+
+    changelogs = state.get("jira_changelogs") or []
+    if changelogs:
+        cl_lines = [
+            f"- {c.get('issue_key')} | {c.get('created_at')} | {c.get('field')}: {c.get('from_value')} -> {c.get('to_value')} ({c.get('author') or '-'})"
+            for c in changelogs[:20]
+        ]
+        blocks.append("[Jira 변경 이력]\n" + "\n".join(cl_lines))
+
+    calc = state.get("jira_calc_results") or {}
+    if calc:
+        blocks.append("[결정론적 집계 결과]\n" + json.dumps(calc, ensure_ascii=False))
+
+    return "\n\n".join(blocks)
 
 
 def make_generate_answer_node(llm: LlmClient):
     def generate_answer_node(state: ChatState) -> dict[str, Any]:
         retrieved = state.get("retrieved_documents") or []
         if retrieved:
-            doc_blocks = []
-            for d in retrieved:
-                doc_blocks.append(
-                    f"- doc_id={d['doc_id']} | section_id={d['section_id']} | 문서={d['document_title']} "
-                    f"(v{d.get('document_version_no') or '-'}, {d.get('page') or '-'}쪽) | 제목={d.get('heading') or '-'}\n"
-                    f"  원문:\n{d['text']}"
-                )
+            doc_blocks = [
+                f"- doc_id={d['doc_id']} | section_id={d['section_id']} | 문서={d['document_title']} "
+                f"(v{d.get('document_version_no') or '-'}, {d.get('page') or '-'}쪽) | 제목={d.get('heading') or '-'}\n"
+                f"  원문:\n{d['text']}"
+                for d in retrieved
+            ]
             docs_text = "\n\n".join(doc_blocks)
         else:
             docs_text = state.get("retrieval_warning") or "(추가 문서 검색 미실행)"
+
+        jira_text = _format_jira_for_prompt(state) if "jira" in (state.get("required_sources") or []) else "(Jira 조회 미실행)"
 
         user_prompt = (
             f"[최근 대화 이력]\n{state['history_text']}\n\n"
             f"[변경 요청 분석 컨텍스트]\n{state['context_text']}\n\n"
             f"[추가 검색된 문서]\n{docs_text}\n\n"
+            f"[Jira 작업 및 집계 결과]\n{jira_text}\n\n"
             f"[해석된 질문]\n{state.get('resolved_question') or state['question']}"
         )
-        res = llm.complete_structured(
+        draft = llm.complete_structured(
             system=ANSWER_SYSTEM,
             user=user_prompt,
             schema=AnswerDraft,
             tool_name="submit_chat_answer",
             max_tokens=2048,
-        )
-        draft = res.parsed
+        ).parsed
+        sources = set(state.get("required_sources") or [])
         return {
             "answer": draft.answer,
             "has_sufficient_evidence": draft.has_sufficient_evidence,
             "draft_document_citations": list(draft.document_citations),
             "draft_context_citations": list(draft.context_citations),
-            "used_analysis": state.get("route") in ("ANALYSIS_QA", "COMBINED_QA"),
+            "draft_jira_issue_keys": list(draft.jira_issue_keys),
+            "requested_visualizations": list(draft.requested_visualizations),
+            "used_analysis": "analysis" in sources,
             "used_document_search": bool(state.get("used_document_search", False)),
+            "used_jira": bool(state.get("used_jira", False)),
         }
 
     return generate_answer_node
+
+
+def _build_presentation(
+    requested: list[PresentationType],
+    issues: list[dict[str, Any]],
+    calc: dict[str, Any],
+) -> list[ChatPresentation]:
+    """Assemble verified visualization payloads strictly from retrieved/calculated data (never LLM numbers)."""
+    out: list[ChatPresentation] = []
+    seen: set[str] = set()
+    for ptype in requested:
+        if ptype in seen:
+            continue
+        if ptype == "issue_progress" and isinstance(calc.get("progress"), dict) and calc["progress"].get("total", 0) > 0:
+            seen.add(ptype)
+            out.append(ChatPresentation(type="issue_progress", data=calc["progress"]))
+        elif ptype == "issue_table" and issues:
+            seen.add(ptype)
+            rows = [
+                {
+                    "key": i.get("key"),
+                    "title": i.get("title"),
+                    "assignee": i.get("assignee") or "미배정",
+                    "status": i.get("status"),
+                    "statusCategory": i.get("status_category"),
+                    "url": i.get("url"),
+                }
+                for i in issues[:12]
+            ]
+            out.append(ChatPresentation(type="issue_table", data={"issues": rows, "total": len(issues)}))
+        elif ptype == "effort_summary" and isinstance(calc.get("effort"), dict):
+            seen.add(ptype)
+            out.append(ChatPresentation(type="effort_summary", data=calc["effort"]))
+        elif ptype == "effort_breakdown" and isinstance(calc.get("effort"), dict) and (
+            calc["effort"].get("by_assignee") or calc["effort"].get("by_component")
+        ):
+            seen.add(ptype)
+            out.append(
+                ChatPresentation(
+                    type="effort_breakdown",
+                    data={
+                        "byAssignee": calc["effort"].get("by_assignee") or {},
+                        "byComponent": calc["effort"].get("by_component") or {},
+                        "hoursPerMd": calc["effort"].get("hours_per_md", 8.0),
+                        "hasWorklogs": calc["effort"].get("has_worklogs", False),
+                    },
+                )
+            )
+        elif ptype == "issue_timeline" and isinstance(calc.get("cycle_time"), dict) and calc["cycle_time"].get("hasChangelog"):
+            seen.add(ptype)
+            out.append(ChatPresentation(type="issue_timeline", data=calc["cycle_time"]))
+    return out
 
 
 def verify_citations_node(state: ChatState) -> dict[str, Any]:
     ver = verify_and_build_citations(
         doc_drafts=state.get("draft_document_citations") or [],
         ctx_drafts=state.get("draft_context_citations") or [],
+        jira_issue_keys=state.get("draft_jira_issue_keys") or [],
         retrieved_documents=state.get("retrieved_documents") or [],
+        retrieved_jira_issues=state.get("jira_issues") or [],
+        retrieved_worklogs=state.get("jira_worklogs") or [],
+        retrieved_changelogs=state.get("jira_changelogs") or [],
         analysis_context=state["analysis_context"],
     )
-    route = state.get("route")
-    llm_sufficient = bool(state.get("has_sufficient_evidence", False))
-    answer = state.get("answer") or ""
+    presentation = _build_presentation(
+        state.get("requested_visualizations") or [],
+        state.get("jira_issues") or [],
+        state.get("jira_calc_results") or {},
+    )
 
-    if route == "DOCUMENT_QA":
-        # Document Q&A requires at least one quote verified against retrieved baseline docs.
+    sources = set(state.get("required_sources") or [])
+    llm_sufficient = bool(state.get("has_sufficient_evidence", False))
+
+    if "document" in sources and "jira" not in sources and "analysis" not in sources:
         if ver.verified_doc_count == 0:
             warning = state.get("retrieval_warning")
             fallback_msg = (
@@ -226,31 +416,53 @@ def verify_citations_node(state: ChatState) -> dict[str, Any]:
             return {
                 "answer": fallback_msg,
                 "citations": ver.citations,
+                "presentation": presentation,
                 "grounding_status": "INSUFFICIENT_EVIDENCE",
             }
-        grounding = "GROUNDED" if llm_sufficient else "INSUFFICIENT_EVIDENCE"
-        return {"citations": ver.citations, "grounding_status": grounding}
+        return {
+            "citations": ver.citations,
+            "presentation": presentation,
+            "grounding_status": "GROUNDED" if llm_sufficient else "INSUFFICIENT_EVIDENCE",
+        }
 
-    if route == "COMBINED_QA":
-        if ver.verified_doc_count == 0 and ver.rejected_doc_count > 0:
-            notice = "\n\n※ 참고로, 추가로 참조한 계약 문서는 원문 확인이 완료되지 않아 근거에서 제외했어요. 정확한 조항은 원본 문서를 함께 확인해 주세요."
-            return {
-                "answer": answer + notice,
-                "citations": ver.citations,
-                "grounding_status": "INSUFFICIENT_EVIDENCE",
-            }
-        if ver.verified_doc_count == 0 and ver.verified_context_count == 0:
-            return {"citations": ver.citations, "grounding_status": "INSUFFICIENT_EVIDENCE"}
-        grounding = "GROUNDED" if llm_sufficient else "INSUFFICIENT_EVIDENCE"
-        return {"citations": ver.citations, "grounding_status": grounding}
+    if "document" in sources and ver.verified_doc_count == 0:
+        warning = state.get("retrieval_warning")
+        if ver.verified_context_count > 0 or ver.verified_jira_count > 0:
+            safe_msg = (
+                "기존 분석 결과나 Jira 작업 현황에서 확인된 내용은 있지만, 추가로 확인하려던 계약·요구사항 문서에서는 "
+                "원문으로 검증된 조항을 찾지 못했어요.\n\n계약서 관련 판단은 원본 문서를 직접 확인해 주시는 것이 안전해요."
+            )
+        else:
+            safe_msg = (
+                "관련 자료를 함께 확인해 봤지만, 원문으로 검증된 계약 조항을 찾지 못해 "
+                "확정적으로 답변할 수 없어요.\n\n원본 계약서와 추가 합의서를 직접 확인해 주세요."
+            )
+        if warning:
+            safe_msg = f"{safe_msg}\n\n({warning})"
+        return {
+            "answer": safe_msg,
+            "citations": ver.citations,
+            "presentation": presentation,
+            "grounding_status": "INSUFFICIENT_EVIDENCE",
+        }
 
-    # ANALYSIS_QA: verify context existence separately from document quotes.
-    ctx = state["analysis_context"]
-    has_any_context = bool(ctx.original_text or ctx.items or ctx.estimate)
-    if not has_any_context or (not llm_sufficient and ver.verified_context_count == 0):
-        return {"citations": ver.citations, "grounding_status": "INSUFFICIENT_EVIDENCE"}
+    if "jira" in sources and state.get("jira_unavailable_reason") and "analysis" not in sources and "document" not in sources:
+        return {
+            "citations": ver.citations,
+            "presentation": [],
+            "grounding_status": "INSUFFICIENT_EVIDENCE",
+        }
+
+    if "jira" in sources and not (state.get("jira_issues") or []) and "analysis" not in sources and "document" not in sources:
+        return {
+            "citations": ver.citations,
+            "presentation": [],
+            "grounding_status": "INSUFFICIENT_EVIDENCE",
+        }
+
     return {
         "citations": ver.citations,
+        "presentation": presentation,
         "grounding_status": "GROUNDED" if llm_sufficient else "INSUFFICIENT_EVIDENCE",
     }
 
@@ -260,11 +472,13 @@ def handle_out_of_scope_node(state: ChatState) -> dict[str, Any]:
     return {
         "answer": (
             f"지금은 **{cr_label}**의 핵심 내용, 계약 범위 판단 이유, 담당자 확정 판단, 예상 공수·견적, "
-            f"그리고 연결된 계약 문서 내용을 쉽게 풀어서 설명해 드릴 수 있어요.\n\n"
-            f"데이터를 직접 수정하거나 이 변경 요청과 관련 없는 작업은 아직 지원하지 않아요."
+            f"연결된 계약 문서, 그리고 Jira 작업 진행 현황을 쉽게 풀어서 설명해 드릴 수 있어요.\n\n"
+            f"데이터나 Jira 이슈를 직접 수정하거나 이 변경 요청과 관련 없는 작업은 아직 지원하지 않아요."
         ),
         "citations": [],
+        "presentation": [],
         "used_analysis": False,
         "used_document_search": False,
+        "used_jira": False,
         "grounding_status": "OUT_OF_SCOPE",
     }

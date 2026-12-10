@@ -8,7 +8,9 @@ from pathlib import Path
 from app.integrations.work_activity.base import (
     EpicProgress, ProjectCatalog, WorkActivityError, WorkActivitySource, project_of,
 )
-from app.integrations.work_activity.models import Commit, JiraIssue, PullRequest
+from app.integrations.work_activity.models import (
+    Commit, JiraChangelogEntry, JiraIssue, JiraRelatedIssues, JiraWorklog, PullRequest, RelatedIssueLink,
+)
 
 DEFAULT_FIXTURE = Path(__file__).resolve().parents[3] / "data" / "work_activity" / "tripbranch-synthetic.json"
 
@@ -31,6 +33,8 @@ class FakeWorkActivitySource(WorkActivitySource):
         self.issues = {i["key"]: JiraIssue.model_validate(i) for i in data.get("issues", [])}
         self.pull_requests = [PullRequest.model_validate(p) for p in data.get("pull_requests", [])]
         self.commits = [Commit.model_validate(c) for c in data.get("commits", [])]
+        self.worklogs = [JiraWorklog.model_validate(w) for w in data.get("worklogs", [])]
+        self.changelogs = [JiraChangelogEntry.model_validate(c) for c in data.get("changelogs", [])]
 
     @staticmethod
     def _summary(issue: JiraIssue) -> JiraIssue:
@@ -77,3 +81,41 @@ class FakeWorkActivitySource(WorkActivitySource):
     def list_project_components(self):
         epics = [self._summary(i) for i in self.issues.values() if (i.issue_type or "").casefold() == "epic"]
         return ProjectCatalog(components=self.components, epics=epics)
+
+    def get_jira_worklogs(self, key: str) -> list[JiraWorklog]:
+        if project_of(key) not in self.jira_projects:
+            raise WorkActivityError("not_allowed", f"{key}는 조회를 허용한 Jira 프로젝트가 아닙니다.")
+        return [w for w in self.worklogs if w.issue_key == key]
+
+    def get_jira_changelog(self, key: str) -> list[JiraChangelogEntry]:
+        if project_of(key) not in self.jira_projects:
+            raise WorkActivityError("not_allowed", f"{key}는 조회를 허용한 Jira 프로젝트가 아닙니다.")
+        return [c for c in self.changelogs if c.issue_key == key]
+
+    def get_related_issues(self, key: str) -> JiraRelatedIssues:
+        issue = self.get_jira_issue(key)
+        parent = self._summary(self.issues[issue.parent_key]) if issue.parent_key and issue.parent_key in self.issues else None
+        subtasks = [self._summary(i) for i in self.issues.values() if i.parent_key == key]
+        links = [RelatedIssueLink(relation_type="relates to", issue=self._summary(self.issues[lk]))
+                 for lk in issue.linked_keys if lk in self.issues]
+        return JiraRelatedIssues(source_issue_key=key, parent=parent, subtasks=subtasks, links=links)
+
+    def list_jira_issues(self, *, assignee=None, status_category=None, epic_key=None, component=None,
+                         issue_type=None, updated_since=None, created_since=None, limit: int = 10) -> list[JiraIssue]:
+        out = []
+        for i in self.issues.values():
+            if assignee and assignee.casefold() not in (i.assignee or "").casefold():
+                continue
+            if status_category and i.status_category != status_category:
+                continue
+            if epic_key and i.parent_key != epic_key:
+                continue
+            if component and not any(component.casefold() == c.casefold() for c in i.components):
+                continue
+            if issue_type and (i.issue_type or "").casefold() != issue_type.casefold():
+                continue
+            if updated_since and (i.updated_at or "") < updated_since:
+                continue
+            out.append(self._summary(i))
+        out.sort(key=lambda i: i.updated_at or "", reverse=True)
+        return out[:limit]
