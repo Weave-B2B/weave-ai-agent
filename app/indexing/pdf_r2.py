@@ -16,7 +16,7 @@ from app.kb.vector_store import chunk_text
 
 from .page_quality import judge_page
 
-EXTRACTION_VERSION = "docling-luna-b1-v6"
+EXTRACTION_VERSION = "docling-luna-b1-v7"
 PDF_PAGE_RANGE = 2
 log = logging.getLogger(__name__)
 _pdf_lock = Lock()
@@ -204,6 +204,9 @@ def extract_pages(pdf: bytes, document_id: str, transcribe: Transcriber) -> tupl
     from .page_boundaries import ParsedPages
     from .parse_cleanup import clean_doc
     cleaned, _ = clean_doc(document_id, pages, source_lines)
+    # 정리 뒤에 넣는다: 정리 단계(잡음 제거)가 홀로 선 코드 줄을 지울 수 있다
+    for number, lines in source_lines.items():
+        cleaned[number - 1] = restore_heading_codes(cleaned[number - 1], lines)
     return ParsedPages(cleaned, pages.repairs, [d["page"] for d in decisions]), decisions
 
 
@@ -252,6 +255,40 @@ def _cells(line: str) -> list[str]:
 _SECTION_CODE = re.compile(r"^\s*([A-Z]{1,5}-(?:[A-Z]{1,3})?\d{1,3}[A-Z]?)\s*$")
 _MD_HEADING = re.compile(r"^(\s*#{1,6}\s+)(.+?)\s*$")
 _ARTICLE_TITLE = re.compile(r"^\s*(?:\*\*)?\s*제\s*\d+\s*조")
+
+
+_SOURCE_CODE_TAIL = re.compile(r"^(.+?)\s+([A-Z]{1,5}-(?:[A-Z]{1,3})?\d{1,3}[A-Z]?)\s*$")
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text.replace("*", ""))
+
+
+def restore_heading_codes(page: str, source_lines: list[str]) -> str:
+    """docling이 제목 오른쪽 끝 코드를 아예 버린 경우, 같은 쪽 PDF 텍스트층에서 되찾는다.
+    텍스트층 줄이 '제목 + 코드'이고 제목이 docling 제목과 (공백 무시) 같을 때만, 제목 다음 줄에 코드를 넣는다.
+    넣은 코드는 attach_section_codes가 제목에 붙인다. 코드가 이미 다음 줄에 있으면 손대지 않는다."""
+    tails = {}
+    for line in source_lines:
+        m = _SOURCE_CODE_TAIL.match(line)
+        if m:
+            tails.setdefault(_squash(m.group(1)), m.group(2))
+    if not tails:
+        return page
+    lines = page.split("\n")
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        out.append(line)
+        heading = _MD_HEADING.match(line)
+        if not heading:
+            continue
+        nxt = next((l for l in lines[i + 1:] if l.strip()), "")
+        if _SECTION_CODE.match(nxt):
+            continue
+        code = tails.get(_squash(heading.group(2)))
+        if code and f"[{code}]" not in heading.group(2) and f"({code})" not in heading.group(2):
+            out += ["", code]
+    return "\n".join(out)
 
 
 def attach_section_codes(page: str) -> str:
