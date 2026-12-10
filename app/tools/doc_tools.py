@@ -135,7 +135,8 @@ def vector_backend():
 @lru_cache(maxsize=512)
 def _query_vector(query: str) -> tuple[float, ...]:
     emb, _ = vector_backend()
-    return tuple(emb.embed([query])[0])
+    embed_query = getattr(emb, "embed_query", emb.embed)     # 질의용 임베딩을 따로 쓰는 모델(Cohere)은 그쪽으로
+    return tuple(embed_query([query])[0])
 
 
 def retrieval_label() -> str:
