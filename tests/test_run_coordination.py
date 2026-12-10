@@ -326,6 +326,33 @@ def test_missing_workbook_failure_persists_safe_code(flow):
     assert flow.client.get_state('run').status == 'FAILED'
 
 
+def test_changed_workbook_failure_persists_safe_code(flow):
+    from app.tools.impact_workbook import ImpactWorkbookChanged
+    runner = CoordinatedAgentRunner(flow.client)
+    def broken_worker():
+        raise ImpactWorkbookChanged('private detail')
+    with pytest.raises(ImpactWorkbookChanged):
+        runner.execute('run', 'agent1', broken_worker)
+    result = next(x['result_id'] for x in flow.client.history('run') if x['event'] == 'result_committed')
+    payload = flow.client.get_result('run', result).result_payload
+    assert payload['error']['code'] == 'IMPACT_WORKBOOK_CHANGED'
+    assert 'private detail' not in str(payload)
+
+
+def test_wrapped_workbook_change_has_recovery_code(flow):
+    from app.tools.impact_workbook import ImpactWorkbookChanged
+    runner = CoordinatedAgentRunner(flow.client)
+    def broken_worker():
+        try:
+            raise ImpactWorkbookChanged('private detail')
+        except ImpactWorkbookChanged as error:
+            raise RuntimeError('wrapped') from error
+    with pytest.raises(RuntimeError):
+        runner.execute('run', 'agent1', broken_worker)
+    result = next(x['result_id'] for x in flow.client.history('run') if x['event'] == 'result_committed')
+    assert flow.client.get_result('run', result).result_payload['error']['code'] == 'IMPACT_WORKBOOK_CHANGED'
+
+
 def test_final_review_rejects_document_from_old_scope_result(ready):
     f = ready
     payload = f.client.get_result("run", "a3").result_payload

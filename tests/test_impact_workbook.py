@@ -92,6 +92,13 @@ def test_load_checks_bytes_and_hash_without_embedding(monkeypatch):
     with pytest.raises(ToolInputError,match='해시'): load_workbook('project')
 
 
+def test_changed_pinned_workbook_has_specific_error(monkeypatch):
+    from app.tools import impact_workbook as m
+    monkeypatch.setattr(m, 'current_source', lambda _: {'documentVersionId': 'new', 'sha256': 'new-hash'})
+    with pytest.raises(m.ImpactWorkbookChanged):
+        m.load_workbook('project', expected_source={'document_version_id': 'old', 'sha256': 'old-hash'})
+
+
 @pytest.mark.parametrize('code, missing', [('NoSuchKey', True), ('AccessDenied', False)])
 def test_missing_workbook_is_distinguished_from_storage_failure(monkeypatch, code, missing):
     from botocore.exceptions import ClientError
