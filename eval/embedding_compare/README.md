@@ -153,7 +153,7 @@ python -m eval.embedding_compare.agent2_compare score           # 조항 기준�
 - **출력 위치:** `data/index/compare/a2packs/`에 저장되고 gitignore 대상이다. 하위 폴더는 kb·eval·idx·runs다.
 - **사례·정답:** 사례와 정답은 `agent2_compare.py`의 `CASES`에 있다.
 - **일부 설정만 실행:** `--configs`로 설정 이름을 지정한다. 예: `--configs embed-v4_0 lexical`.
-- **파서 비교:** `--parser v6` 또는 `--parser legacy`를 붙이면 같은 세트로 파서별 비교를 한다. 기본값은 v7이다. 먼저 `chunk --parser <파서>`로 청크를 만든다. 결과와 해석은 `docs/indexing/parser-chunking-adoption.md` 7.6에 있다.
+- **파서 비교:** `--parser v6` 또는 `--parser legacy`를 붙이면 같은 세트로 파서별 비교를 한다. 기본값은 v7이다. 먼저 `chunk --parser <파서>`로 청크를 만든다. 결과와 해석은 `docs/indexing/parser-chunking-adoption.md` 7.6에 있다. 스캔·2단 레이아웃 등 기존 파서가 약한 조건의 비교는 `parser_stress.py`로 하며, 결과는 같은 문서 7.7에 있다.
 - **기존 hard 세트로 비교:** 위 명령 대신 `python -m eval.run_eval agent2 --split hard`를 실행한다. 설정마다 `EMBED_PROVIDER`, `EMBED_MODEL`, `EMBED_INDEX_PATH`를 바꿔 준다.
 
 ### 조건
