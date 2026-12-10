@@ -2,12 +2,14 @@
 
     python -m eval.embedding_compare.embed_stress run --reps 2      # 색인 + 모델 7개(lexical 포함) × 반복
     python -m eval.embedding_compare.embed_stress score
+    python -m eval.embedding_compare.embed_stress run --mode vector --configs text-embedding-3-small   # 벡터 검색만
 
 조건
 - ① 문서 수 늘리기: parser_stress wide와 같은 KB(v7). 기준선마다 다른 프로젝트 문서 전부를 섞는다(청크 약 2천 개).
 - ② 바꿔 말한 질문: 조항 제목·핵심 단어를 거의 쓰지 않은 고객 말투 사례 13개(P-*)를 기존 28개 항목에 더한다.
   정답 라벨·근거 조항은 조항 원문으로 정했다(검수 전 초안). 정답은 채점에만 쓴다.
-검색은 모델마다 하이브리드(단어 + 해당 임베딩), lexical은 단어 검색만. 출력: data/index/compare/stress/embed_wide/
+검색은 모델마다 하이브리드(단어 + 해당 임베딩), lexical은 단어 검색만. --mode vector는 벡터 검색만(RETRIEVAL_MODE=vector).
+출력: data/index/compare/stress/embed_wide/ (벡터 검색만은 runs_vector/)
 """
 from __future__ import annotations
 
@@ -58,11 +60,15 @@ PARAPHRASE = [
 ]
 
 
-def setup() -> None:
+def setup(mode: str = "hybrid") -> None:
     ps.setup("wide", "v7")                     # wide KB 청크(chunks.json)를 만든다
     out = ps.ROOT_OUT / "embed_wide"
-    ac.OUT, ac.KB, ac.EVAL, ac.IDX, ac.RUNS = out, out / "kb", out / "eval", out / "idx", out / "runs"
+    ac.OUT, ac.KB, ac.EVAL, ac.IDX = out, out / "kb", out / "eval", out / "idx"
+    ac.RUNS = out / ("runs" if mode == "hybrid" else "runs_vector")
     ac.CASES = ac.CASES + PARAPHRASE
+    if mode == "vector":                       # 임베딩 설정은 그대로, 검색만 벡터로 바꾼다
+        env = ac._env
+        ac._env = lambda cfg: dict(env(cfg), RETRIEVAL_MODE="vector") if cfg else env(cfg)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,9 +76,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("cmd", choices=("run", "score"))
     ap.add_argument("--configs", nargs="*")
     ap.add_argument("--reps", type=int, default=2)
+    ap.add_argument("--mode", choices=("hybrid", "vector"), default="hybrid")
     a = ap.parse_args(argv)
-    setup()
-    names = a.configs or list(ac._configs())
+    setup(a.mode)
+    names = a.configs or [n for n in ac._configs() if a.mode == "hybrid" or ac._configs()[n] is not None]
     if a.cmd == "run":
         ac.build()
         ac.index([n for n in names if ac._configs()[n] is not None])
