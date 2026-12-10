@@ -24,6 +24,7 @@ from app.agents.base import AgentFailure
 from app.orchestration.coordinated_execution import CoordinatedAgentRunner
 from app.orchestration.decision import Decision, choose_action, InvalidDecision
 from app.orchestration.evidence import baseline_doc_titles, parse_basis_refs
+from app.orchestration.http_run_state import RunCalculationConfirmationRequired
 from app.orchestration.run_agent3_payload import Agent2RunOutput, Agent3RunOutput, Agent3Source
 from app.orchestration.run_coordination import (
     AnswerQuestion, FinalReviewDecision, PMQuestion, RequestFinalReview, ReviewBundle,
@@ -472,7 +473,10 @@ class RunSupervisorRuntime:
                 run = self._save(run, ready)
             target = ReviewBundle(result_ids={s: a.current_result_id for s, a in run.state.agents.items()},
                 document_fingerprint=payload_fingerprint({k: v.model_dump(mode="json") for k, v in a3.documents.items()}))
-            self.state.request_final_review(self._request(RequestFinalReview, run, bundle=target))
+            try:
+                self.state.request_final_review(self._request(RequestFinalReview, run, bundle=target))
+            except RunCalculationConfirmationRequired:
+                return _hold_draft("계산 정책과 경비를 확정한 뒤 AI 재분석을 진행해 주세요.")
             return {"status": "waiting_final_review", "run": self.state.get_coordinated_run(run_id)}
         if not ids:
             coord = run.coordination.model_copy(deep=True)

@@ -28,6 +28,14 @@ class RunRequestRejected(RunStateError):
     code = "RUN_REQUEST_REJECTED"
 
 
+class RunCalculationConfirmationRequired(RunRequestRejected):
+    """Final review requires a confirmed calculation policy and expenses."""
+    code = "ESTIMATE_CALCULATION_CONFIRMATION_REQUIRED"
+
+
+_LEGACY_CALCULATION_CONFIRMATION_MESSAGE = "계산 입력 오류: 계산 정책과 경비를 확정한 후 승인해주세요."
+
+
 class HttpRunStateClient:
     """Backend Run 상태 API 클라이언트. 행위자(actor)는 이 클라이언트가 대신하는 사용자의 company member ID다."""
 
@@ -168,6 +176,11 @@ def _map_error(resp: httpx.Response, run_id: Optional[str]) -> RunStateError:
         return InvalidStateTransition(message, run_id=run_id)
     if status in (401, 403):
         return RunAccessDenied(message or f"Backend 접근 거부 {status}", run_id=run_id)
+    if status == 400 and (
+        code == RunCalculationConfirmationRequired.code
+        or (code == "GLOBAL_INVALID_INPUT" and message == _LEGACY_CALCULATION_CONFIRMATION_MESSAGE)
+    ):
+        return RunCalculationConfirmationRequired(message, run_id=run_id)
     if status in (400, 413, 422):
         return RunRequestRejected(message or f"Backend 요청 거부 {status}", run_id=run_id)
     return RunStateError(message or f"Backend 응답 오류 {status} {code}", run_id=run_id)
