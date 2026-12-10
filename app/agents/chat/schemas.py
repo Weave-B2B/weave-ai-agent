@@ -193,6 +193,8 @@ class JiraToolArgs(_StrictLlmOut):
     issue_type: Optional[str] = None
     updated_since: Optional[str] = None
     created_since: Optional[str] = None
+    since: Optional[str] = None
+    until: Optional[str] = None
     limit: Optional[int] = None
 
 

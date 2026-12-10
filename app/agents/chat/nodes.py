@@ -143,6 +143,9 @@ def prepare_context_node(state: ChatState) -> dict[str, Any]:
         "jira_related": [],
         "jira_calc_results": {},
         "jira_tool_logs": [],
+        "jira_status": "empty",
+        "jira_partial_failures": [],
+        "jira_truncated": False,
         "citations": [],
         "presentation": [],
     }
@@ -227,6 +230,8 @@ def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
             updates["used_document_search"] = True
 
         if jira_res is not None:
+            jira_status = jira_res.get("status") or ("unavailable" if jira_res.get("unavailable_reason") else "ok")
+            updates["jira_status"] = jira_status
             updates["jira_unavailable_reason"] = jira_res.get("unavailable_reason")
             updates["jira_issues"] = jira_res.get("issues") or []
             updates["jira_worklogs"] = jira_res.get("worklogs") or []
@@ -234,7 +239,9 @@ def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
             updates["jira_related"] = jira_res.get("related") or []
             updates["jira_calc_results"] = jira_res.get("calc_results") or {}
             updates["jira_tool_logs"] = jira_res.get("tool_logs") or []
-            updates["used_jira"] = jira_res.get("unavailable_reason") is None
+            updates["jira_partial_failures"] = jira_res.get("partial_failures") or []
+            updates["jira_truncated"] = bool(jira_res.get("truncated", False))
+            updates["used_jira"] = jira_status not in ("unavailable", "error")
 
         return updates
 
@@ -242,13 +249,24 @@ def make_execute_sources_node(llm: LlmClient, jira_source_override=None):
 
 
 def _format_jira_for_prompt(state: ChatState) -> str:
-    if state.get("jira_unavailable_reason"):
-        return f"(Jira 조회 불가: {state['jira_unavailable_reason']})"
+    jira_status = state.get("jira_status") or "empty"
+    if state.get("jira_unavailable_reason") or jira_status in ("unavailable", "error"):
+        reason = state.get("jira_unavailable_reason") or "Jira 조회 중 오류가 발생했습니다."
+        return f"(Jira 조회 실패/불가 [{jira_status}]: {reason} — 확인되지 않은 개발 현황을 추측하지 마세요.)"
     issues = state.get("jira_issues") or []
-    if not issues and not (state.get("jira_calc_results") or {}):
+    related_list = state.get("jira_related") or []
+    if not issues and not related_list and not (state.get("jira_calc_results") or {}):
         return "(조회된 관련 Jira 작업이 없습니다.)"
 
     blocks: list[str] = []
+    if jira_status == "partial":
+        partial_notes: list[str] = []
+        if state.get("jira_truncated"):
+            partial_notes.append("조회 상한에 도달하여 전체 프로젝트가 아닌 일부 이슈/기록만 포함됨")
+        if state.get("jira_partial_failures"):
+            partial_notes.append(f"일부 도구 조회 실패 {len(state['jira_partial_failures'])}건 존재")
+        if partial_notes:
+            blocks.append("[Jira 조회 범위 제한 안내]\n- " + "\n- ".join(partial_notes))
     if issues:
         issue_lines = []
         for i in issues[:15]:
@@ -277,6 +295,31 @@ def _format_jira_for_prompt(state: ChatState) -> str:
             for c in changelogs[:20]
         ]
         blocks.append("[Jira 변경 이력]\n" + "\n".join(cl_lines))
+
+    if related_list:
+        rel_lines: list[str] = []
+        for rel in related_list:
+            root_key = rel.get("issue_key") or "-"
+            parent = rel.get("parent")
+            if isinstance(parent, dict) and parent.get("key"):
+                rel_lines.append(
+                    f"- {root_key}의 상위(parent): {parent.get('key')} | {parent.get('title')} | 상태={parent.get('status')}"
+                )
+            for sub in (rel.get("subtasks") or [])[:15]:
+                if isinstance(sub, dict) and sub.get("key"):
+                    rel_lines.append(
+                        f"- {root_key}의 하위(subtask): {sub.get('key')} | {sub.get('title')} | 상태={sub.get('status')}"
+                    )
+            for lnk in (rel.get("links") or [])[:15]:
+                if not isinstance(lnk, dict):
+                    continue
+                li = lnk.get("issue") or {}
+                if isinstance(li, dict) and li.get("key"):
+                    rel_lines.append(
+                        f"- {root_key}의 관계({lnk.get('relation') or 'related'}): {li.get('key')} | {li.get('title')} | 상태={li.get('status')}"
+                    )
+        if rel_lines:
+            blocks.append("[Jira 연관·선행·후행·차단 관계]\n" + "\n".join(rel_lines))
 
     calc = state.get("jira_calc_results") or {}
     if calc:
@@ -402,6 +445,7 @@ def verify_citations_node(state: ChatState) -> dict[str, Any]:
 
     sources = set(state.get("required_sources") or [])
     llm_sufficient = bool(state.get("has_sufficient_evidence", False))
+    jira_status = state.get("jira_status") or "empty"
 
     if "document" in sources and "jira" not in sources and "analysis" not in sources:
         if ver.verified_doc_count == 0:
@@ -427,15 +471,21 @@ def verify_citations_node(state: ChatState) -> dict[str, Any]:
 
     if "document" in sources and ver.verified_doc_count == 0:
         warning = state.get("retrieval_warning")
+        jira_note = ""
+        if "jira" in sources and jira_status in ("unavailable", "error"):
+            jira_note = "\n\n(또한 Jira 조회에 실패해 개발 현황은 확인하지 못했어요.)"
+            presentation = []
         if ver.verified_context_count > 0 or ver.verified_jira_count > 0:
             safe_msg = (
                 "기존 분석 결과나 Jira 작업 현황에서 확인된 내용은 있지만, 추가로 확인하려던 계약·요구사항 문서에서는 "
                 "원문으로 검증된 조항을 찾지 못했어요.\n\n계약서 관련 판단은 원본 문서를 직접 확인해 주시는 것이 안전해요."
+                + jira_note
             )
         else:
             safe_msg = (
                 "관련 자료를 함께 확인해 봤지만, 원문으로 검증된 계약 조항을 찾지 못해 "
                 "확정적으로 답변할 수 없어요.\n\n원본 계약서와 추가 합의서를 직접 확인해 주세요."
+                + jira_note
             )
         if warning:
             safe_msg = f"{safe_msg}\n\n({warning})"
@@ -446,7 +496,16 @@ def verify_citations_node(state: ChatState) -> dict[str, Any]:
             "grounding_status": "INSUFFICIENT_EVIDENCE",
         }
 
-    if "jira" in sources and state.get("jira_unavailable_reason") and "analysis" not in sources and "document" not in sources:
+    if "jira" in sources and jira_status in ("unavailable", "error"):
+        if "analysis" not in sources and "document" not in sources:
+            reason = state.get("jira_unavailable_reason") or "Jira 작업 조회에 실패해 현재 개발 현황을 확인할 수 없어요."
+            return {
+                "answer": f"Jira 연동 정보를 확인하는 중 문제가 생겨 현재 개발 현황을 안내해 드릴 수 없어요.\n\n({reason})",
+                "citations": ver.citations,
+                "presentation": [],
+                "grounding_status": "INSUFFICIENT_EVIDENCE",
+            }
+        # Combined query where document/analysis succeeded, but Jira failed: mark insufficient and drop Jira visuals
         return {
             "citations": ver.citations,
             "presentation": [],

@@ -57,6 +57,9 @@ class ChatState(TypedDict, total=False):
     jira_calc_results: dict[str, Any]
     jira_tool_logs: list[dict[str, Any]]
     jira_unavailable_reason: Optional[str]
+    jira_status: str
+    jira_partial_failures: list[dict[str, Any]]
+    jira_truncated: bool
 
     # Generation & verification
     answer: str

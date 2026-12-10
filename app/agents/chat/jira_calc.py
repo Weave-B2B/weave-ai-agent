@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time as dt_time
 from typing import Any, Optional
 
 from app.integrations.work_activity.models import JiraChangelogEntry, JiraIssue, JiraWorklog
@@ -33,23 +33,64 @@ def _round2(val: float) -> float:
     return round(val, 2)
 
 
+def _parse_bound(raw: Optional[str], *, end_of_day: bool = False) -> Optional[datetime]:
+    if not raw:
+        return None
+    s = raw.strip()
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        try:
+            d = datetime.fromisoformat(s).date()
+            return datetime.combine(d, dt_time.max if end_of_day else dt_time.min)
+        except ValueError:
+            return None
+    return _parse_iso(s)
+
+
+def _in_period(ts: Optional[str], since_dt: Optional[datetime], until_dt: Optional[datetime]) -> bool:
+    if since_dt is None and until_dt is None:
+        return True
+    dt = _parse_iso(ts)
+    if dt is None:
+        return False
+    # Normalize timezone awareness for comparison
+    dt_cmp = dt.replace(tzinfo=None)
+    if since_dt is not None and dt_cmp < since_dt.replace(tzinfo=None):
+        return False
+    if until_dt is not None and dt_cmp > until_dt.replace(tzinfo=None):
+        return False
+    return True
+
+
 def calculate_issue_effort(
     issues: list[JiraIssue],
     worklogs: list[JiraWorklog],
     *,
     hours_per_md: float = DEFAULT_HOURS_PER_MD,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    failed_issue_keys: Optional[list[str]] = None,
+    truncated_issue_keys: Optional[list[str]] = None,
 ) -> dict[str, Any]:
-    """Aggregate original, recorded (worklog), and remaining effort without parent/child double counting."""
+    """Aggregate original, recorded (worklog), and remaining effort without parent/child or worklog double counting."""
     unique_issues: dict[str, JiraIssue] = {i.key: i for i in issues}
     parent_keys_with_children = {
         i.parent_key for i in unique_issues.values() if i.parent_key and i.parent_key in unique_issues
     }
     leaf_issues = [i for k, i in unique_issues.items() if k not in parent_keys_with_children]
 
-    # Deduplicate worklogs by (issue_key, worklog_id or started_at+author+seconds)
+    since_dt = _parse_bound(since, end_of_day=False)
+    until_dt = _parse_bound(until, end_of_day=True)
+    failed_keys = sorted({k for k in (failed_issue_keys or []) if k})
+    truncated_keys = sorted({k for k in (truncated_issue_keys or []) if k})
+
+    # Filter strictly to worklogs belonging to target issues and optional period, then deduplicate
     seen_wl: set[tuple[str, str]] = set()
     deduped_wl: list[JiraWorklog] = []
     for w in worklogs:
+        if w.issue_key not in unique_issues:
+            continue
+        if not _in_period(w.started_at or w.created_at, since_dt, until_dt):
+            continue
         wid = w.worklog_id or f"{w.started_at}:{w.author}:{w.time_spent_seconds}"
         token = (w.issue_key, wid)
         if token in seen_wl:
@@ -66,6 +107,7 @@ def calculate_issue_effort(
     recorded_hours: Optional[float] = None
     by_assignee: dict[str, float] = {}
     by_component: dict[str, float] = {}
+    has_multi_component = any(len(i.components) > 1 for i in unique_issues.values())
 
     if has_worklogs:
         total_sec = sum(w.time_spent_seconds for w in deduped_wl)
@@ -78,7 +120,7 @@ def calculate_issue_effort(
             comps = issue.components if issue and issue.components else ["기타"]
             for c in comps:
                 by_component[c] = _round2(by_component.get(c, 0.0) + hrs)
-    else:
+    elif since_dt is None and until_dt is None and not failed_keys:
         # Check if issue-level time_spent_hours exists (still distinguish from worklog records)
         spent_vals = [i.time_spent_hours for i in leaf_issues if i.time_spent_hours is not None and i.time_spent_hours > 0]
         if spent_vals:
@@ -91,10 +133,42 @@ def calculate_issue_effort(
         else None
     )
 
+    if failed_keys and len(failed_keys) >= len(unique_issues) and not has_worklogs:
+        worklog_status = "all_failed"
+    elif failed_keys or truncated_keys:
+        worklog_status = "partial_failure"
+    elif has_worklogs:
+        worklog_status = "ok"
+    else:
+        worklog_status = "empty"
+
+    note_parts: list[str] = []
+    if worklog_status == "all_failed":
+        note_parts.append("대상 이슈의 Worklog 조회에 실패하여 실제 작업시간을 확인할 수 없습니다.")
+    elif has_worklogs:
+        note_parts.append(f"1MD = {int(hours_per_md)}시간 기준, Worklog {len(deduped_wl)}건 집계")
+    else:
+        note_parts.append("직접 기록된 Worklog가 없어 실제 작업시간을 확정할 수 없습니다.")
+    if since or until:
+        note_parts.append(f"기간 필터({since or '~'} ~ {until or '현재'}) 적용")
+    if failed_keys:
+        note_parts.append(f"일부 이슈 Worklog 조회 실패({', '.join(failed_keys)})")
+    if truncated_keys:
+        note_parts.append(f"일부 이슈 Worklog 조회 상한 도달({', '.join(truncated_keys)})")
+    if has_multi_component and has_worklogs:
+        note_parts.append("다중 컴포넌트 이슈는 각 컴포넌트에 표시되나 총 기록 공수에는 1회만 합산됩니다.")
+
     return {
         "issue_keys": sorted(unique_issues.keys()),
         "worklog_count": len(deduped_wl),
         "has_worklogs": has_worklogs,
+        "worklogStatus": worklog_status,
+        "isPartial": bool(failed_keys or truncated_keys),
+        "failedIssueKeys": failed_keys,
+        "truncatedIssueKeys": truncated_keys,
+        "period": {"since": since, "until": until} if (since or until) else None,
+        "componentAttributionPolicy": "full_per_component",
+        "hasMultiComponentIssues": has_multi_component,
         "hours_per_md": hours_per_md,
         "original_estimate_hours": original_hours,
         "recorded_hours": recorded_hours,
@@ -103,11 +177,7 @@ def calculate_issue_effort(
         "variance_hours": variance_hours,
         "by_assignee": by_assignee,
         "by_component": by_component,
-        "note": (
-            f"1MD = {int(hours_per_md)}시간 기준, Worklog {len(deduped_wl)}건 집계"
-            if has_worklogs
-            else "직접 기록된 Worklog가 없어 실제 작업시간을 확정할 수 없습니다."
-        ),
+        "note": " · ".join(note_parts),
     }
 
 
@@ -115,6 +185,7 @@ def calculate_issue_progress(
     issues: list[JiraIssue],
     *,
     total_truncated: bool = False,
+    failed_count: int = 0,
 ) -> dict[str, Any]:
     """Calculate status counts and completion rate over retrieved issues."""
     unique = list({i.key: i for i in issues}.values())
@@ -124,20 +195,28 @@ def calculate_issue_progress(
     todo = sum(1 for i in unique if i.status_category == "todo")
     unknown = total - completed - in_progress - todo
     rate = round((completed / total) * 100.0, 1) if total > 0 else 0.0
+    is_partial = total_truncated or failed_count > 0
 
     by_assignee: dict[str, dict[str, int]] = {}
     by_component: dict[str, dict[str, int]] = {}
     for i in unique:
         a = i.assignee or "미배정"
-        bucket = by_assignee.setdefault(a, {"total": 0, "done": 0, "in_progress": 0, "todo": 0})
+        bucket = by_assignee.setdefault(a, {"total": 0, "done": 0, "in_progress": 0, "todo": 0, "unknown": 0})
         bucket["total"] += 1
-        if i.status_category in ("done", "in_progress", "todo"):
-            bucket[i.status_category] += 1
+        cat = i.status_category if i.status_category in ("done", "in_progress", "todo") else "unknown"
+        bucket[cat] += 1
         for c in (i.components or ["기타"]):
-            cb = by_component.setdefault(c, {"total": 0, "done": 0, "in_progress": 0, "todo": 0})
+            cb = by_component.setdefault(c, {"total": 0, "done": 0, "in_progress": 0, "todo": 0, "unknown": 0})
             cb["total"] += 1
-            if i.status_category in ("done", "in_progress", "todo"):
-                cb[i.status_category] += 1
+            cb[cat] += 1
+
+    scope_parts = [f"조회된 관련 이슈 {total}건 기준"]
+    if total_truncated:
+        scope_parts.append("상한 도달로 일부만 포함")
+    if failed_count > 0:
+        scope_parts.append(f"일부 조회 실패 {failed_count}건")
+    if unknown > 0:
+        scope_parts.append(f"상태 미확인 {unknown}건 포함")
 
     return {
         "total": total,
@@ -147,7 +226,9 @@ def calculate_issue_progress(
         "unknown": unknown,
         "completionRate": rate,
         "truncated": total_truncated,
-        "scopeLabel": f"조회된 관련 이슈 {total}건 기준" + (" (상한 도달로 일부만 포함)" if total_truncated else ""),
+        "partial": is_partial,
+        "failedCount": failed_count,
+        "scopeLabel": " · ".join(scope_parts),
         "byAssignee": by_assignee,
         "byComponent": by_component,
         "issueKeys": [i.key for i in unique],
@@ -217,8 +298,12 @@ def calculate_cycle_time(
             completed_at = None
         parsed_timeline.append((dt, from_cat, to_cat, ev))
 
+    effective_now = now
+    if effective_now is None and parsed_timeline and completed_at is None:
+        effective_now = datetime.now(parsed_timeline[-1][0].tzinfo)
+
     for idx, (dt, _, to_cat, _) in enumerate(parsed_timeline):
-        next_dt = parsed_timeline[idx + 1][0] if idx + 1 < len(parsed_timeline) else (now or dt)
+        next_dt = parsed_timeline[idx + 1][0] if idx + 1 < len(parsed_timeline) else (effective_now or dt)
         if next_dt < dt:
             continue
         delta_h = (next_dt - dt).total_seconds() / 3600.0
@@ -226,6 +311,13 @@ def calculate_cycle_time(
             in_progress_hours += delta_h
         elif to_cat == "review":
             review_hours += delta_h
+
+    current_stage = parsed_timeline[-1][2] if parsed_timeline else None
+    elapsed_current_stage_hours = (
+        _round2(max(0.0, ((effective_now or parsed_timeline[-1][0]) - parsed_timeline[-1][0]).total_seconds() / 3600.0))
+        if parsed_timeline and completed_at is None
+        else None
+    )
 
     cycle_hours = (
         _round2((completed_at - started_at).total_seconds() / 3600.0)
@@ -254,6 +346,8 @@ def calculate_cycle_time(
         "inProgressHours": _round2(in_progress_hours),
         "reviewHours": _round2(review_hours),
         "cycleTimeHours": cycle_hours,
+        "currentStage": current_stage,
+        "elapsedCurrentStageHours": elapsed_current_stage_hours,
         "reopened": reopened,
         "events": events_out[-20:],
         "note": "상태 변경 이력 기준 소요 시간이며 실제 투입 공수(MD)와는 다릅니다.",

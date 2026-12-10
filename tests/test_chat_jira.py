@@ -264,7 +264,6 @@ def test_combined_contract_and_jira_parallel_execution():
                         {"tool": "get_jira_issue", "arguments": {"key": "WEAVE-31"}},
                     ],
                 },
-                {"done": True, "next_tools": []},
                 {
                     "answer": "계약서 제1조상 별도 협의 대상이지만, Jira에서는 WEAVE-31 작업이 완료된 것으로 확인돼요.",
                     "has_sufficient_evidence": True,
@@ -294,3 +293,184 @@ def test_combined_contract_and_jira_parallel_execution():
         assert "JIRA_ISSUE" in source_types
     finally:
         loader.clear_remote()
+
+
+def test_effort_filters_out_other_issue_worklogs_and_supports_period():
+    issues = [
+        JiraIssue(key="WEAVE-31", title="API", status="완료", status_category="done", components=["BE", "AI"]),
+    ]
+    worklogs = [
+        JiraWorklog(issue_key="WEAVE-31", worklog_id="w1", author="김개발", started_at="2026-12-01T09:00:00+0900", time_spent_seconds=3600 * 4),
+        JiraWorklog(issue_key="WEAVE-31", worklog_id="w2", author="김개발", started_at="2026-12-08T09:00:00+0900", time_spent_seconds=3600 * 8),
+        # Different issue worklog must never be included
+        JiraWorklog(issue_key="WEAVE-99", worklog_id="w99", author="박타인", started_at="2026-12-08T10:00:00+0900", time_spent_seconds=3600 * 10),
+    ]
+    res_all = calculate_issue_effort(issues, worklogs)
+    assert res_all["recorded_hours"] == 12.0
+    assert res_all["worklog_count"] == 2
+    assert res_all["hasMultiComponentIssues"] is True
+    assert res_all["by_component"]["BE"] == 12.0
+    assert res_all["by_component"]["AI"] == 12.0
+
+    res_period = calculate_issue_effort(issues, worklogs, since="2026-12-05", until="2026-12-10")
+    assert res_period["recorded_hours"] == 8.0
+    assert res_period["worklog_count"] == 1
+    assert res_period["period"] == {"since": "2026-12-05", "until": "2026-12-10"}
+
+
+def test_select_issues_does_not_fallback_to_all_when_key_missing():
+    from app.agents.chat.jira_executor import JiraExecutionSession
+    from app.agents.chat.schemas import JiraToolArgs, JiraToolCall
+    from app.integrations.work_activity.base import WorkActivityTools
+
+    src = _fake_jira_source()
+    session = JiraExecutionSession(WorkActivityTools(src, budget=10))
+    session.execute_call(JiraToolCall(tool="get_jira_issue", arguments=JiraToolArgs(key="WEAVE-31")))
+    assert session._select_issues("WEAVE-999") == []
+
+    res = session.execute_call(JiraToolCall(tool="calculate_issue_effort", arguments=JiraToolArgs(key="WEAVE-999")))
+    assert res["status"] == "error"
+    assert res["error_code"] == "not_found"
+    assert "effort" not in session.calc_results
+
+
+def test_partial_worklog_failure_and_pagination_cap():
+    from app.agents.chat.jira_executor import JiraExecutionSession, WORKLOG_PAGE_CAP
+    from app.agents.chat.schemas import JiraToolArgs, JiraToolCall
+    from app.integrations.work_activity.base import WorkActivityError, WorkActivityTools
+
+    class _PartialFailSource(FakeWorkActivitySource):
+        def get_jira_worklogs(self, key: str):
+            if key == "WEAVE-32":
+                raise WorkActivityError("unavailable", "Worklog API 오류")
+            if key == "WEAVE-31":
+                return [
+                    JiraWorklog(issue_key="WEAVE-31", worklog_id=f"w-{i}", author="김개발", started_at="2026-12-01T09:00:00+0900", time_spent_seconds=3600)
+                    for i in range(WORKLOG_PAGE_CAP)
+                ]
+            return []
+
+    src = _PartialFailSource(
+        {
+            "jira_projects": ["WEAVE"],
+            "issues": [
+                {"key": "WEAVE-31", "title": "A", "status": "진행 중", "status_category": "in_progress"},
+                {"key": "WEAVE-32", "title": "B", "status": "할 일", "status_category": "todo"},
+            ],
+        }
+    )
+    session = JiraExecutionSession(WorkActivityTools(src, budget=12))
+    session.execute_call(JiraToolCall(tool="get_jira_issue", arguments=JiraToolArgs(key="WEAVE-31")))
+    session.execute_call(JiraToolCall(tool="get_jira_issue", arguments=JiraToolArgs(key="WEAVE-32")))
+    session.execute_call(JiraToolCall(tool="calculate_issue_effort", arguments=JiraToolArgs()))
+
+    eff = session.calc_results["effort"]
+    assert eff["worklogStatus"] == "partial_failure"
+    assert eff["isPartial"] is True
+    assert eff["failedIssueKeys"] == ["WEAVE-32"]
+    assert eff["truncatedIssueKeys"] == ["WEAVE-31"]
+    assert session.truncated is True
+
+
+def test_cycle_time_computes_elapsed_current_stage_for_in_progress():
+    from datetime import datetime, timezone, timedelta
+
+    kst = timezone(timedelta(hours=9))
+    entries = [
+        JiraChangelogEntry(issue_key="WEAVE-33", created_at="2026-12-01T09:00:00+0900", field="status", from_value="할 일", to_value="진행 중"),
+    ]
+    now = datetime(2026, 12, 2, 9, 0, 0, tzinfo=kst)
+    ct = calculate_cycle_time("WEAVE-33", entries, now=now)
+    assert ct["completedAt"] is None
+    assert ct["currentStage"] == "in_progress"
+    assert ct["elapsedCurrentStageHours"] == 24.0
+    assert ct["inProgressHours"] == 24.0
+
+
+def test_progress_tracks_unknown_separately_and_partial_flag():
+    issues = [
+        JiraIssue(key="WEAVE-1", title="1", status="완료", status_category="done"),
+        JiraIssue(key="WEAVE-2", title="2", status="미분류", status_category="unknown"),
+    ]
+    prog = calculate_issue_progress(issues, total_truncated=True, failed_count=1)
+    assert prog["completed"] == 1
+    assert prog["todo"] == 0
+    assert prog["unknown"] == 1
+    assert prog["partial"] is True
+    assert "상한 도달" in prog["scopeLabel"]
+    assert "상태 미확인 1건" in prog["scopeLabel"]
+
+
+def test_jira_failure_grounding_and_related_issues_context():
+    from app.integrations.work_activity.base import WorkActivityError
+
+    class _FailingSource(FakeWorkActivitySource):
+        def get_jira_issue(self, key: str):
+            raise WorkActivityError("unavailable", "Jira 서버 오류")
+
+    # 1. Jira-only failure must yield INSUFFICIENT_EVIDENCE and no presentations
+    llm_fail = FakeLlm(
+        responses=[
+            {
+                "resolved_question": "WEAVE-31 상태 알려줘",
+                "required_sources": ["jira"],
+                "intent": "issue_status",
+                "out_of_scope": False,
+                "doc_queries": [],
+                "doc_types": [],
+                "initial_jira_tools": [{"tool": "get_jira_issue", "arguments": {"key": "WEAVE-31"}}],
+            },
+            {
+                "answer": "잘못 추측한 상태",
+                "has_sufficient_evidence": True,
+                "document_citations": [],
+                "context_citations": [],
+                "jira_issue_keys": ["WEAVE-31"],
+                "requested_visualizations": ["issue_progress"],
+            },
+        ]
+    )
+    req = ChatAnswerRequest(
+        project_id="proj-1",
+        change_request_id="cr-1",
+        actor_member_id="member-1",
+        question="WEAVE-31 상태 알려줘",
+        analysis_context=ChatAnalysisContext(cr_number="CR-60"),
+    )
+    res_fail = run_chat_workflow(
+        req, llm_fail, jira_source_override=_FailingSource({"jira_projects": ["WEAVE"]})
+    )
+    assert res_fail.grounding_status == "INSUFFICIENT_EVIDENCE"
+    assert res_fail.presentation == []
+    assert "확인할 수 없" in res_fail.answer or "문제가 생겨" in res_fail.answer
+
+    # 2. Related issues (blocks / parent / subtask) are passed into answer prompt context
+    src = _fake_jira_source()
+    llm_rel = FakeLlm(
+        responses=[
+            {
+                "resolved_question": "WEAVE-31 연관/차단 작업 알려줘",
+                "required_sources": ["jira"],
+                "intent": "related_issues",
+                "out_of_scope": False,
+                "doc_queries": [],
+                "doc_types": [],
+                "initial_jira_tools": [{"tool": "get_related_issues", "arguments": {"key": "WEAVE-31"}}],
+            },
+            {
+                "answer": "WEAVE-31은 WEAVE-32를 차단(blocks)하고 있어요.",
+                "has_sufficient_evidence": True,
+                "document_citations": [],
+                "context_citations": [],
+                "jira_issue_keys": ["WEAVE-31", "WEAVE-32"],
+                "requested_visualizations": [],
+            },
+        ]
+    )
+    res_rel = run_chat_workflow(req, llm_rel, jira_source_override=src)
+    assert res_rel.grounding_status == "GROUNDED"
+    assert "WEAVE-32" in res_rel.answer
+    # Verify related block was included in the answer LLM user prompt
+    answer_call = llm_rel.calls[-1]
+    assert "연관·선행·후행·차단 관계" in answer_call["user"]
+    assert "상위(parent): WEAVE-30" in answer_call["user"]
