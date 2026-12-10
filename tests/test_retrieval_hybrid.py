@@ -105,8 +105,35 @@ def test_bedrock_titan_request():
     emb = BedrockEmbedder(model="amazon.titan-embed-text-v2:0", dim=1024, region="ap-northeast-2", client=c)
     assert emb.embed(["리뷰"]) == [[0.6, 0.8]]
     assert json.loads(c.kw["body"]) == {"inputText": "리뷰", "dimensions": 1024, "normalize": True}
+    assert emb.embed_query(["리뷰"]) == [[0.6, 0.8]]             # Titan은 질의·문서 구분 없음
     with pytest.raises(ValueError):
         BedrockEmbedder(model="cohere.embed-multilingual-v3", dim=1024, region="x", client=c)
+
+
+def test_bedrock_cohere_v4_request():
+    class Body:
+        def __init__(self, n):
+            self.n = n
+
+        def read(self):
+            return json.dumps({"embeddings": {"float": [[3, 4]] * self.n}})
+
+    class Client:
+        calls: list = []
+
+        def invoke_model(self, **kw):
+            self.calls.append(kw)
+            return {"body": Body(len(json.loads(kw["body"])["texts"]))}
+    c = Client()
+    emb = BedrockEmbedder(model="apac.cohere.embed-v4:0", dim=1024, region="ap-northeast-2", client=c)
+    assert emb.model_id == "bedrock:apac.cohere.embed-v4:0"
+    assert emb.embed(["a"] * 100) == [[0.6, 0.8]] * 100           # 96개씩 나눠 보낸다
+    bodies = [json.loads(k["body"]) for k in c.calls]
+    assert [len(b["texts"]) for b in bodies] == [96, 4]
+    assert bodies[0]["input_type"] == "search_document" and bodies[0]["output_dimension"] == 1024
+    assert c.calls[0]["modelId"] == "apac.cohere.embed-v4:0"
+    emb.embed_query(["q"])
+    assert json.loads(c.calls[-1]["body"])["input_type"] == "search_query"
 
 
 def test_factory_requires_settings(monkeypatch):
