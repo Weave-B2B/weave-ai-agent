@@ -146,3 +146,15 @@ def test_response_ignores_unknown_fields_but_request_stays_strict():
     assert snap.state_revision == 1
     with pytest.raises(ValidationError):
         StartAgentRequest(run_id="r", agent_type="agent1", expected_state_revision=0, operation_id="o", extra=1)
+
+
+@pytest.mark.parametrize("code", ["ESTIMATE_CALCULATION_CONFIRMATION_REQUIRED", "GLOBAL_INVALID_INPUT"])
+def test_calculation_confirmation_rejection_has_specific_type(code):
+    from app.orchestration.http_run_state import RunCalculationConfirmationRequired
+
+    with pytest.raises(RunCalculationConfirmationRequired) as caught:
+        error_client(400, {
+            "code": code,
+            "message": "계산 입력 오류: 계산 정책과 경비를 확정한 후 승인해주세요.",
+        }).get_state("run-1")
+    assert not caught.value.retryable
