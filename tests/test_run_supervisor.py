@@ -734,6 +734,49 @@ def test_backend_pm_edit_snapshot_regenerates_documents_without_estimation_call(
     assert after.review_bundle.document_fingerprint != before.review_bundle.document_fingerprint
 
 
+def test_final_review_waits_for_calculation_confirmation_without_retrying(setup, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.orchestration.http_run_state import RunCalculationConfirmationRequired
+    from app.orchestration.run_coordination import ResumeRun
+    from app.worker.jobs import orchestration_job
+    from test_worker import FakeSqs, Q, _msg, _worker
+
+    state, _, _, _ = setup
+    for _ in range(5):
+        runtime(setup).step("run-1")
+    attempts = []
+    request_final_review = state.request_final_review
+
+    def reject(request):
+        attempts.append(request)
+        raise RunCalculationConfirmationRequired("계산 정책과 경비를 확정해 주세요.", run_id="run-1")
+
+    monkeypatch.setattr(state, "request_final_review", reject)
+    rt = runtime(setup)
+
+    def services(_actor):
+        yield SimpleNamespace(runtime=rt)
+
+    monkeypatch.setattr("app.orchestration.services.build_run_supervisor_services", services)
+    sqs = FakeSqs()
+    worker = _worker(sqs, orchestration_job)
+    payload = {"runId": "run-1", "actorMemberId": "pm", "operationId": "first"}
+    worker.handle(Q, _msg(payload))
+
+    persisted = state.get_coordinated_run("run-1")
+    assert persisted.coordination.draft_ready is True
+    assert "계산 정책과 경비" in persisted.coordination.hold_reason
+    worker.handle(Q, _msg({**payload, "operationId": "already-queued"}, receipt="r2"))
+    assert sqs.deleted == ["r1", "r2"]
+    assert len(attempts) == 1
+
+    monkeypatch.setattr(state, "request_final_review", request_final_review)
+    state.resume_run(ResumeRun(run_id="run-1", resumed_by="pm", operation_id="resume",
+                              expected_state_revision=persisted.state.state_revision))
+    assert rt.run("run-1")["status"] == "waiting_final_review"
+
+
 @pytest.mark.parametrize("failure", ["missing", "policy", "amount", "unconfirmed"])
 def test_integrated_final_review_rechecks_calculation_snapshot(setup, monkeypatch, failure):
     from app.kb import loader
