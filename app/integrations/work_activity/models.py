@@ -81,6 +81,40 @@ class JiraIssue(_M):
         return [_clip(c, COMMENT_CHARS) for c in value[:MAX_COMMENTS]]
 
 
+class JiraWorklog(_M):
+    issue_key: str
+    worklog_id: str | None = None
+    author: str | None = None
+    started_at: str | None = None
+    time_spent_seconds: int = Field(0, ge=0)
+    time_spent_hours: float = Field(0.0, ge=0)
+    created_at: str | None = None
+    updated_at: str | None = None
+    comment: str | None = None
+
+
+class JiraChangelogEntry(_M):
+    issue_key: str
+    history_id: str | None = None
+    author: str | None = None
+    created_at: str | None = None
+    field: str
+    from_value: str | None = None
+    to_value: str | None = None
+
+
+class RelatedIssueLink(_M):
+    relation_type: str
+    issue: JiraIssue
+
+
+class JiraRelatedIssues(_M):
+    source_issue_key: str
+    parent: JiraIssue | None = None
+    subtasks: list[JiraIssue] = Field(default_factory=list)
+    links: list[RelatedIssueLink] = Field(default_factory=list)
+
+
 class PullRequest(_M):
     repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
     number: int = Field(gt=0)

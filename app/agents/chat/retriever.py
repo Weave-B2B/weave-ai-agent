@@ -27,12 +27,15 @@ def retrieve_baseline_documents(
     if not baseline_id:
         return [], "연결된 기준선(Baseline)이 없어 계약 문서를 검색할 수 없습니다."
 
-    # Refresh remote baseline snapshot when using backend KB so newly indexed docs/versions are reflected.
+    # Refresh remote baseline snapshot when using backend KB; never fall back to stale cached docs on refresh failure.
     if settings.kb_source == "backend" and backend_kb.is_backend_id(baseline_id):
         try:
-            refresh_remote(baseline_id)
+            refreshed = refresh_remote(baseline_id)
         except Exception as exc:
             log.warning("refresh_remote failed for baseline=%s: %s", baseline_id, exc)
+            return [], "최신 기준선 문서 정보를 불러오지 못해 오래된 캐시 대신 검색을 중단했어요. 잠시 후 다시 시도해 주세요."
+        if not refreshed:
+            return [], "최신 기준선 문서 정보를 확인하지 못해 검색을 중단했어요. 기준선 색인 상태를 확인해 주세요."
 
     baseline = baselines().get(baseline_id)
     if baseline is None:

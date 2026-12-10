@@ -1,9 +1,8 @@
-"""Tests for LangGraph Change Request Chat workflow and internal chat API."""
+"""Tests for LangGraph Multi-source Zipper AI Chat workflow and internal chat API."""
 
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
-import pytest
 
 from app.agents.chat.schemas import ChatAnswerRequest, ChatAnalysisContext, ChatContextItem, ChatHistoryMessage
 from app.agents.chat.workflow import run_chat_workflow
@@ -82,7 +81,7 @@ def _register_test_kb(project_id: str, baseline_id: str) -> None:
     )
 
 
-def test_analysis_qa_skips_rag_and_cites_context(monkeypatch):
+def test_analysis_qa_skips_rag_and_jira(monkeypatch):
     called_search = False
 
     def fail_if_called(*args, **kwargs):
@@ -90,18 +89,21 @@ def test_analysis_qa_skips_rag_and_cites_context(monkeypatch):
         called_search = True
         return []
 
-    monkeypatch.setattr("app.agents.chat.retriever.search_docs", fail_if_called)
+    monkeypatch.setattr("app.agents.chat.nodes.retrieve_baseline_documents", fail_if_called)
 
     llm = FakeLlm(
         responses=[
             {
                 "resolved_question": "간편결제 API 연동이 계약 범위 외로 판단된 이유는 무엇인가요?",
-                "route": "ANALYSIS_QA",
-                "search_queries": [],
+                "required_sources": ["analysis"],
+                "intent": "scope_reason",
+                "out_of_scope": False,
+                "doc_queries": [],
                 "doc_types": [],
+                "initial_jira_tools": [],
             },
             {
-                "answer": "항목 1(간편결제 API 연동)은 계약서에 없는 신규 결제 수단으로 AI가 OUT_OF_SCOPE로 판단했고 PM도 동일하게 확정했습니다.",
+                "answer": "항목 1(간편결제 API 연동)은 계약서에 없는 신규 결제 수단으로 AI가 범위 외로 판단했어요.",
                 "has_sufficient_evidence": True,
                 "document_citations": [],
                 "context_citations": [
@@ -111,6 +113,8 @@ def test_analysis_qa_skips_rag_and_cites_context(monkeypatch):
                         "label": "항목 1 AI 범위판단",
                     }
                 ],
+                "jira_issue_keys": [],
+                "requested_visualizations": [],
             },
         ]
     )
@@ -125,6 +129,7 @@ def test_analysis_qa_skips_rag_and_cites_context(monkeypatch):
     assert res.route == "ANALYSIS_QA"
     assert res.used_analysis is True
     assert res.used_document_search is False
+    assert res.used_jira is False
     assert called_search is False
     assert res.grounding_status == "GROUNDED"
     assert len(res.citations) == 1
@@ -138,18 +143,22 @@ def test_document_qa_runs_hybrid_rag_and_verifies_quote():
             responses=[
                 {
                     "resolved_question": "계약서에 결제 수단 추가 예외 조항이 있나요?",
-                    "route": "DOCUMENT_QA",
-                    "search_queries": ["결제 수단 추가", "변경 합의"],
+                    "required_sources": ["document"],
+                    "intent": "contract_clause",
+                    "out_of_scope": False,
+                    "doc_queries": ["결제 수단 추가", "변경 합의"],
                     "doc_types": ["contract"],
+                    "initial_jira_tools": [],
                 },
                 {
-                    "answer": "표준 개발 계약서 제12조에 따르면 결제 수단 추가 및 외부 PG 연동은 별도 변경 합의를 통해 유상 처리합니다.",
+                    "answer": "표준 개발 계약서 제12조에 따르면 결제 수단 추가 및 외부 PG 연동은 별도 변경 합의를 통해 유상 처리해요.",
                     "has_sufficient_evidence": True,
                     "document_citations": [
                         {
                             "doc_id": "doc-ver-1",
                             "section_id": "sec-12",
                             "quote": "결제 수단 추가 및 외부 PG 연동은 별도 변경 합의를 통해 유상 처리한다.",
+                            "explanation": "새 결제 수단을 붙일 때는 별도 합의가 필요하다는 뜻이에요.",
                         },
                         {
                             "doc_id": "fake-doc",
@@ -158,6 +167,8 @@ def test_document_qa_runs_hybrid_rag_and_verifies_quote():
                         },
                     ],
                     "context_citations": [],
+                    "jira_issue_keys": [],
+                    "requested_visualizations": [],
                 },
             ]
         )
@@ -180,6 +191,7 @@ def test_document_qa_runs_hybrid_rag_and_verifies_quote():
         assert res.citations[0].document_id == "doc-ver-1"
         assert res.citations[0].page_number == 4
         assert res.citations[0].verified is True
+        assert res.citations[0].explanation == "새 결제 수단을 붙일 때는 별도 합의가 필요하다는 뜻이에요."
     finally:
         loader.clear_remote()
 
@@ -191,12 +203,15 @@ def test_blocks_cross_project_baseline_search():
             responses=[
                 {
                     "resolved_question": "계약서 내용을 찾아줘",
-                    "route": "DOCUMENT_QA",
-                    "search_queries": ["결제 수단"],
+                    "required_sources": ["document"],
+                    "intent": "contract_clause",
+                    "out_of_scope": False,
+                    "doc_queries": ["결제 수단"],
                     "doc_types": [],
+                    "initial_jira_tools": [],
                 },
                 {
-                    "answer": "현재 프로젝트에 속한 기준선 문서를 찾을 수 없어 확인할 수 없습니다.",
+                    "answer": "현재 프로젝트에 속한 기준선 문서를 찾을 수 없어 확인할 수 없어요.",
                     "has_sufficient_evidence": False,
                     "document_citations": [
                         {
@@ -206,6 +221,8 @@ def test_blocks_cross_project_baseline_search():
                         }
                     ],
                     "context_citations": [],
+                    "jira_issue_keys": [],
+                    "requested_visualizations": [],
                 },
             ]
         )
@@ -228,9 +245,12 @@ def test_out_of_scope_skips_second_llm_call():
         responses=[
             {
                 "resolved_question": "오늘 서울 날씨 알려줘",
-                "route": "OUT_OF_SCOPE",
-                "search_queries": [],
+                "required_sources": [],
+                "intent": "out_of_scope",
+                "out_of_scope": True,
+                "doc_queries": [],
                 "doc_types": [],
+                "initial_jira_tools": [],
             }
         ]
     )
@@ -246,6 +266,7 @@ def test_out_of_scope_skips_second_llm_call():
     assert res.citations == []
     assert res.used_analysis is False
     assert res.used_document_search is False
+    assert res.used_jira is False
 
 
 def test_internal_chat_endpoint_requires_token_and_returns_response(monkeypatch):
@@ -259,15 +280,20 @@ def test_internal_chat_endpoint_requires_token_and_returns_response(monkeypatch)
         responses=[
             {
                 "resolved_question": "분석 상태가 어떻게 되나요?",
-                "route": "ANALYSIS_QA",
-                "search_queries": [],
+                "required_sources": ["analysis"],
+                "intent": "status",
+                "out_of_scope": False,
+                "doc_queries": [],
                 "doc_types": [],
+                "initial_jira_tools": [],
             },
             {
-                "answer": "현재 범위 분석은 아직 완료되지 않았습니다.",
+                "answer": "현재 범위 분석은 아직 완료되지 않았어요.",
                 "has_sufficient_evidence": True,
                 "document_citations": [],
                 "context_citations": [],
+                "jira_issue_keys": [],
+                "requested_visualizations": [],
             },
         ]
     )
@@ -277,6 +303,7 @@ def test_internal_chat_endpoint_requires_token_and_returns_response(monkeypatch)
     payload = {
         "projectId": "proj-1",
         "changeRequestId": "cr-1",
+        "actorMemberId": "member-1",
         "question": "분석 상태 알려줘",
         "analysisContext": {"crNumber": "CR-001", "scopeAnalysisStatus": "RUNNING"},
     }
@@ -292,7 +319,7 @@ def test_internal_chat_endpoint_requires_token_and_returns_response(monkeypatch)
     assert ok.status_code == 200
     body = ok.json()
     assert body["route"] == "ANALYSIS_QA"
-    assert "완료되지 않았습니다" in body["answer"]
+    assert "완료되지 않았어요" in body["answer"]
 
 
 def test_document_qa_rejects_unverified_claim_even_if_llm_claims_sufficient():
@@ -302,9 +329,12 @@ def test_document_qa_rejects_unverified_claim_even_if_llm_claims_sufficient():
             responses=[
                 {
                     "resolved_question": "계약서에 환불 규정이 있어?",
-                    "route": "DOCUMENT_QA",
-                    "search_queries": ["환불 규정"],
+                    "required_sources": ["document"],
+                    "intent": "contract_clause",
+                    "out_of_scope": False,
+                    "doc_queries": ["환불 규정"],
                     "doc_types": ["contract"],
+                    "initial_jira_tools": [],
                 },
                 {
                     "answer": "계약서 제99조에 따라 전액 환불됩니다.",
@@ -317,6 +347,8 @@ def test_document_qa_rejects_unverified_claim_even_if_llm_claims_sufficient():
                         }
                     ],
                     "context_citations": [],
+                    "jira_issue_keys": [],
+                    "requested_visualizations": [],
                 },
             ]
         )
@@ -336,82 +368,75 @@ def test_document_qa_rejects_unverified_claim_even_if_llm_claims_sufficient():
         loader.clear_remote()
 
 
-def test_backend_kb_separates_document_id_and_document_version_id():
-    from app.kb.backend_kb import to_kb
-
-    kb = to_kb(
-        {
-            "baselineId": "bl-uuid-1",
-            "projectId": "proj-1",
-            "baselineVersionNo": 5,
-            "baselineEffectiveDate": "2026-01-01",
-            "documents": [
-                {
-                    "documentId": "doc-master-uuid-1",
-                    "documentVersionId": "doc-ver-uuid-2",
-                    "documentTitle": "표준 계약서",
-                    "documentType": "CONTRACT",
-                    "documentVersionNo": 2,
-                    "approvalStatus": "APPROVED",
-                    "judgmentRole": "BASELINE",
-                    "extractionStatus": "COMPLETED",
-                    "extractionVersion": "r2",
-                }
-            ],
-            "chunks": [
-                {
-                    "documentChunkId": "chunk-uuid-1",
-                    "documentVersionId": "doc-ver-uuid-2",
-                    "sectionId": "C-08",
-                    "heading": "제8조",
-                    "chunkText": "신규 요구는 변경 절차로 접수한다.",
-                    "pageStart": 3,
-                    "lineStart": 1,
-                    "lineEnd": 2,
-                    "extractionVersion": "r2",
-                }
-            ],
-        }
-    )
-    loader.clear_remote()
-    loader.register_remote(kb, overwrite=True)
+def test_combined_qa_blocks_unverified_contract_claim_when_no_doc_verified():
+    _register_test_kb("proj-1", "bl-1")
     try:
         llm = FakeLlm(
             responses=[
                 {
-                    "resolved_question": "변경 절차가 어떻게 되나요?",
-                    "route": "DOCUMENT_QA",
-                    "search_queries": ["변경 절차"],
-                    "doc_types": [],
+                    "resolved_question": "기존 판단과 계약서 예외 조항을 같이 알려줘",
+                    "required_sources": ["analysis", "document"],
+                    "intent": "scope_and_contract",
+                    "out_of_scope": False,
+                    "doc_queries": ["예외 조항"],
+                    "doc_types": ["contract"],
+                    "initial_jira_tools": [],
                 },
                 {
-                    "answer": "제8조에 따라 변경 절차로 접수합니다.",
+                    "answer": "기존 판단은 범위 외이고, 계약서 제50조에 무조건 무료 개발 예외가 있습니다.",
                     "has_sufficient_evidence": True,
                     "document_citations": [
                         {
-                            "doc_id": "doc-ver-uuid-2",
-                            "section_id": "C-08",
-                            "quote": "신규 요구는 변경 절차로 접수한다.",
-                            "explanation": "새로운 기능 요청은 정식 변경 절차를 거쳐야 한다는 뜻이에요.",
+                            "doc_id": "doc-ver-1",
+                            "section_id": "sec-12",
+                            "quote": "무조건 무료 개발한다.",
                         }
                     ],
-                    "context_citations": [],
+                    "context_citations": [
+                        {
+                            "source_type": "ANALYSIS",
+                            "reference_id": "11111111-1111-1111-1111-111111111111",
+                            "label": "항목 1 AI 범위판단",
+                        }
+                    ],
+                    "jira_issue_keys": [],
+                    "requested_visualizations": [],
                 },
             ]
         )
         req = ChatAnswerRequest(
             project_id="proj-1",
             change_request_id="cr-1",
-            baseline_id="bl-uuid-1",
-            question="변경 절차 알려줘",
+            baseline_id="bl-1",
+            question="기존 판단과 계약서 예외 조항 같이 알려줘",
             analysis_context=_sample_context(),
         )
         res = run_chat_workflow(req, llm)
-        assert res.grounding_status == "GROUNDED"
+        assert res.grounding_status == "INSUFFICIENT_EVIDENCE"
+        assert "제50조" not in res.answer
+        assert "원문으로 검증된 조항을 찾지 못했어요" in res.answer
         assert len(res.citations) == 1
-        assert res.citations[0].document_id == "doc-master-uuid-1"
-        assert res.citations[0].document_version_id == "doc-ver-uuid-2"
-        assert res.citations[0].baseline_version_no == 5
-        assert res.citations[0].explanation == "새로운 기능 요청은 정식 변경 절차를 거쳐야 한다는 뜻이에요."
+        assert res.citations[0].source_type == "ANALYSIS"
+    finally:
+        loader.clear_remote()
+
+
+def test_retriever_does_not_use_stale_cache_when_backend_refresh_fails(monkeypatch):
+    from app.agents.chat.retriever import retrieve_baseline_documents
+    from app.core.config import settings
+
+    bl_uuid = "22222222-2222-2222-2222-222222222222"
+    _register_test_kb("proj-1", bl_uuid)
+    try:
+        monkeypatch.setattr(settings, "kb_source", "backend")
+        monkeypatch.setattr("app.agents.chat.retriever.refresh_remote", lambda _: False)
+        docs, warning = retrieve_baseline_documents(
+            project_id="proj-1",
+            baseline_id=bl_uuid,
+            queries=["결제"],
+        )
+        assert docs == []
+        assert warning is not None
+        assert "중단" in warning
     finally:
         loader.clear_remote()

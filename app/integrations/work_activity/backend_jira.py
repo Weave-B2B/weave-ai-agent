@@ -10,7 +10,9 @@ import httpx
 from app.integrations.work_activity.base import (
     EpicProgress, ProjectCatalog, WorkActivityError, WorkActivitySource, project_of,
 )
-from app.integrations.work_activity.models import JiraIssue
+from app.integrations.work_activity.models import (
+    JiraChangelogEntry, JiraIssue, JiraRelatedIssues, JiraWorklog,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +78,36 @@ class BackendJiraSource(WorkActivitySource):
     def list_project_components(self) -> ProjectCatalog:
         data = self._request("GET", "/catalog")
         return ProjectCatalog.model_validate(data)
+
+    def get_jira_worklogs(self, key: str) -> list[JiraWorklog]:
+        self._allowed(key)
+        rows = self._request("GET", f"/issues/{key}/worklogs")
+        return [JiraWorklog.model_validate(item) for item in (rows or [])]
+
+    def get_jira_changelog(self, key: str) -> list[JiraChangelogEntry]:
+        self._allowed(key)
+        rows = self._request("GET", f"/issues/{key}/changelog")
+        return [JiraChangelogEntry.model_validate(item) for item in (rows or [])]
+
+    def get_related_issues(self, key: str) -> JiraRelatedIssues:
+        self._allowed(key)
+        data = self._request("GET", f"/issues/{key}/related")
+        return JiraRelatedIssues.model_validate(data)
+
+    def list_jira_issues(self, *, assignee=None, status_category=None, epic_key=None, component=None,
+                         issue_type=None, updated_since=None, created_since=None, limit: int = 10) -> list[JiraIssue]:
+        payload = {
+            "assignee": assignee,
+            "status_category": status_category,
+            "epic_key": epic_key,
+            "component": component,
+            "issue_type": issue_type,
+            "updated_since": updated_since,
+            "created_since": created_since,
+            "limit": limit,
+        }
+        rows = self._request("POST", "/issues/filter", json=payload)
+        return [JiraIssue.model_validate(item) for item in (rows or [])]
 
 
 def build_backend_jira_source(*, base_url: str, service_token: str, actor_member_id: str | None,
