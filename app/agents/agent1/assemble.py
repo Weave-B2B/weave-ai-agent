@@ -11,6 +11,7 @@ from app.agents.agent1.draft import Agent1Draft, DraftItem
 from app.agents.base import AgentFailure
 from schema.schemas import Agent1Input, Agent1Output, AgentError, Item, Question, Span
 from app.agents.gaps import gaps_from_output
+from app.agents.target_guard import ensure_target_questions
 
 
 @dataclass
@@ -329,7 +330,7 @@ def assemble(
         "title": _title(draft.title),
     }
     try:
-        output = Agent1Output.model_validate(payload)
+        output = ensure_target_questions(inp, Agent1Output.model_validate(payload))
         output.gaps = gaps_from_output("agent1", output)
         return output, report
     except ValidationError as exc:
