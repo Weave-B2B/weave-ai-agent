@@ -1,8 +1,8 @@
 {
-  "recorded_at": "2026-11-30",
+  "recorded_at": "2026-12-11",
   "schema_path": "schema/schemas.py",
   "schema_version": "0.3.0",
-  "schema_sha256": "f7ea8d6eb656862fef3d59586d5c7fc41ee6f253b92773a0a32c4b31ec603ac1",
+  "schema_sha256": "bbe6332e842b88f1411aadc3f44d00a609f453d2e0837f91f24e5b45c8d06a37",
   "source_commit": "aff0a109f08a94e949f48f11c94e96a9ced34040",
   "dataset_baseline": {
     "manifest_path": "eval/dataset/manifest.json",
@@ -53,6 +53,10 @@
     {
       "commit": "fix/#20-clarifier-followup-questions",
       "summary": "Agent 3 Line에 grade와 role_rate_id 선택 필드를 추가해 적용 단가 행을 전달"
+    },
+    {
+      "commit": "fix/#20-draft-recheck-and-extended-roles",
+      "summary": "Role에 확장 직군(AI·INFRA·SEC·DEVOPS·DBA·SRE) 추가"
     }
   ]
 }

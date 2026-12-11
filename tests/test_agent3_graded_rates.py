@@ -81,6 +81,31 @@ def test_unspecified_rate_is_used_when_it_is_the_only_role_rate(a3_input, monkey
     assert result.estimates[0].totals.price == 412500
 
 
+@pytest.mark.parametrize("role", ["AI", "INFRA", "SEC", "DEVOPS", "DBA", "SRE"])
+def test_extended_role_selects_new_prompt_and_registered_rate(a3_input, monkeypatch, role):
+    card = to_card({"hoursPerMd": 8, "roleRates": [
+        {"roleRateId": "extended-mid", "jobRoleCode": role, "grade": "MID",
+         "internalRate": 240000, "sellingRate": 360000},
+    ]})
+    monkeypatch.setattr(agent, "rate_cards", lambda: {a3_input.rate_card_id: card})
+    monkeypatch.setattr("app.tools.impact_workbook.load_workbook", lambda *_args, **_kwargs: None)
+
+    def price(lines, rate_card_id, **_kwargs):
+        assert lines[0]["role"] == role
+        assert lines[0]["role_rate_id"] == "extended-mid"
+        assert lines[0]["md"] == 1.25
+        return {"md": 1.25, "md_by_role": {role: 1.25}, "price": 450000,
+                "cost": 300000, "margin": 1/3, "rate_card_id": rate_card_id}
+
+    monkeypatch.setattr("app.agents.agent3.guards.calc_cost", price)
+    model = FakeLlm([payload(propose(role=role, grade="MID"))])
+    result = agent.LlmAgent3(model).run(a3_input)
+    assert json.loads(model.calls[0]["user"])["available_roles"] == [role]
+    assert result.meta.debug["prompt_version"] == "a3-wbs-v3"
+    assert result.estimates[0].lines[0].role == role
+    assert result.estimates[0].totals.price == 450000
+
+
 def test_labor_totals_preserves_the_selected_rate_id(monkeypatch):
     class Client:
         def labor_totals(self, body):

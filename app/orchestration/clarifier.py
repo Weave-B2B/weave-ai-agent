@@ -599,6 +599,9 @@ class Clarifier:
                         continue
                     hold_unknown_answer(coord, prior)
                     held = True
+                elif not prior.blocking:
+                    # 초안 모드에서 비차단(확인 필요 사항)으로 답한 질문은 재확인·보류로 올리지 않는다
+                    continue
                 elif is_recheck(prior):
                     hold("앞선 답변으로 필수 질문이 해소되지 않았습니다. 담당자 추가 검토가 필요합니다.")
                 elif not ask_new and not gap.must_ask:

@@ -26,7 +26,7 @@ Intent = Literal["change_request", "estimate_only", "confirmation", "defect", "i
                  "status_check", "constraint", "estimate_request"]
 ScopeLabel = Literal["in_scope", "out_of_scope", "unclear", "approved_change"]
 EvidenceRole = Literal["basis", "policy", "superseding", "context"]
-Role = Literal["PM", "UX", "FE", "BE", "QA"]
+Role = Literal["PM", "UX", "FE", "BE", "QA", "AI", "INFRA", "SEC", "DEVOPS", "DBA", "SRE"]
 
 A1Status = Literal["READY", "NEEDS_INPUT", "ERROR"]
 A2Status = Literal["READY_FOR_REVIEW", "NEEDS_INPUT", "ERROR"]

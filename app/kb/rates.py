@@ -6,7 +6,10 @@ from pathlib import Path
 
 from app.tools.errors import ToolInputError
 
-ROLES = {"PM", "UX", "FE", "BE", "QA"}
+from typing import get_args
+from schema.schemas import Role
+
+ROLES = set(get_args(Role))
 
 
 def _unique_object(pairs):

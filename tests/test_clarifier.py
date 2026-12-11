@@ -826,3 +826,18 @@ def test_saved_answer_reuse_never_clears_identity_or_material_estimation_gate(st
         "resolved_answer":"확인됨","resolved_refs":["question_answer:prior"]}]})
     coord = run(Clarifier(llm, require_choices=False), [g], CoordinationState(questions=[prior]))
     assert len(coord.questions) == 2 and coord.questions[-1].blocking and not coord.assumptions
+
+
+def test_resolved_non_blocking_question_is_not_rechecked_or_held():
+    """초안 모드에서 비차단(blocking=False)으로 답한 질문은 이후 같은 gap이 나와도 재확인·보류로 올리지 않는다."""
+    g = gap(stage="agent2", blocking=True, slot="scope_missing", question_id="A2Q-1")
+    recheck_non_blocking = PMQuestion(
+        question_id="A2Q-1-recheck", item_ids=["R1"], field="scope_missing:recheck",
+        slot="scope_missing", stage="agent2", text=g.missing,
+        status="resolved", answer="예", disposition="provided", blocking=False,
+    )
+    llm = StubLlm()
+    coord = run(Clarifier(llm, search=SEARCH), [g], CoordinationState(questions=[recheck_non_blocking]))
+    assert coord.hold_reason is None
+    assert len(coord.questions) == 1
+    assert not llm.calls and not llm.plan_calls

@@ -12,6 +12,12 @@ from schema.schemas import Agent3Input
 LEGACY_PROMPT_VERSION = "a3-impact-v0.5"
 WBS_PROMPT_VERSION = "a3-wbs-v1"
 GRADED_PROMPT_VERSION = "a3-wbs-v2"
+EXTENDED_ROLE_PROMPT_VERSION = "a3-wbs-v3"
+BASE_ROLES = frozenset({"PM", "UX", "FE", "BE", "QA"})
+
+
+def available_card_roles(card) -> set[str]:
+    return set(card.get("rates") or {}) | set(card.get("grade_rates") or {})
 DEFAULT_PROMPT_VERSION = LEGACY_PROMPT_VERSION
 PROMPT_DIR = Path(__file__).parent / "prompts"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -51,6 +57,8 @@ def uses_wbs_estimation(prompt_version: str) -> bool:
 
 
 def prompt_version_for_card(card) -> str:
+    if available_card_roles(card) - BASE_ROLES:
+        return EXTENDED_ROLE_PROMPT_VERSION
     return GRADED_PROMPT_VERSION if card.get("grade_rates") else PROMPT_VERSION
 
 
@@ -68,7 +76,7 @@ ESTIMATE_SYSTEM = PLAN_SYSTEM
 DRAFT_TEMPLATE = "[요약] {summary}\n[범위 판단과 근거] {scope}\n[작업·공수·일정] {impact}\n[금액] {cost}\n[확인 필요 사항] {open_questions}"
 
 
-def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version=None, wbs_evidence=None, grade_rates=None) -> str:
+def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version=None, wbs_evidence=None, grade_rates=None, available_roles=None) -> str:
     version = prompt_version or PROMPT_VERSION
     reviews = {review.item_id: review for review in inp.pm_review.items} if inp.pm_review else {}
     payload = {
@@ -92,6 +100,8 @@ def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version
     }
     if getattr(inp, "request_text", ""):
         payload["request_text"] = inp.request_text
+    if version == EXTENDED_ROLE_PROMPT_VERSION:
+        payload["available_roles"] = sorted(available_roles or [])
     if grade_rates:
         payload["rate_grade_options"] = {role: [row["grade"] for row in rows] for role, rows in grade_rates.items()}
     if uses_wbs_estimation(version):

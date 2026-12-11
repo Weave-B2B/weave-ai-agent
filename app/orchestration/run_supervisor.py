@@ -104,9 +104,15 @@ def as_draft(before, after):
         if (q.question_id not in known and not required_estimation_slot("agent3", q.slot or q.field)
                 and not required_target(q.stage, q.slot or q.field)):
             q.blocking = False
-    if before.hold_reason is None and not any(
+    unresolved_required = any(
+        (q.status == "open" or q.disposition == "unknown")
+        and (
             required_estimation_slot("agent3", q.slot or q.field)
-            or required_target(q.stage, q.slot or q.field) for q in coord.questions):
+            or required_target(q.stage, q.slot or q.field)
+        )
+        for q in coord.questions
+    )
+    if before.hold_reason is None and not unresolved_required:
         coord.hold_reason = None
     return coord
 

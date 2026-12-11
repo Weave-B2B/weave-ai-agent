@@ -230,7 +230,7 @@ def staffing_sheet(wb, data):
     ws.column_dimensions[chr(64 + total_col)].width = 20
     note_col = total_col + 2
     ws.cell(6, note_col, "월 칸에는 2026-09처럼 연-월을 적습니다. 빠진 달 없이 왼쪽부터 순서대로 적습니다.").font = NOTE
-    ws.cell(7, note_col, "직군: PM, UX, FE, BE, QA 중 하나. 같은 직군이 여러 명이면 이름을 다르게 적습니다.").font = NOTE
+    ws.cell(7, note_col, "직군: 기본 PM/UX/FE/BE/QA, 선택 AI/INFRA/SEC/DEVOPS/DBA/SRE. 공식 등록 단가표와 맞춰 작성합니다.").font = NOTE
     people = (data or {}).get("people", [])
     first, last = 7, 6 + (len(people) if data else PEOPLE_ROWS)
     for i, r in enumerate(range(first, last + 1)):
@@ -247,7 +247,7 @@ def staffing_sheet(wb, data):
         ws.cell(total_row, col, f"=SUM({chr(64 + col)}{first}:{chr(64 + col)}{last})").number_format = "0.0"
     ws.cell(total_row, total_col, f"=SUM({chr(64 + total_col)}{first}:{chr(64 + total_col)}{last})").number_format = '0.0" MM"'
     end_col = chr(66 + len(months))
-    _validation(ws, "list", [f"B{first}:B{last}"], "PM, UX, FE, BE, QA 중에서 선택해주세요.", formula1='"PM,UX,FE,BE,QA"')
+    _validation(ws, "list", [f"B{first}:B{last}"], "등록된 직군 코드를 선택해주세요.", formula1='"PM,UX,FE,BE,QA,AI,INFRA,SEC,DEVOPS,DBA,SRE"')
     _validation(ws, "decimal", [f"C{first}:{end_col}{last}"], "0~1 사이 투입률을 입력해주세요(1.0 = 전담).",
                 operator="between", formula1="0", formula2="1")
     _notes(ws, total_row + 2, ["※ 이 줄 아래는 읽지 않습니다.",
@@ -353,7 +353,7 @@ def rate_card_sheet(wb, example):
     notes = [
         "작성한 단가는 현재 자동 등록되지 않습니다. 금액 산정에는 시스템에 등록된 단가표가 적용됩니다.",
         f"출처: data/kb/rate_cards.json의 {card_id}. 실제 회사 단가가 아닌 합성 테스트 예시입니다." if example else
-        "PM·UX·FE·BE·QA 다섯 직군을 모두 작성합니다. 금액 빈칸은 미입력이며 0원과 다릅니다.",
+        "PM·UX·FE·BE·QA는 필수입니다. 필요 시 AI·INFRA·SEC·DEVOPS·DBA·SRE 행을 빈 구분 행 앞에 추가합니다. 빈 금액은 미입력입니다.",
         "적용 시작일 2026-09-01은 모노마켓 예시용 가정입니다. 실제 등록된 단가표를 조회한 값은 아닙니다." if example else
         "직군 코드는 그대로 사용하고, 노란 칸의 적용 시작일·직군별 원가·판매 단가를 입력해주세요.",
     ]

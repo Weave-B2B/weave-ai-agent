@@ -1627,3 +1627,25 @@ def test_known_target_detail_is_assumed_without_a_pm_question(setup, monkeypatch
     assert outcome["status"] == "waiting_final_review"
     assert outcome["run"].coordination.questions == []
     assert [a.text for a in outcome["run"].coordination.assumptions] == ["업로드한 순서로 표시해요."]
+
+
+def test_as_draft_clears_hold_when_required_estimation_slot_is_resolved():
+    from app.orchestration.run_coordination import CoordinationState, PMQuestion
+    from app.orchestration.run_supervisor import as_draft
+
+    resolved_req = PMQuestion(
+        question_id="material", item_ids=["CR-A-001-1"], field="effort_condition_source",
+        slot="effort_condition_source", stage="agent3", text="데이터 형태는?",
+        status="resolved", answer="준비됨", disposition="provided", blocking=True,
+    )
+    before = CoordinationState(questions=[resolved_req])
+    after = CoordinationState(
+        questions=[resolved_req],
+        hold_reason="앞선 답변으로 필수 질문이 해소되지 않았습니다. 담당자 추가 검토가 필요합니다.",
+    )
+    assert as_draft(before, after).hold_reason is None
+
+    unknown_req = resolved_req.model_copy(update={"disposition": "unknown", "answer": "모름"})
+    before_unknown = CoordinationState(questions=[unknown_req])
+    after_unknown = CoordinationState(questions=[unknown_req], hold_reason="필수 확인 사항이 '모름'으로 남아 분석을 보류합니다.")
+    assert as_draft(before_unknown, after_unknown).hold_reason is not None
