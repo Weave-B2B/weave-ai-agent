@@ -13,7 +13,7 @@ import httpx
 
 from app.indexing.backend import TOKEN_HEADER
 
-ROLES = {"PM", "UX", "FE", "BE", "QA"}
+from app.kb.rates import ROLES
 GRADE_LABELS = {"UNSPECIFIED": "등급 미구분", "JUNIOR": "초급", "MID": "중급", "SENIOR": "고급"}
 _GRADE_ALIASES = {"주니어": "JUNIOR", "초급": "JUNIOR", "미들": "MID", "미드": "MID", "중급": "MID",
                   "시니어": "SENIOR", "고급": "SENIOR", "MIDDLE": "MID", "등급미구분": "UNSPECIFIED",

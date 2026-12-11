@@ -11,8 +11,8 @@ from app.agents.agent3.effort import load_effort_rules, matches_rule as _matches
 from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, effort_questions
 from app.agents.agent3.guards import finalize_estimates
 from app.agents.agent3.prompts import (
-    GRADED_PROMPT_VERSION, PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt, load_prompt,
-    prompt_version_for_card, uses_wbs_estimation,
+    EXTENDED_ROLE_PROMPT_VERSION, GRADED_PROMPT_VERSION, PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt, load_prompt,
+    available_card_roles, prompt_version_for_card, uses_wbs_estimation,
 )
 from app.kb.backend_rates import GRADE_LABELS
 from app.kb.loader import rate_cards
@@ -86,10 +86,13 @@ class LlmAgent3:
         system = PLAN_SYSTEM if prompt_version == PROMPT_VERSION else load_prompt(prompt_version)
         use_wbs = uses_wbs_estimation(prompt_version)
         evidence = build_wbs_evidence(workbook, [item.text for item in targets]) if use_wbs else None
-        schema = Agent3GradedImpactDraft if prompt_version == GRADED_PROMPT_VERSION else (
+        graded_schema = prompt_version == GRADED_PROMPT_VERSION or (
+            prompt_version == EXTENDED_ROLE_PROMPT_VERSION and bool(grade_rates))
+        schema = Agent3GradedImpactDraft if graded_schema else (
             Agent3WbsImpactDraft if use_wbs else Agent3ImpactDraft)
         prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
-                                   wbs_evidence=evidence, grade_rates=grade_rates)
+                                   wbs_evidence=evidence, grade_rates=grade_rates,
+                                   available_roles=available_card_roles(card))
         schedule_data = workbook["data"] if workbook and grade_rates else {}
         people = {row["name"]: row for row in schedule_data.get("people", [])}
         owners = {row["name"]: row.get("owner") for row in schedule_data.get("tasks", [])}
@@ -166,6 +169,8 @@ class LlmAgent3:
                 line_ids = ids(line.item_numbers)
                 if not set(line_ids) <= set(item_ids):
                     self._invalid("task references a different estimate")
+                if prompt_version == EXTENDED_ROLE_PROMPT_VERSION and line.role not in available_card_roles(card):
+                    self._invalid("task role is not registered in the selected rate card")
                 extra = {"shared_work_key": line.shared_work_key} if provisional else {}
                 effort_rule, assumption = None, line.assumption
                 if isinstance(line, ProposedWbsLine):
