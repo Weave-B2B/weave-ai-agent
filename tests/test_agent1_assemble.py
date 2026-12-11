@@ -553,3 +553,62 @@ def test_change_kind_is_kept_for_function_and_dropped_for_other_types() -> None:
 
     assert [item.change_kind for item in output.items] == ["feature_add", None]
     assert "CASE-TEST-2: change_kind dropped for constraint" in report.warnings
+
+
+@pytest.mark.parametrize("source", ["그때 회의 때 말씀드린 화면을 바꿔주세요.", "지난번에 말한 기능이요."])
+def test_unnamed_source_target_is_not_replaced_by_invented_normalized_name(source):
+    out, _ = assemble(_input(source), Agent1Draft(items=[_item("로그인 화면 변경", source)]), feature_search=None)
+    assert out.status == "NEEDS_INPUT"
+    assert len(out.questions) == 1
+    assert out.questions[0].field == "target_identity" and out.questions[0].blocking
+    assert out.questions[0].item_ids == [out.items[0].item_id]
+    assert out.questions[0].assumption_if_unknown is None
+
+
+def test_named_target_with_unspecified_detail_does_not_trigger_identity_question():
+    source = "회의 때 말씀드린 로그인 화면의 정렬을 바꿔주세요."
+    out, _ = assemble(_input(source), Agent1Draft(items=[_item("로그인 화면 정렬 변경", source)]), feature_search=None)
+    assert out.status == "READY" and out.questions == []
+
+
+@pytest.mark.parametrize("answer, blocked", [("모름", True), ("예", True), ("알아서 해주세요", True),
+                                             ("로그인 화면", False)])
+def test_source_target_requires_a_concrete_answer(answer, blocked):
+    from schema.schemas import Answer
+    source = "그때 회의 때 말씀드린 화면을 바꿔주세요."
+    inp = _input(source)
+    draft = Agent1Draft(items=[_item("화면 변경", source)])
+    first, _ = assemble(inp, draft, feature_search=None)
+    inp.answers = [Answer(answer_id="a", question_id=first.questions[0].question_id,
+        text=answer, answered_by="pm", answered_at="2026-12-10T12:00:00+09:00")]
+    out, _ = assemble(inp, draft, feature_search=None)
+    assert bool(out.questions) is blocked
+
+
+def test_unknown_target_is_mapped_only_to_its_source_item_in_mixed_mail():
+    source = "상품 리뷰 기능을 추가해주세요. 그때 회의 때 말씀드린 화면도 바꿔주세요."
+    draft = Agent1Draft(items=[_item("상품 리뷰 기능 추가", "상품 리뷰 기능을 추가해주세요."),
+                              _item("화면 변경", "그때 회의 때 말씀드린 화면도 바꿔주세요.")])
+    out, _ = assemble(_input(source), draft, feature_search=None)
+    assert len(out.questions) == 1 and out.questions[0].item_ids == [out.items[1].item_id]
+
+
+def test_latest_unknown_target_answer_does_not_reuse_an_older_concrete_answer():
+    from schema.schemas import Answer
+    source = "그때 회의 때 말씀드린 화면을 바꿔주세요."
+    inp, draft = _input(source), Agent1Draft(items=[_item("화면 변경", source)])
+    first, _ = assemble(inp, draft, feature_search=None)
+    inp.answers = [Answer(answer_id=str(n), question_id=first.questions[0].question_id,
+        text=text, answered_by="pm", answered_at="2026-12-10T12:00:00+09:00")
+        for n, text in enumerate(["로그인 화면", "모름"])]
+    out, _ = assemble(inp, draft, feature_search=None)
+    assert out.questions and out.questions[0].blocking
+
+
+
+def test_omitted_ambiguous_source_is_not_silently_accepted_as_complete():
+    source = "상품 리뷰를 추가해주세요. 그때 회의 때 말씀드린 화면도 바꿔주세요."
+    out, _ = assemble(_input(source), Agent1Draft(items=[_item("상품 리뷰 추가", "상품 리뷰를 추가해주세요.")]),
+                      feature_search=None)
+    assert out.status == "NEEDS_INPUT" and out.questions[0].blocking
+    assert out.questions[0].field == "target_identity" and out.questions[0].item_ids == []

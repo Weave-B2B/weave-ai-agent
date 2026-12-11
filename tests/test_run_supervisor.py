@@ -287,8 +287,8 @@ class ActionsOnlyLlm(FakeLlm):
         return super().complete_structured(**kw)
 
 
-def test_draft_mode_keeps_questions_as_non_blocking_and_runs_to_final_review(setup, monkeypatch):
-    """초안 모드: 필수 질문이 있어도 멈추지 않고 확인 필요 사항(비차단)으로 남긴 채 최종 검토 대기까지 간다."""
+def test_draft_mode_keeps_detail_questions_as_non_blocking_and_runs_to_final_review(setup, monkeypatch):
+    """대상이 알려진 항목의 표시 조건은 초안 모드에서 가정하고 진행한다."""
     from app.core.config import settings
     monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
     monkeypatch.setattr(settings, "supervisor_draft_mode", True)
@@ -297,7 +297,7 @@ def test_draft_mode_keeps_questions_as_non_blocking_and_runs_to_final_review(set
     def must_gap(inp):
         out = original(inp)
         out.questions = [Question(question_id="must", case_id=inp.context.case_id, stage="agent1", item_ids=[],
-                                  field="target_screen", text="어떤 화면을 변경하면 될까요?", reason="대상 화면 불명",
+                                  field="photo_display_order", text="사진을 어떤 순서로 표시할까요?", reason="표시 순서 미정",
                                   target="pm", blocking=True)]
         out.status = "NEEDS_INPUT"
         return out
@@ -1438,3 +1438,192 @@ def test_supervisor_switches_confirmation_not_required_to_conditional_estimate_w
     assert a3_after["status"] == "IMPACT_DRAFT_READY"
     assert len(a3_after["estimates"]) == 1
     assert a3_after["source"]["conditional_item_ids"] == ["CR-A-001-1"]
+
+
+@pytest.mark.parametrize("clarifier", [False, True])
+@pytest.mark.parametrize("blocking", [False, True])
+def test_unknown_target_is_mandatory_and_never_estimated_in_draft_mode(setup, monkeypatch, clarifier, blocking):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", clarifier)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    state, workers, decisions, _ = setup
+    original = workers.agent1.run
+    def ambiguous(inp):
+        out = original(inp)
+        out.questions = [Question(question_id="identity", case_id=inp.context.case_id, stage="agent1",
+            item_ids=[], field="target_screen", text="어떤 화면인가요?", reason="대상 미확인",
+            blocking=blocking, assumption_if_unknown="로그인 화면으로 가정", target="pm")]
+        return out
+    workers.agent1.run = ambiguous
+    decisions = ActionsOnlyLlm([])
+    rt = RunSupervisorRuntime(state, workers, decisions, setup[3])
+    outcome = rt.run("run-1")
+    assert outcome["status"] == "waiting_input"
+    assert not workers.agent2.calls and not workers.agent3.llm.calls and not decisions.calls
+    q = outcome["run"].coordination.questions[0]
+    assert q.blocking and q.assumption_if_unknown is None
+    assert not outcome["run"].coordination.assumptions
+    revision = outcome["run"].state.state_revision
+    assert rt.step("run-1")["status"] == "waiting_input"
+    assert state.get_state("run-1").state_revision == revision
+
+
+def _mixed_target_setup(setup, monkeypatch, clarifier):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", clarifier)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    state, workers, _, draft = setup
+    original = workers.agent1.run
+    def mixed(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-4", "display_no": "R4",
+            "text": "회의 때 말한 화면 변경", "spans": []}, deep=True)
+        out.items.append(item)
+        out.questions = [Question(question_id="identity", case_id=inp.context.case_id, stage="agent1",
+            item_ids=[item.item_id], field="target_identity", text="어떤 화면인가요?", reason="대상 미확인",
+            blocking=True, target="pm")]
+        out.status = "NEEDS_INPUT"
+        return out
+    workers.agent1.run = mixed
+    ids = ["CR-A-001-1"]
+    decisions = ActionsOnlyLlm([
+        {"action": "assess_scope", "args": {"item_ids": ids}, "reason": "명확한 대상 범위 검토"},
+        {"action": "estimate_impact", "args": {"item_ids": ids}, "reason": "명확한 대상 산정"},
+        {"action": "draft_documents", "args": {"item_ids": ids, "kind": "negotiation_email"}, "reason": "부분 초안"},
+    ])
+    return RunSupervisorRuntime(state, workers, decisions, draft)
+
+
+@pytest.mark.parametrize("clarifier", [False, True])
+def test_mixed_requests_estimate_clear_items_before_asking_unknown_target(setup, monkeypatch, clarifier):
+    from app.orchestration.run_state import InvalidStateTransition
+    rt = _mixed_target_setup(setup, monkeypatch, clarifier)
+    state, workers, _, _ = setup
+    seen = []
+    original = workers.agent3.run
+    def capture(inp):
+        seen.append(inp.model_copy(deep=True))
+        return original(inp)
+    workers.agent3.run = capture
+    outcome = rt.run("run-1")
+    assert outcome["status"] == "waiting_input", outcome.get("reason")
+    assert [e["action"] for e in outcome["events"]] == [
+        "analyze_request", "assess_scope", "estimate_impact", "draft_documents"]
+    assert len(seen) == 1 and seen[0].target_item_ids == ["CR-A-001-1"]
+    assert "CR-A-001-4" not in {i.item_id for i in seen[0].items}
+    run = outcome["run"]
+    payload = state.get_result("run-1", run.state.agents["agent3"].current_result_id).result_payload
+    assert {i for e in payload["estimates"] for i in e["item_ids"]} == {"CR-A-001-1"}
+    assert payload["documents"] and payload["pricing"]
+    a1 = state.get_result("run-1", run.state.agents["agent1"].current_result_id).result_payload
+    assert "CR-A-001-4" in {i["item_id"] for i in a1["items"]}  # no loss of the pending request
+    assert run.coordination.questions[0].item_ids == ["CR-A-001-4"]
+    assert run.review_bundle is None
+    with pytest.raises(InvalidStateTransition, match="대상이 확인되지"):
+        rt.review(FinalReviewDecision(run_id="run-1", operation_id="unsafe-approve",
+            expected_state_revision=run.state.state_revision, bundle={"result_ids": {}, "document_fingerprint": "0" * 64},
+            reviewed_by="pm", decision="approve"))
+    # Unknown is not an identity; preserve the completed estimate and do not price R4.
+    rt.answer(AnswerQuestion(run_id="run-1", operation_id="unknown-target",
+        expected_state_revision=run.state.state_revision, question_id="identity",
+        answer="모름", disposition="unknown", answered_by="pm"))
+    waiting = rt.run("run-1")
+    assert waiting["status"] == "waiting" and "모름" in waiting["run"].coordination.hold_reason
+    assert len(seen) == 1
+    assert waiting["run"].state.agents["agent3"].current_result_id == run.state.agents["agent3"].current_result_id
+
+
+@pytest.mark.parametrize("clarifier", [False, True])
+def test_target_answer_reruns_agent1_before_any_estimation(setup, monkeypatch, clarifier):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", clarifier)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    state, workers, _, _ = setup
+    original = workers.agent1.run
+    inputs = []
+    def identify(inp):
+        inputs.append(inp.model_copy(deep=True))
+        out = original(inp)
+        if not inp.answers:
+            out.questions = [Question(question_id="identity", case_id=inp.context.case_id, stage="agent1",
+                item_ids=[out.items[0].item_id], field="target_identity", text="어떤 기능인가요?",
+                reason="대상 미정", blocking=True, target="pm")]
+        return out
+    workers.agent1.run = identify
+    rt = RunSupervisorRuntime(state, workers, ActionsOnlyLlm(setup[2]._responses), setup[3])
+    waiting = rt.run("run-1")
+    assert waiting["status"] == "waiting_input" and not workers.agent3.llm.calls
+    rt.answer(AnswerQuestion(run_id="run-1", operation_id="identify-target",
+        expected_state_revision=waiting["run"].state.state_revision, question_id="identity",
+        answer="상품 상세의 구매자 사진 리뷰 기능입니다", answered_by="pm"))
+    result = rt.run("run-1")
+    assert result["events"][0]["action"] == "analyze_request"
+    assert result["status"] == "waiting_final_review", result.get("reason")
+    assert len(inputs) == 2 and "대상 확인 항목: CR-A-001-1" in inputs[-1].answers[0].text
+    assert len(workers.agent3.llm.calls) == 1
+
+
+@pytest.mark.parametrize("clarifier", [False, True])
+def test_mixed_target_http_flow_persists_partial_result_and_unknown_on_reentry(setup, monkeypatch, tmp_path, clarifier):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api import run_supervisor_routes as routes
+    from app.orchestration.local_run_store import LocalRunStore
+    from app.orchestration.services import RunSupervisorServices
+    path = tmp_path / "target-guard.sqlite3"
+    store = LocalRunStore(path)
+    store.create_run("run-1", setup[0].get_inputs("run-1"))
+    local_setup = (store, *setup[1:])
+    rt = _mixed_target_setup(local_setup, monkeypatch, clarifier)
+    app.dependency_overrides[routes.get_services] = lambda: RunSupervisorServices(store, rt)
+    headers = {"X-Actor-Member-Id": "synthetic-pm"}
+    try:
+        with TestClient(app) as client:
+            outcome = client.post("/api/v2/runs/run-1/supervisor/execute", headers=headers,
+                json={"expected_state_revision": 0})
+            assert outcome.status_code == 200, outcome.text
+            body = outcome.json()
+            assert body["status"] == "waiting_input" and body["questions"][0]["blocking"]
+            assert body["documents"] and body["review_bundle"] is None
+            revision = body["state"]["state_revision"]
+            stale = client.post("/api/v2/runs/run-1/supervisor/step", headers=headers,
+                json={"expected_state_revision": 0})
+            assert stale.status_code == 409
+            answer = {"expected_state_revision": revision, "operation_id": "http-unknown",
+                "question_id": "identity", "answer": "모름", "disposition": "unknown"}
+            saved = client.post("/api/v2/runs/run-1/supervisor/answers", headers=headers, json=answer)
+            assert saved.status_code == 200 and saved.json()["questions"][0]["disposition"] == "unknown"
+            replay = client.post("/api/v2/runs/run-1/supervisor/answers", headers=headers, json=answer)
+            assert replay.status_code == 200 and replay.json()["answer_replayed"] is True
+            continued = client.post("/api/v2/runs/run-1/supervisor/execute", headers=headers,
+                json={"expected_state_revision": saved.json()["state"]["state_revision"]})
+            assert continued.status_code == 200 and continued.json()["status"] == "waiting"
+            assert "모름" in continued.json()["reason"]
+        # Reload the durable local test store as a new client/runtime would do.
+        fresh = LocalRunStore(path).get_coordinated_run("run-1")
+        assert fresh.coordination.questions[0].disposition == "unknown"
+        payload = store.get_result("run-1", fresh.state.agents["agent3"].current_result_id).result_payload
+        assert {i for e in payload["estimates"] for i in e["item_ids"]} == {"CR-A-001-1"}
+        assert len(setup[1].agent3.llm.calls) == 1
+    finally:
+        app.dependency_overrides.pop(routes.get_services, None)
+
+
+
+def test_known_target_detail_is_assumed_without_a_pm_question(setup, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
+    monkeypatch.setattr(settings, "supervisor_draft_mode", True)
+    original = setup[1].agent1.run
+    def detail(inp):
+        out = original(inp)
+        out.questions = [Question(question_id="photo-order", case_id=inp.context.case_id, stage="agent1",
+            item_ids=[out.items[0].item_id], field="photo_order", text="사진을 어떤 순서로 표시할까요?",
+            reason="정렬 미정", target="pm", blocking=False, assumption_if_unknown="업로드한 순서로 표시해요.")]
+        return out
+    setup[1].agent1.run = detail
+    rt = RunSupervisorRuntime(setup[0], setup[1], ActionsOnlyLlm(setup[2]._responses), setup[3])
+    outcome = rt.run("run-1")
+    assert outcome["status"] == "waiting_final_review"
+    assert outcome["run"].coordination.questions == []
+    assert [a.text for a in outcome["run"].coordination.assumptions] == ["업로드한 순서로 표시해요."]
