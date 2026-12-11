@@ -746,3 +746,83 @@ def test_material_question_merge_keeps_earlier_blocking_stage(stage):
     q = as_draft(CoordinationState(), after).questions[0]
     assert q.stage == stage and q.blocking
     assert q.question_id == "material" and q.slot == required.slot
+
+
+@pytest.mark.parametrize("slot", ["target_identity", "target_screen"])
+@pytest.mark.parametrize("blocking", [False, True])
+def test_target_identity_cannot_become_an_assumption_even_after_draft(slot, blocking):
+    from app.orchestration.run_coordination import Assumption
+    from app.orchestration.run_supervisor import as_draft
+    g = gap(slot=slot, blocking=blocking, missing="어떤 화면인가요?", question_id="target",
+            assumption_if_unknown="로그인 화면으로 가정")
+    llm = StubLlm({"questions": [{"gap_id": g.gap_id, "action": "ask", "question": g.missing,
+        "answer_type": "choice", "choices": []}]})
+    before = CoordinationState(draft_ready=True, assumptions=[Assumption(
+        gap_ids=[g.gap_id], slot=slot, item_ids=["R1"], stage="agent1", text="임의 가정", kind="unasked")])
+    coord = Clarifier(llm, require_choices=True).reconcile(before.model_copy(deep=True), [g],
+        item_text={}, evidence_context=CONTEXT, ask_new=False)
+    coord = as_draft(before, coord)
+    assert [(q.question_id, q.blocking, q.choices, q.assumption_if_unknown) for q in coord.questions] == [
+        ("target", True, [], None)]
+    assert coord.assumptions == []
+
+
+def test_unknown_target_cannot_use_suggested_identity_assumption():
+    g = gap(slot="target_identity", blocking=True, question_id="target",
+            assumption_if_unknown="로그인 화면으로 가정")
+    coord = run(Clarifier(StubLlm()), [g], CoordinationState(questions=[_answered(g, "모름", "unknown")]))
+    assert coord.hold_reason and not coord.assumptions
+
+
+
+def test_every_new_writer_and_search_call_receives_saved_question_answers():
+    first = PMQuestion(question_id="prior", item_ids=["R1"], field="data_source", stage="agent2",
+        text="어떤 데이터를 사용하나요?", status="resolved", disposition="provided", answer="기존 장소 API")
+    unknown = PMQuestion(question_id="unknown", item_ids=["R2"], field="owner", stage="agent2",
+        text="담당자는 누구인가요?", status="resolved", disposition="unknown", answer="모름")
+    g = gap(stage="agent2", items=("R3",), blocking=True)
+    llm = StubLlm(error=RuntimeError("fallback"))
+    coord = run(Clarifier(llm, require_choices=False), [g], CoordinationState(questions=[first, unknown]))
+    assert len(coord.questions) == 3
+    for call in [*llm.plan_calls, *llm.calls]:
+        history = json.loads(call["user"])["previous_questions"]
+        assert [(h["question_id"], h["answer"], h["disposition"]) for h in history] == [
+            ("prior", "기존 장소 API", "provided"), ("unknown", "모름", "unknown")]
+        assert history[0]["answer_ref"] == "question_answer:prior"
+        assert history[1]["answer_ref"] is None
+    assert llm.calls and llm.plan_calls
+
+
+def test_same_fact_with_a_different_slot_reuses_only_the_saved_answer():
+    prior = PMQuestion(question_id="prior", item_ids=["R1"], field="source_format", stage="agent1",
+        text="데이터는 어떤 형식인가요?", status="resolved", disposition="provided", answer="기존 JSON API")
+    g = gap(stage="agent2", slot="data_delivery_mode", blocking=True, missing="제공 형태는 무엇인가요?")
+    llm = StubLlm({"questions": [{"gap_id":g.gap_id,"action":"resolved","question":g.missing,
+        "resolved_answer":"모델이 만들어낸 별도 API", "resolved_refs":["question_answer:prior"]}]})
+    coord = run(Clarifier(llm, require_choices=False), [g], CoordinationState(questions=[prior]))
+    assert len(coord.questions) == 1 and coord.assumptions[0].kind == "resolved"
+    assert "기존 JSON API" in coord.assumptions[0].text
+    assert "만들어낸" not in coord.assumptions[0].text
+
+
+@pytest.mark.parametrize("items,disposition,answer", [(["R2"],"provided","기존 JSON API"),
+    (["R1"],"unknown","모름"), (["R1"],"provided","현재 확인 불가")])
+def test_other_item_or_unknown_answer_cannot_resolve_a_new_gap(items, disposition, answer):
+    prior = PMQuestion(question_id="prior", item_ids=items, field="source", stage="agent1",
+        text="데이터 형식은 무엇인가요?", status="resolved", disposition=disposition, answer=answer)
+    g = gap(stage="agent2", slot="delivery", blocking=True)
+    llm = StubLlm({"questions":[{"gap_id":g.gap_id,"action":"resolved","question":g.missing,
+        "resolved_answer":"확인됨", "resolved_refs":["question_answer:prior"]}]})
+    coord = run(Clarifier(llm, require_choices=False), [g], CoordinationState(questions=[prior]))
+    assert len(coord.questions) == 2 and not coord.assumptions
+
+
+@pytest.mark.parametrize("stage,slot", [("agent1","target_identity"),("agent3","effort_condition_source")])
+def test_saved_answer_reuse_never_clears_identity_or_material_estimation_gate(stage,slot):
+    prior = PMQuestion(question_id="prior", item_ids=["R1"], field="context", stage="agent2",
+        text="기존 자료가 있나요?", status="resolved", disposition="provided", answer="예")
+    g = gap(stage=stage,slot=slot,blocking=True,missing="어떤 화면인가요?")
+    llm = StubLlm({"questions":[{"gap_id":g.gap_id,"action":"resolved","question":g.missing,
+        "resolved_answer":"확인됨","resolved_refs":["question_answer:prior"]}]})
+    coord = run(Clarifier(llm, require_choices=False), [g], CoordinationState(questions=[prior]))
+    assert len(coord.questions) == 2 and coord.questions[-1].blocking and not coord.assumptions

@@ -35,6 +35,9 @@ from app.orchestration.run_state import InvalidStateTransition, StateRevisionCon
 from app.orchestration.tool_state import SharedToolState
 from schema.schemas import Agent1Output, Agent2Output
 from app.agents.gaps import required_estimation_slot
+from app.agents.target_guard import (
+    analyzable_output, blocked_target_ids, ensure_target_questions, required_target, target_gaps,
+)
 from app.orchestration.run_coordination import hold_unknown_answer
 
 log = logging.getLogger(__name__)
@@ -89,18 +92,21 @@ def with_pm_judgments(a2, pm_judgments):
 
 
 def as_draft(before, after):
-    """초안 모드: 새 질문은 실행을 멈추지 않는 '확인 필요 사항'으로, Clarifier의 보류는 두지 않는다.
+    """초안 모드는 세부 조건만 가정한다. 대상 식별·필수 산정 조건은 보호한다.
 
-    질문에 답이 없어도 가정으로 영향 산정·문서 초안까지 간다. PM 답변은 재분석 때 반영한다.
+    대상이 정해진 항목은 영향 산정·문서 초안까지 간다. PM 답변은 재분석 때 반영한다.
     """
     known = {q.question_id for q in before.questions}
     coord = after.model_copy(deep=True)
     # A merged material confirmation can require rerunning an earlier blocking stage.
     # Its reserved slot still represents the hard Agent 3 final-review gate.
     for q in coord.questions:
-        if q.question_id not in known and not required_estimation_slot("agent3", q.slot or q.field):
+        if (q.question_id not in known and not required_estimation_slot("agent3", q.slot or q.field)
+                and not required_target(q.stage, q.slot or q.field)):
             q.blocking = False
-    if before.hold_reason is None and not any(required_estimation_slot("agent3", q.slot or q.field) for q in coord.questions):
+    if before.hold_reason is None and not any(
+            required_estimation_slot("agent3", q.slot or q.field)
+            or required_target(q.stage, q.slot or q.field) for q in coord.questions):
         coord.hold_reason = None
     return coord
 
@@ -139,6 +145,8 @@ def answers_with_questions(answers, questions):
         lines = [f"질문: {q.text}"]
         if q.choices:
             lines.append("선택지: " + " / ".join(q.choices))
+        if required_target(q.stage, q.slot or q.field):
+            lines.extend(f"대상 확인 항목: {item_id}" for item_id in q.item_ids)
         lines.append(f"답: {answer.text}")
         evidence = q.choice_evidence.get(answer.text) or []
         if evidence:
@@ -290,7 +298,7 @@ class RunSupervisorRuntime:
             return None
         return ActivityCandidates(WorkActivityTools(source, budget=6)) if source else None
 
-    def _clarify(self, run, outputs):
+    def _clarify(self, run, outputs, *, defer_targets=False):
         """Clarifier로 에이전트 gap을 질문·가정으로 정리한다. 새로 물을 필수 정보가 있을 때만 모델을 호출한다."""
         from app.orchestration.clarifier import Clarifier, collect_gaps
         a1 = outputs.get("agent1")
@@ -316,8 +324,14 @@ class RunSupervisorRuntime:
         activity_on = (settings.work_activity_source or "none").strip().casefold() != "none"
         actor = getattr(self.state, "_actor", None)
         activity = self._clarifier_activity(run_request().context.project_id, actor_member_id=actor) if activity_on else None
+        gaps = collect_gaps(run, outputs)
+        # Identity gaps cannot be suppressed by stale captured gaps or optional flags.
+        gaps = [g for g in gaps if not required_target(g.stage, g.slot)]
+        if (not defer_targets and run.state.agents["agent1"].status == "COMPLETED"
+                and not run.state.agents["agent1"].stale):
+            gaps.extend(target_gaps(a1))
         coord = Clarifier(self.llm, search=search, activity=activity).reconcile(
-            run.coordination.model_copy(deep=True), collect_gaps(run, outputs),
+            run.coordination.model_copy(deep=True), gaps,
             item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         if settings.supervisor_draft_mode:
             coord = as_draft(run.coordination, coord)
@@ -395,7 +409,14 @@ class RunSupervisorRuntime:
             coord.quote_links = {}
             coord.quote_source_result_id = None
             run = self._save(run, coord)
-        run = self._clarify(run, outputs) if settings.supervisor_clarifier_enabled else self._questions(run, outputs)
+        # Publish mandatory identity questions after independent work finishes: the
+        # persistence contract intentionally pauses the entire run on a blocking question.
+        # Never turn that question optional to work around the contract.
+        reconcile_outputs = dict(outputs)
+        if outputs["agent1"]:
+            reconcile_outputs["agent1"] = analyzable_output(outputs["agent1"])
+        run = (self._clarify(run, reconcile_outputs, defer_targets=True) if settings.supervisor_clarifier_enabled
+               else self._questions(run, reconcile_outputs))
         if run.state.status in ("WAITING_INPUT", "WAITING_PM_REVIEW"):
             return {"status": "waiting_input" if run.state.status == "WAITING_INPUT" else "waiting_final_review", "run": run}
         if run.coordination.hold_reason:
@@ -410,8 +431,31 @@ class RunSupervisorRuntime:
         a1, a2, a3 = (outputs[stage] for stage in ("agent1", "agent2", "agent3"))
         if not a1:
             return self._execute(run, "analyze_request", lambda: self._analyze(inp))
-        items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
-        constraints = [i for i in a1.items if i not in items]
+        blocked = blocked_target_ids(a1)
+        # "Unknown" does not identify the deferred target and must not invalidate
+        # the independent scope/estimate already completed for clear items.
+        unknown_targets = {q.question_id for q in run.coordination.questions
+                           if required_target(q.stage, q.slot or q.field) and
+                           (q.disposition == "unknown" or
+                            " ".join((q.answer or "").split()).casefold() in UNKNOWN_ANSWERS)}
+        if blocked and unknown_targets:
+            inp = inp.model_copy(update={"answers": [a for a in inp.answers if a.question_id not in unknown_targets]})
+        safe_a1 = analyzable_output(a1)
+        items = [i for i in safe_a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
+        constraints = [i for i in safe_a1.items if i not in items]
+
+        def wait_for_targets():
+            waiting = (self._clarify(run, outputs) if settings.supervisor_clarifier_enabled
+                       else self._questions(run, outputs))
+            return {"status": "waiting_input" if waiting.state.status == "WAITING_INPUT" else "waiting",
+                    "reason": waiting.coordination.hold_reason or
+                              "어떤 화면·기능인지 알려주시면 이 항목을 분석할게요. 확인 전에는 산정에 포함하지 않아요.",
+                    "run": waiting}
+
+        if blocked and not items:
+            if run.state.agents["agent1"].stale:
+                return self._execute(run, "analyze_request", lambda: self._analyze(inp))
+            return wait_for_targets()
         ids = {i.item_id for i in items}
         scope_ids = {i.item_id for i in items if i.intent in SCOPE_INTENTS}
         assessed = {a.item_id for a in a2.assessments} if a2 else set()
@@ -428,7 +472,8 @@ class RunSupervisorRuntime:
         a3_current = bool(a2_current and a3 and a3.source and not run.state.agents["agent3"].stale
                           and run.state.agents["agent3"].status == "COMPLETED")
         if a3_current and a3.source:
-            a3_current = (a3.source.rate_card_id == original.rate_card_id
+            a3_current = not any(blocked & set(e.item_ids) for e in a3.estimates)
+            a3_current = a3_current and (a3.source.rate_card_id == original.rate_card_id
                           and a3.source.calculation_context_revision == original.calculation_context_revision
                           and a3.source.rate_hash == _rate_hash(original.rate_card_id)
                           and a3.source.effort_hash == _hash(effort_standard(rate_cards()[original.rate_card_id]))
@@ -446,6 +491,8 @@ class RunSupervisorRuntime:
             coord.hold_reason = reason
             return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
 
+        if a3_current and a3.documents and blocked:
+            return wait_for_targets()
         if a3_current and a3.documents:
             grade_pending = has_unresolved_effort_questions(a3, RATE_GRADE_PREFIX)
             if grade_pending or has_unresolved_effort_questions(a3):
@@ -478,7 +525,7 @@ class RunSupervisorRuntime:
             except RunCalculationConfirmationRequired:
                 return _hold_draft("계산 정책과 경비를 확정한 뒤 AI 재분석을 진행해 주세요.")
             return {"status": "waiting_final_review", "run": self.state.get_coordinated_run(run_id)}
-        if not ids:
+        if not ids and a1_current:
             coord = run.coordination.model_copy(deep=True)
             coord.hold_reason = "분석할 요청 항목이 없습니다."
             return {"status": "waiting", "run": self._save(run, coord)}
@@ -678,12 +725,18 @@ class RunSupervisorRuntime:
             raise AgentFailure(output.error)
         if output.context != inp.context:
             raise InvalidStateTransition("Agent 1 returned a different request context")
-        return output
+        return ensure_target_questions(inp, output)
 
     def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None,
                       conditional_item_ids=()):
+        a1 = analyzable_output(a1)
         items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
         constraints = [i for i in a1.items if i not in items]
+        ids = {i.item_id for i in items}
+        a2 = a2.model_copy(deep=True)
+        a2.assessments = [a for a in a2.assessments if a.item_id in ids]
+        a2.questions = [q for q in a2.questions if not q.item_ids or set(q.item_ids) <= ids]
+        links = {qid: targets for qid, targets in links.items() if qid in ids and set(targets) <= ids}
         conditional_set = {str(item_id) for item_id in (conditional_item_ids or ())}
         effective_conditional = sorted(
             (conditional_set & {i.item_id for i in items})
@@ -722,6 +775,8 @@ class RunSupervisorRuntime:
         return ActivityProbe(self.llm, WorkActivityTools(source)).run(targets)
 
     def _impact(self, run, inp, rate, a1, a2, old, items, constraints, choice):
+        if set(choice.args.get("item_ids", [])) & blocked_target_ids(a1):
+            raise InvalidStateTransition("대상이 확인되지 않은 항목은 산정할 수 없습니다.", run_id=run.state.run_id)
         tools = Agent3Orchestration(self.agents.agent3, draft_llm=self.draft_llm)
         run_inputs = self.state.get_inputs(run.state.run_id)
         current = self._agent3_input(inp, a1, a2, rate, run.coordination.quote_links,
@@ -825,6 +880,8 @@ class RunSupervisorRuntime:
     def review(self, request: FinalReviewDecision):
         run = self.state.get_coordinated_run(request.run_id)
         output = self._result(run, "agent3", Agent3RunOutput)
+        if request.decision == "approve" and blocked_target_ids(self._result(run, "agent1", Agent1Output)):
+            raise InvalidStateTransition("대상이 확인되지 않은 항목이 남아 있습니다.", run_id=request.run_id)
         if request.decision == "approve" and output:
             if has_unresolved_effort_questions(output, RATE_GRADE_PREFIX):
                 raise InvalidStateTransition("투입 인력 등급을 확인하고 재산정해 주세요.", run_id=request.run_id)
