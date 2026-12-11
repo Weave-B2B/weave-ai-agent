@@ -11,7 +11,9 @@ from typing import Literal
 from pydantic import Field
 
 from app.integrations.work_activity.models import (
-    ActivitySource, Commit, JiraChangelogEntry, JiraIssue, JiraRelatedIssues, JiraWorklog, PullRequest, WorkActivitySnapshot,
+    ActivitySource, ChangedFile, Commit, GithubRepository, JiraChangelogEntry, JiraIssue,
+    JiraRelatedIssues, JiraWorklog, PullRequest, PullRequestReview, WorkActivityQueryMeta,
+    WorkActivitySnapshot, extract_issue_keys,
 )
 from schema.schemas import _M
 
@@ -63,8 +65,42 @@ class WorkActivitySource(ABC):
     @abstractmethod
     def list_project_components(self) -> ProjectCatalog: ...
 
-    def search_pull_requests(self, query: str, **kw) -> list[PullRequest]:
+    def search_pull_requests(self, query: str = "", *, issue_key: str | None = None,
+                             state: str | None = None, author: str | None = None,
+                             repo: str | None = None, repository_id: int | None = None,
+                             page: int = 1, per_page: int = 20, **kw) -> list[PullRequest]:
         raise WorkActivityError("unavailable", "GitHub 조회가 연결되지 않았습니다.")
+
+    def list_github_repositories(self) -> list[GithubRepository]:
+        raise WorkActivityError("unavailable", "GitHub 저장소 조회가 연결되지 않았습니다.")
+
+    def get_pull_request(self, repo: str | None, pull_number: int,
+                         *, repository_id: int | None = None) -> PullRequest:
+        raise WorkActivityError("unavailable", "GitHub PR 상세 조회가 연결되지 않았습니다.")
+
+    def list_pr_commits(self, repo: str | None, pull_number: int,
+                        *, repository_id: int | None = None, page: int = 1, per_page: int = 20) -> list[Commit]:
+        raise WorkActivityError("unavailable", "GitHub PR 커밋 조회가 연결되지 않았습니다.")
+
+    def list_pr_files(self, repo: str | None, pull_number: int,
+                      *, repository_id: int | None = None, page: int = 1, per_page: int = 50) -> list[ChangedFile]:
+        raise WorkActivityError("unavailable", "GitHub PR 변경 파일 조회가 연결되지 않았습니다.")
+
+    def list_pr_reviews(self, repo: str | None, pull_number: int,
+                        *, repository_id: int | None = None, page: int = 1, per_page: int = 20) -> list[PullRequestReview]:
+        raise WorkActivityError("unavailable", "GitHub PR 리뷰 조회가 연결되지 않았습니다.")
+
+    def list_repository_commits(self, repo: str | None = None, *, repository_id: int | None = None,
+                                branch: str | None = None, author: str | None = None,
+                                since: str | None = None, until: str | None = None,
+                                page: int = 1, per_page: int = 20) -> list[Commit]:
+        raise WorkActivityError("unavailable", "GitHub 저장소 커밋 조회가 연결되지 않았습니다.")
+
+    def get_commit(self, repo: str | None, sha: str, *, repository_id: int | None = None) -> Commit:
+        raise WorkActivityError("unavailable", "GitHub 커밋 상세 조회가 연결되지 않았습니다.")
+
+    def last_query_meta(self) -> WorkActivityQueryMeta | None:
+        return None
 
     def get_jira_worklogs(self, key: str) -> list[JiraWorklog]:
         raise WorkActivityError("unavailable", "Jira Worklog 조회를 지원하지 않는 어댑터입니다.")
@@ -135,8 +171,11 @@ class WorkActivityTools:
         self._issues: list[JiraIssue] = []                 # 스냅샷에 남길 이슈: 상세 조회했거나 관련 있다고 고른 것
         self._seen: dict[str, JiraIssue] = {}              # 검색 결과로 본 이슈 (모델에게만 보여준다)
         self._pull_requests: list[PullRequest] = []
+        self._seen_prs: dict[tuple[str, int], PullRequest] = {}
         self._commits: list[Commit] = []
+        self._seen_commits: dict[tuple[str, str], Commit] = {}
         self.errors: list[str] = []
+        self.last_meta: WorkActivityQueryMeta | None = None
 
     def _spend(self):
         if self.calls >= self.budget:
@@ -240,6 +279,202 @@ class WorkActivityTools:
             if key in self._seen and key not in {i.key for i in self._issues}:
                 self._issues.append(self._seen[key])
                 kept.append(key)
+        return kept
+
+    # ---- GitHub ----
+    def _allowed_repo(self, repo: str | None) -> str | None:
+        if repo is None or not repo.strip():
+            return None
+        target = repo.strip()
+        allowed = {r.casefold() for r in self.source.github_repos}
+        if allowed and target.casefold() not in allowed:
+            raise WorkActivityError("not_allowed", f"{target}는 조회를 허용한 GitHub 저장소가 아닙니다.")
+        return target
+
+    def _enrich_pr_keys(self, pr: PullRequest) -> PullRequest:
+        if pr.issue_keys:
+            return pr
+        allowed_projects = set(self.source.jira_projects) if self.source.jira_projects else None
+        keys = extract_issue_keys(pr.title, pr.head_branch, pr.body, projects=allowed_projects)
+        return pr.model_copy(update={"issue_keys": keys}) if keys else pr
+
+    def _enrich_commit_keys(self, commit: Commit) -> Commit:
+        if commit.issue_keys:
+            return commit
+        allowed_projects = set(self.source.jira_projects) if self.source.jira_projects else None
+        keys = extract_issue_keys(commit.message, projects=allowed_projects)
+        return commit.model_copy(update={"issue_keys": keys}) if keys else commit
+
+    def list_github_repositories(self) -> list[GithubRepository]:
+        self._spend()
+        repos = self.source.list_github_repositories()
+        allowed = {r.casefold() for r in self.source.github_repos}
+        if allowed:
+            repos = [r for r in repos if r.full_name.casefold() in allowed]
+        return repos
+
+    def search_pull_requests(self, query: str = "", *, issue_key: str | None = None,
+                             state: str | None = None, author: str | None = None,
+                             repo: str | None = None, repository_id: int | None = None,
+                             page: int = 1, per_page: int = 20) -> list[PullRequest]:
+        repo = self._allowed_repo(repo)
+        if issue_key:
+            self._allowed_key(issue_key) if self.source.jira_projects else project_of(issue_key)
+        cleaned_query = clean_query(query) if (query or "").strip() else ""
+        if not cleaned_query and not issue_key and not author and not repo and not repository_id and not state:
+            raise WorkActivityError("invalid", "PR 검색 조건이 필요합니다.")
+        if state not in (None, "open", "closed", "merged", "draft", "all"):
+            raise WorkActivityError("invalid", "state는 open·closed·merged·draft·all 중 하나입니다.")
+        self._spend()
+        found = self.source.search_pull_requests(
+            cleaned_query,
+            issue_key=issue_key,
+            state=state,
+            author=author,
+            repo=repo,
+            repository_id=repository_id,
+            page=max(1, int(page or 1)),
+            per_page=max(1, min(int(per_page or 20), 50)),
+        )
+        self.last_meta = self.source.last_query_meta()
+        allowed = {r.casefold() for r in self.source.github_repos}
+        out: list[PullRequest] = []
+        for pr in found:
+            if allowed and pr.repo.casefold() not in allowed:
+                continue
+            enriched = self._enrich_pr_keys(pr)
+            self._seen_prs[(enriched.repo, enriched.number)] = enriched
+            out.append(enriched)
+        return out
+
+    def get_pull_request(self, repo: str | None, pull_number: int,
+                         *, repository_id: int | None = None) -> PullRequest:
+        repo = self._allowed_repo(repo)
+        if int(pull_number) <= 0:
+            raise WorkActivityError("invalid", "PR 번호는 1 이상이어야 합니다.")
+        self._spend()
+        pr = self._enrich_pr_keys(self.source.get_pull_request(repo, int(pull_number), repository_id=repository_id))
+        self._seen_prs[(pr.repo, pr.number)] = pr
+        self._pull_requests.append(pr)
+        return pr
+
+    def list_pr_commits(self, repo: str | None, pull_number: int,
+                        *, repository_id: int | None = None, page: int = 1, per_page: int = 20) -> list[Commit]:
+        repo = self._allowed_repo(repo)
+        if int(pull_number) <= 0:
+            raise WorkActivityError("invalid", "PR 번호는 1 이상이어야 합니다.")
+        self._spend()
+        commits = [
+            self._enrich_commit_keys(c)
+            for c in self.source.list_pr_commits(
+                repo, int(pull_number), repository_id=repository_id,
+                page=max(1, int(page or 1)), per_page=max(1, min(int(per_page or 20), 50)))
+        ]
+        self.last_meta = self.source.last_query_meta()
+        for c in commits:
+            self._seen_commits[(c.repo, c.sha)] = c
+            self._commits.append(c)
+        return commits
+
+    def list_pr_files(self, repo: str | None, pull_number: int,
+                      *, repository_id: int | None = None, page: int = 1, per_page: int = 50) -> list[ChangedFile]:
+        repo = self._allowed_repo(repo)
+        if int(pull_number) <= 0:
+            raise WorkActivityError("invalid", "PR 번호는 1 이상이어야 합니다.")
+        self._spend()
+        files = self.source.list_pr_files(
+            repo, int(pull_number), repository_id=repository_id,
+            page=max(1, int(page or 1)), per_page=max(1, min(int(per_page or 50), 50)))
+        self.last_meta = self.source.last_query_meta()
+        # 이미 스냅샷에 있는 PR이면 변경 파일 경로 요약 반영
+        for idx, existing in enumerate(self._pull_requests):
+            if existing.number == int(pull_number) and (repo is None or existing.repo.casefold() == repo.casefold()):
+                merged_paths = list(dict.fromkeys([*existing.changed_files, *(f.file_path for f in files)]))
+                self._pull_requests[idx] = existing.model_copy(update={
+                    "changed_files": merged_paths,
+                    "changed_file_details": files,
+                    "changed_file_count": existing.changed_file_count or len(merged_paths),
+                })
+                break
+        return files
+
+    def list_pr_reviews(self, repo: str | None, pull_number: int,
+                        *, repository_id: int | None = None, page: int = 1, per_page: int = 20) -> list[PullRequestReview]:
+        repo = self._allowed_repo(repo)
+        if int(pull_number) <= 0:
+            raise WorkActivityError("invalid", "PR 번호는 1 이상이어야 합니다.")
+        self._spend()
+        reviews = self.source.list_pr_reviews(
+            repo, int(pull_number), repository_id=repository_id,
+            page=max(1, int(page or 1)), per_page=max(1, min(int(per_page or 20), 50)))
+        self.last_meta = self.source.last_query_meta()
+        return reviews
+
+    def list_repository_commits(self, repo: str | None = None, *, repository_id: int | None = None,
+                                branch: str | None = None, author: str | None = None,
+                                since: str | None = None, until: str | None = None,
+                                page: int = 1, per_page: int = 20) -> list[Commit]:
+        repo = self._allowed_repo(repo)
+        self._spend()
+        commits = [
+            self._enrich_commit_keys(c)
+            for c in self.source.list_repository_commits(
+                repo, repository_id=repository_id, branch=branch, author=author,
+                since=since, until=until, page=max(1, int(page or 1)),
+                per_page=max(1, min(int(per_page or 20), 50)))
+        ]
+        self.last_meta = self.source.last_query_meta()
+        for c in commits:
+            self._seen_commits[(c.repo, c.sha)] = c
+        return commits
+
+    def get_commit(self, repo: str | None, sha: str, *, repository_id: int | None = None) -> Commit:
+        repo = self._allowed_repo(repo)
+        if not sha or not re.match(r"^[0-9a-fA-F]{6,40}$", sha.strip()):
+            raise WorkActivityError("invalid", f"올바르지 않은 Commit SHA 형식입니다: {sha}")
+        self._spend()
+        commit = self._enrich_commit_keys(self.source.get_commit(repo, sha.strip(), repository_id=repository_id))
+        self._seen_commits[(commit.repo, commit.sha)] = commit
+        self._commits.append(commit)
+        return commit
+
+    def keep_pull_requests(self, refs: list[tuple[str, int]] | list[str]) -> list[str]:
+        """검색으로 본 PR 중 관련 있는 것을 스냅샷에 남긴다."""
+        kept: list[str] = []
+        existing = {(p.repo, p.number) for p in self._pull_requests}
+        for ref in refs or []:
+            if isinstance(ref, tuple) and len(ref) == 2:
+                key = (str(ref[0]), int(ref[1]))
+            elif isinstance(ref, str) and "#" in ref:
+                r, num = ref.rsplit("#", 1)
+                if not num.isdigit():
+                    continue
+                key = (r, int(num))
+            else:
+                continue
+            if key in self._seen_prs and key not in existing:
+                self._pull_requests.append(self._seen_prs[key])
+                existing.add(key)
+                kept.append(f"{key[0]}#{key[1]}")
+        return kept
+
+    def keep_commits(self, refs: list[tuple[str, str]] | list[str]) -> list[str]:
+        kept: list[str] = []
+        existing = {(c.repo, c.sha) for c in self._commits}
+        for ref in refs or []:
+            if isinstance(ref, tuple) and len(ref) == 2:
+                key = (str(ref[0]), str(ref[1]))
+            elif isinstance(ref, str) and "@" in ref:
+                r, sha = ref.rsplit("@", 1)
+                key = (r, sha)
+            else:
+                continue
+            for (c_repo, c_sha), commit in self._seen_commits.items():
+                if c_repo == key[0] and c_sha.startswith(key[1]) and (c_repo, c_sha) not in existing:
+                    self._commits.append(commit)
+                    existing.add((c_repo, c_sha))
+                    kept.append(commit.ref)
+                    break
         return kept
 
     # ---- 스냅샷 ----

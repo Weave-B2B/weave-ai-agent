@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     jira_projects: str = ""
     jira_sprint_field: str = "customfield_10020"
     jira_timeout_sec: float = 10.0
+    # GitHub 연동 제어 (WORK_ACTIVITY_SOURCE=backend/fake와 함께 동작하며, github_activity_source로 독립 제어도 가능)
+    github_activity_source: str = ""   # 비워두면 work_activity_source를 따름. none|fake|backend
+    github_enabled: bool = True
+    github_timeout_sec: float = 10.0
+    # 공수 분석 전용 데이터 품질 임계값(일)
+    effort_delay_warn_days: int = 30
+    effort_stale_warn_days: int = 60
     prototype_run_db: Path = ROOT / ".prototype-runs" / "runs.sqlite3"
 
     # fixture: 데이터셋 정답을 에이전트 대신 돌려줌 (오케스트레이션 개발·계약 테스트용)

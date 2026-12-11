@@ -9,7 +9,8 @@ from app.integrations.work_activity.base import (
     EpicProgress, ProjectCatalog, WorkActivityError, WorkActivitySource, project_of,
 )
 from app.integrations.work_activity.models import (
-    Commit, JiraChangelogEntry, JiraIssue, JiraRelatedIssues, JiraWorklog, PullRequest, RelatedIssueLink,
+    ChangedFile, Commit, GithubRepository, JiraChangelogEntry, JiraIssue,
+    JiraRelatedIssues, JiraWorklog, PullRequest, PullRequestReview, RelatedIssueLink,
 )
 
 DEFAULT_FIXTURE = Path(__file__).resolve().parents[3] / "data" / "work_activity" / "tripbranch-synthetic.json"
@@ -35,6 +36,23 @@ class FakeWorkActivitySource(WorkActivitySource):
         self.commits = [Commit.model_validate(c) for c in data.get("commits", [])]
         self.worklogs = [JiraWorklog.model_validate(w) for w in data.get("worklogs", [])]
         self.changelogs = [JiraChangelogEntry.model_validate(c) for c in data.get("changelogs", [])]
+        self.reviews = [PullRequestReview.model_validate(r) for r in data.get("reviews", [])]
+        self.pr_files = {
+            k: [ChangedFile.model_validate(f) for f in v]
+            for k, v in (data.get("pr_files") or {}).items()
+        }
+        self.repositories = [
+            GithubRepository.model_validate(r) for r in data.get("repositories", [])
+        ] or [
+            GithubRepository(
+                owner=r.split("/", 1)[0],
+                name=r.split("/", 1)[1],
+                full_name=r,
+                default_branch="main",
+                url=f"https://github.com/{r}",
+            )
+            for r in self.github_repos if "/" in r
+        ]
 
     @staticmethod
     def _summary(issue: JiraIssue) -> JiraIssue:
@@ -116,6 +134,103 @@ class FakeWorkActivitySource(WorkActivitySource):
                 continue
             if updated_since and (i.updated_at or "") < updated_since:
                 continue
+            if created_since and (i.updated_at or "") < created_since:
+                continue
             out.append(self._summary(i))
         out.sort(key=lambda i: i.updated_at or "", reverse=True)
         return out[:limit]
+
+    # ---- GitHub ----
+    def list_github_repositories(self) -> list[GithubRepository]:
+        return list(self.repositories)
+
+    def search_pull_requests(self, query: str = "", *, issue_key: str | None = None,
+                             state: str | None = None, author: str | None = None,
+                             repo: str | None = None, repository_id: int | None = None,
+                             page: int = 1, per_page: int = 20, **kw) -> list[PullRequest]:
+        out: list[PullRequest] = []
+        for pr in self.pull_requests:
+            if repo and pr.repo.casefold() != repo.casefold():
+                continue
+            if repository_id is not None and pr.repository_id != repository_id:
+                continue
+            if state and state != "all" and pr.state != state:
+                continue
+            if author and (pr.author or "").casefold() != author.casefold():
+                continue
+            if issue_key and issue_key.upper() not in {k.upper() for k in pr.issue_keys} and issue_key.upper() not in f"{pr.title} {pr.body or ''} {pr.head_branch or ''}".upper():
+                continue
+            if query and not _matches(query, pr.title, pr.body, " ".join(pr.labels), pr.head_branch):
+                continue
+            out.append(pr)
+        start = max(0, (page - 1) * per_page)
+        return out[start:start + per_page]
+
+    def get_pull_request(self, repo: str | None, pull_number: int,
+                         *, repository_id: int | None = None) -> PullRequest:
+        for pr in self.pull_requests:
+            if pr.number == pull_number and (
+                (repo and pr.repo.casefold() == repo.casefold())
+                or (repository_id is not None and pr.repository_id == repository_id)
+                or (repo is None and repository_id is None and len(self.github_repos) <= 1)
+            ):
+                return pr
+        raise WorkActivityError("not_found", f"PR을 찾을 수 없습니다: {repo or ''}#{pull_number}")
+
+    def list_pr_commits(self, repo: str | None, pull_number: int,
+                        *, repository_id: int | None = None, page: int = 1, per_page: int = 20) -> list[Commit]:
+        pr = self.get_pull_request(repo, pull_number, repository_id=repository_id)
+        msgs = {m.casefold() for m in pr.commit_messages}
+        matched = [c for c in self.commits if c.repo.casefold() == pr.repo.casefold() and (not msgs or c.message.casefold() in msgs)]
+        start = max(0, (page - 1) * per_page)
+        return matched[start:start + per_page]
+
+    def list_pr_files(self, repo: str | None, pull_number: int,
+                      *, repository_id: int | None = None, page: int = 1, per_page: int = 50) -> list[ChangedFile]:
+        pr = self.get_pull_request(repo, pull_number, repository_id=repository_id)
+        if pr.ref in self.pr_files:
+            files = self.pr_files[pr.ref]
+        elif pr.changed_file_details:
+            files = pr.changed_file_details
+        else:
+            files = [ChangedFile(file_path=p, change_type="modified") for p in pr.changed_files]
+        start = max(0, (page - 1) * per_page)
+        return files[start:start + per_page]
+
+    def list_pr_reviews(self, repo: str | None, pull_number: int,
+                        *, repository_id: int | None = None, page: int = 1, per_page: int = 20) -> list[PullRequestReview]:
+        pr = self.get_pull_request(repo, pull_number, repository_id=repository_id)
+        matched = [r for r in self.reviews if r.pr_reference == pr.ref]
+        start = max(0, (page - 1) * per_page)
+        return matched[start:start + per_page]
+
+    def list_repository_commits(self, repo: str | None = None, *, repository_id: int | None = None,
+                                branch: str | None = None, author: str | None = None,
+                                since: str | None = None, until: str | None = None,
+                                page: int = 1, per_page: int = 20) -> list[Commit]:
+        out = []
+        for c in self.commits:
+            if repo and c.repo.casefold() != repo.casefold():
+                continue
+            if repository_id is not None and c.repository_id != repository_id:
+                continue
+            if author and author.casefold() not in f"{c.author or ''} {c.author_login or ''}".casefold():
+                continue
+            ts = c.authored_at or c.committed_at or ""
+            if since and ts and ts < since:
+                continue
+            if until and ts and ts > until:
+                continue
+            out.append(c)
+        start = max(0, (page - 1) * per_page)
+        return out[start:start + per_page]
+
+    def get_commit(self, repo: str | None, sha: str, *, repository_id: int | None = None) -> Commit:
+        for c in self.commits:
+            if c.sha.lower().startswith(sha.lower()) and (
+                (repo and c.repo.casefold() == repo.casefold())
+                or (repository_id is not None and c.repository_id == repository_id)
+                or (repo is None and repository_id is None)
+            ):
+                return c
+        raise WorkActivityError("not_found", f"Commit을 찾을 수 없습니다: {sha}")

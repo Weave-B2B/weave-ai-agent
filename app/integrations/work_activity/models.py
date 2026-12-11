@@ -115,11 +115,54 @@ class JiraRelatedIssues(_M):
     links: list[RelatedIssueLink] = Field(default_factory=list)
 
 
+class GithubRepository(_M):
+    repository_id: int | None = None
+    owner: str
+    name: str
+    full_name: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
+    default_branch: str | None = None
+    url: str | None = None
+    is_private: bool = False
+
+
+class ChangedFile(_M):
+    file_path: str
+    previous_file_path: str | None = None
+    change_type: str = "modified"
+    additions: int = Field(0, ge=0)
+    deletions: int = Field(0, ge=0)
+
+
+class PullRequestReview(_M):
+    review_id: int | None = None
+    reviewer: str | None = None
+    submitted_at: str | None = None
+    review_state: str
+    pr_reference: str | None = None
+
+
+class WorkActivityQueryMeta(_M):
+    scope: list[str] = Field(default_factory=list)
+    total_count: int | None = None
+    returned_count: int = 0
+    has_next_page: bool = False
+    truncated: bool = False
+    incomplete: bool = False
+    partial: bool = False
+    warnings: list[str] = Field(default_factory=list)
+    fetched_at: str | None = None
+
+
 class PullRequest(_M):
+    repository_id: int | None = None
     repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
     number: int = Field(gt=0)
     title: str
-    state: Literal["open", "closed", "merged"]
+    state: Literal["open", "closed", "merged", "draft"]
+    is_draft: bool = False
+    created_at: str | None = None
+    updated_at: str | None = None
+    closed_at: str | None = None
     merged_at: str | None = None
     author: str | None = None
     head_branch: str | None = None
@@ -130,11 +173,13 @@ class PullRequest(_M):
     # get_pull_request로 읽었을 때만 채운다. 코드 본문·diff는 담지 않는다.
     body: str | None = None
     changed_files: list[str] = Field(default_factory=list, description="변경 파일 경로만")
+    changed_file_details: list[ChangedFile] = Field(default_factory=list)
     additions: int | None = Field(None, ge=0)
     deletions: int | None = Field(None, ge=0)
     changed_file_count: int | None = Field(None, ge=0)
     commit_messages: list[str] = Field(default_factory=list, description="커밋 메시지 첫 줄")
     review_state: str | None = None
+    reviews: list[PullRequestReview] = Field(default_factory=list)
 
     @property
     def ref(self) -> str:
@@ -157,10 +202,14 @@ class PullRequest(_M):
 
 
 class Commit(_M):
+    repository_id: int | None = None
     repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
-    sha: str = Field(pattern=r"^[0-9a-f]{7,40}$")
+    sha: str = Field(pattern=r"^[0-9a-fA-F]{6,40}$")
     message: str = Field(description="커밋 메시지 첫 줄")
     author: str | None = None
+    author_login: str | None = None
+    authored_at: str | None = None
+    committer: str | None = None
     committed_at: str | None = None
     issue_keys: list[str] = Field(default_factory=list)
     url: str | None = None
@@ -250,9 +299,17 @@ class WorkActivitySnapshot(_M):
                 "subtasks_by_status": i.subtasks_by_status or None, "linked": i.linked_keys or None,
                 "description": _clip(i.description, 500)}.items() if v not in (None, [], {})} for i in self.issues],
             "pull_requests": [{k: v for k, v in {
-                "ref": p.ref, "title": p.title, "state": p.state, "merged_at": p.merged_at, "issue_keys": p.issue_keys or None,
-                "changed_files": p.changed_files[:20] or None, "commit_messages": p.commit_messages[:10] or None}.items()
+                "ref": p.ref, "repo": p.repo, "number": p.number, "title": p.title, "state": p.state,
+                "author": p.author, "created_at": p.created_at, "merged_at": p.merged_at,
+                "issue_keys": p.issue_keys or None,
+                "changed_files": p.changed_files[:20] or None,
+                "additions": p.additions, "deletions": p.deletions,
+                "review_state": p.review_state,
+                "commit_messages": p.commit_messages[:10] or None}.items()
                 if v not in (None, [], {})} for p in self.pull_requests],
-            "commits": [{"ref": c.ref, "message": c.message, "issue_keys": c.issue_keys or None} for c in self.commits],
+            "commits": [{k: v for k, v in {
+                "ref": c.ref, "message": c.message, "author": c.author_login or c.author,
+                "authored_at": c.authored_at, "committed_at": c.committed_at,
+                "issue_keys": c.issue_keys or None}.items() if v not in (None, [], {})} for c in self.commits],
             **({"unavailable_reason": self.unavailable_reason} if self.unavailable_reason else {}),
         }

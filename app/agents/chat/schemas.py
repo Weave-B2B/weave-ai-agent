@@ -108,6 +108,10 @@ CitationSourceType = Literal[
     "JIRA_ISSUE",
     "JIRA_WORKLOG",
     "JIRA_CHANGELOG",
+    "GITHUB_PR",
+    "GITHUB_COMMIT",
+    "GITHUB_REVIEW",
+    "GITHUB_FILE",
     "CALCULATION",
 ]
 
@@ -132,6 +136,10 @@ class ChatCitation(_CamelModel):
     assignee: Optional[str] = None
     updated_at: Optional[str] = None
     issue_type: Optional[str] = None
+    repo: Optional[str] = None
+    repository_id: Optional[int] = None
+    merged_at: Optional[str] = None
+    issue_keys: list[str] = Field(default_factory=list)
 
 
 PresentationType = Literal[
@@ -140,6 +148,13 @@ PresentationType = Literal[
     "effort_summary",
     "effort_breakdown",
     "issue_timeline",
+    "github_activity_summary",
+    "github_pr_table",
+    "github_pr_progress",
+    "github_commit_timeline",
+    "github_change_footprint",
+    "github_contributor_activity",
+    "combined_feature_activity",
 ]
 
 
@@ -148,9 +163,9 @@ class ChatPresentation(_CamelModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
-ChatRoute = Literal["ANALYSIS_QA", "DOCUMENT_QA", "COMBINED_QA", "JIRA_QA", "OUT_OF_SCOPE"]
+ChatRoute = Literal["ANALYSIS_QA", "DOCUMENT_QA", "COMBINED_QA", "JIRA_QA", "GITHUB_QA", "OUT_OF_SCOPE"]
 GroundingStatus = Literal["GROUNDED", "INSUFFICIENT_EVIDENCE", "OUT_OF_SCOPE"]
-DataSourceKind = Literal["analysis", "document", "jira"]
+DataSourceKind = Literal["analysis", "document", "jira", "github"]
 
 
 class ChatAnswerResponse(_CamelModel):
@@ -163,6 +178,7 @@ class ChatAnswerResponse(_CamelModel):
     used_analysis: bool = False
     used_document_search: bool = False
     used_jira: bool = False
+    used_github: bool = False
     grounding_status: GroundingStatus = "GROUNDED"
 
 
@@ -203,13 +219,52 @@ class JiraToolCall(_StrictLlmOut):
     arguments: JiraToolArgs = Field(default_factory=JiraToolArgs)
 
 
+GithubToolName = Literal[
+    "list_github_repositories",
+    "search_pull_requests",
+    "get_pull_request",
+    "list_pr_commits",
+    "list_pr_files",
+    "list_pr_reviews",
+    "list_repository_commits",
+    "get_commit",
+    "find_github_activity_by_issue",
+    "find_related_feature_activity",
+    "get_feature_activity_summary",
+    "analyze_change_footprint",
+    "calculate_pr_cycle_time",
+    "calculate_development_activity",
+]
+
+
+class GithubToolArgs(_StrictLlmOut):
+    query: Optional[str] = None
+    issue_key: Optional[str] = None
+    repo: Optional[str] = None
+    repository_id: Optional[int] = None
+    pull_number: Optional[int] = None
+    sha: Optional[str] = None
+    state: Optional[Literal["open", "closed", "merged", "draft", "all"]] = None
+    author: Optional[str] = None
+    branch: Optional[str] = None
+    since: Optional[str] = None
+    until: Optional[str] = None
+    page: Optional[int] = None
+    per_page: Optional[int] = None
+
+
+class GithubToolCall(_StrictLlmOut):
+    tool: GithubToolName
+    arguments: GithubToolArgs = Field(default_factory=GithubToolArgs)
+
+
 class QueryPlan(_StrictLlmOut):
     resolved_question: str = Field(description="대화 맥락을 반영해 대명사/생략을 보완한 명확한 단일 질문")
     required_sources: list[DataSourceKind] = Field(
         default_factory=list,
-        description="질문 답변에 필요한 데이터 소스 목록(analysis, document, jira). 지원 범위 외면 빈 리스트",
+        description="질문 답변에 필요한 데이터 소스 목록(analysis, document, jira, github). 지원 범위 외면 빈 리스트",
     )
-    intent: str = Field(description="질문 의도 요약 (예: cr_summary, scope_reason, contract_clause, development_progress, effort_actual, delay_history, scope_vs_jira)")
+    intent: str = Field(description="질문 의도 요약 (예: cr_summary, scope_reason, contract_clause, development_progress, effort_actual, delay_history, scope_vs_jira, github_activity)")
     out_of_scope: bool = Field(default=False, description="변경 요청과 무관한 잡담이나 쓰기/수정 요청이면 true")
     doc_queries: list[str] = Field(
         default_factory=list,
@@ -224,6 +279,20 @@ class QueryPlan(_StrictLlmOut):
         default_factory=list,
         max_length=3,
         description="jira 소스가 필요할 때 우선 호출할 도구 1~3개",
+    )
+    initial_github_tools: list[GithubToolCall] = Field(
+        default_factory=list,
+        max_length=3,
+        description="github 소스가 필요할 때 우선 호출할 도구 1~3개",
+    )
+
+
+class GithubToolStepDecision(_StrictLlmOut):
+    done: bool = Field(description="현재까지 조회된 GitHub 데이터로 충분하면 true, 추가 조회/분석이 필요하면 false")
+    next_tools: list[GithubToolCall] = Field(
+        default_factory=list,
+        max_length=2,
+        description="done=false일 때 추가로 실행할 GitHub 조회 또는 분석 도구 1~2개",
     )
 
 
@@ -260,6 +329,14 @@ class AnswerDraft(_StrictLlmOut):
     jira_issue_keys: list[str] = Field(
         default_factory=list,
         description="답변에 근거로 인용할 실제 조회된 Jira 이슈 키 목록",
+    )
+    github_pr_refs: list[str] = Field(
+        default_factory=list,
+        description="답변에 근거로 인용할 실제 조회된 GitHub PR ref(owner/repo#number) 목록",
+    )
+    github_commit_refs: list[str] = Field(
+        default_factory=list,
+        description="답변에 근거로 인용할 실제 조회된 GitHub Commit ref(owner/repo@sha) 목록",
     )
     requested_visualizations: list[PresentationType] = Field(
         default_factory=list,

@@ -119,7 +119,8 @@ class JiraExecutionSession:
         if tool_name == "get_epic_progress":
             epic_key = args.get("epic_key") or args.get("key") or ""
             prog = self.tools.get_epic_progress(epic_key)
-            if len(prog.child_keys) > 10 or prog.total > len(prog.child_keys):
+            total_children = sum((prog.children_by_status or {}).values())
+            if len(prog.child_keys) > 10 or total_children > len(prog.child_keys):
                 self.truncated = True
             for ck in prog.child_keys[:10]:
                 if ck not in self.issues_by_key:
@@ -251,6 +252,11 @@ class JiraExecutionSession:
             key = args.get("key") or (next(iter(self.issues_by_key.keys()), ""))
             if not key:
                 raise WorkActivityError("invalid", "Cycle Time을 계산할 이슈 키가 없습니다.")
+            if key not in self.issues_by_key:
+                try:
+                    self._record_issue(self.tools.get_jira_issue(key))
+                except WorkActivityError:
+                    pass
             if not any(c.issue_key == key for c in self.changelogs):
                 try:
                     self.changelogs.extend(self.tools.get_jira_changelog(key))

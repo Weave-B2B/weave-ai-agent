@@ -21,7 +21,7 @@ def _plan_edge(state: ChatState) -> str:
     if state.get("out_of_scope") or not state.get("required_sources"):
         return "out_of_scope"
     sources = set(state.get("required_sources") or [])
-    if "document" in sources or "jira" in sources:
+    if "document" in sources or "jira" in sources or "github" in sources:
         return "execute_sources"
     return "answer_only"
 
@@ -78,5 +78,6 @@ def run_chat_workflow(request: ChatAnswerRequest, llm: LlmClient, jira_source_ov
         used_analysis=bool(final_state.get("used_analysis", False)),
         used_document_search=bool(final_state.get("used_document_search", False)),
         used_jira=bool(final_state.get("used_jira", False)),
+        used_github=bool(final_state.get("used_github", False)),
         grounding_status=final_state.get("grounding_status", "GROUNDED"),
     )

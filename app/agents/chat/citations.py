@@ -22,6 +22,8 @@ class CitationVerificationResult:
     verified_context_count: int
     verified_jira_count: int
     rejected_jira_count: int
+    verified_github_count: int = 0
+    rejected_github_count: int = 0
 
 
 def verify_and_build_citations(
@@ -29,10 +31,15 @@ def verify_and_build_citations(
     doc_drafts: list[DocumentCitationDraft],
     ctx_drafts: list[ContextCitationDraft],
     jira_issue_keys: list[str] | None = None,
+    github_pr_refs: list[str] | None = None,
+    github_commit_refs: list[str] | None = None,
     retrieved_documents: list[dict[str, Any]],
     retrieved_jira_issues: list[dict[str, Any]] | None = None,
     retrieved_worklogs: list[dict[str, Any]] | None = None,
     retrieved_changelogs: list[dict[str, Any]] | None = None,
+    retrieved_github_prs: list[dict[str, Any]] | None = None,
+    retrieved_github_commits: list[dict[str, Any]] | None = None,
+    retrieved_github_reviews: dict[str, list[dict[str, Any]]] | None = None,
     analysis_context: ChatAnalysisContext,
 ) -> CitationVerificationResult:
     """Validate document quotes, analysis IDs, and Jira issue keys against retrieved data."""
@@ -43,6 +50,8 @@ def verify_and_build_citations(
     verified_context_count = 0
     verified_jira_count = 0
     rejected_jira_count = 0
+    verified_github_count = 0
+    rejected_github_count = 0
 
     retrieved_map = {
         (str(doc["doc_id"]), str(doc["section_id"])): doc
@@ -169,6 +178,88 @@ def verify_and_build_citations(
                 )
             )
 
+    # Verify GitHub PR/Commit citations strictly against retrieved data
+    pr_by_ref = {
+        f"{p['repo']}#{p['number']}": p
+        for p in (retrieved_github_prs or [])
+        if p.get("repo") and p.get("number")
+    }
+    reviews_map = retrieved_github_reviews or {}
+    for raw_ref in (github_pr_refs or []):
+        pr = pr_by_ref.get(raw_ref)
+        if pr is None:
+            rejected_github_count += 1
+            continue
+        dedupe = ("GITHUB_PR", raw_ref, "")
+        if dedupe in seen_keys:
+            continue
+        seen_keys.add(dedupe)
+        verified_github_count += 1
+        citations.append(
+            ChatCitation(
+                source_type="GITHUB_PR",
+                reference_id=raw_ref,
+                label=f"{raw_ref} · {pr.get('title') or ''}".strip(" ·"),
+                url=pr.get("url"),
+                status=pr.get("state"),
+                assignee=pr.get("author"),
+                updated_at=pr.get("updated_at") or pr.get("merged_at") or pr.get("created_at"),
+                repo=pr.get("repo"),
+                repository_id=pr.get("repository_id"),
+                merged_at=pr.get("merged_at"),
+                issue_keys=list(pr.get("issue_keys") or []),
+                verified=True,
+            )
+        )
+        pr_reviews = reviews_map.get(raw_ref) or []
+        if pr_reviews and ("GITHUB_REVIEW", raw_ref, "") not in seen_keys:
+            seen_keys.add(("GITHUB_REVIEW", raw_ref, ""))
+            citations.append(
+                ChatCitation(
+                    source_type="GITHUB_REVIEW",
+                    reference_id=raw_ref,
+                    label=f"{raw_ref} 리뷰 {len(pr_reviews)}건",
+                    url=pr.get("url"),
+                    repo=pr.get("repo"),
+                    repository_id=pr.get("repository_id"),
+                    verified=True,
+                )
+            )
+
+    commit_by_ref = {}
+    for c in (retrieved_github_commits or []):
+        if c.get("repo") and c.get("sha"):
+            short_ref = f"{c['repo']}@{str(c['sha'])[:12]}"
+            full_ref = f"{c['repo']}@{c['sha']}"
+            commit_by_ref[short_ref] = c
+            commit_by_ref[full_ref] = c
+
+    for raw_cref in (github_commit_refs or []):
+        cm = commit_by_ref.get(raw_cref)
+        if cm is None:
+            rejected_github_count += 1
+            continue
+        short_ref = f"{cm['repo']}@{str(cm['sha'])[:12]}"
+        dedupe = ("GITHUB_COMMIT", short_ref, "")
+        if dedupe in seen_keys:
+            continue
+        seen_keys.add(dedupe)
+        verified_github_count += 1
+        citations.append(
+            ChatCitation(
+                source_type="GITHUB_COMMIT",
+                reference_id=short_ref,
+                label=f"{short_ref} · {cm.get('message') or ''}".strip(" ·"),
+                url=cm.get("url"),
+                assignee=cm.get("author_login") or cm.get("author"),
+                updated_at=cm.get("authored_at") or cm.get("committed_at"),
+                repo=cm.get("repo"),
+                repository_id=cm.get("repository_id"),
+                issue_keys=list(cm.get("issue_keys") or []),
+                verified=True,
+            )
+        )
+
     return CitationVerificationResult(
         citations=citations,
         verified_doc_count=verified_doc_count,
@@ -176,4 +267,6 @@ def verify_and_build_citations(
         verified_context_count=verified_context_count,
         verified_jira_count=verified_jira_count,
         rejected_jira_count=rejected_jira_count,
+        verified_github_count=verified_github_count,
+        rejected_github_count=rejected_github_count,
     )
