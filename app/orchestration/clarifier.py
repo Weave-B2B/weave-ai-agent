@@ -585,6 +585,9 @@ class Clarifier:
             if prior and prior.status != "resolved":
                 continue  # 이미 묻고 있다
             if prior and gap.blocking:
+                if not prior.blocking:
+                    # 초안 모드에서 비차단(확인 필요 사항)으로 답한 질문은 '모름'을 포함해 재확인·보류로 올리지 않는다
+                    continue
                 # 다른 질문을 이어 묻는 경우에는 앞 질문의 가정을 빌려 쓰지 않는다
                 assumption = (prior.assumption_if_unknown if same_question else None) or gap.assumption
                 if answered_unknown(prior):
@@ -599,9 +602,6 @@ class Clarifier:
                         continue
                     hold_unknown_answer(coord, prior)
                     held = True
-                elif not prior.blocking:
-                    # 초안 모드에서 비차단(확인 필요 사항)으로 답한 질문은 재확인·보류로 올리지 않는다
-                    continue
                 elif is_recheck(prior):
                     hold("앞선 답변으로 필수 질문이 해소되지 않았습니다. 담당자 추가 검토가 필요합니다.")
                 elif not ask_new and not gap.must_ask:
@@ -711,6 +711,9 @@ class Clarifier:
             if any(q.question_id == question_id or _item_slot_key(q.item_ids, q.field) == _item_slot_key(gap.item_ids, field_key)
                    for q in coord.questions):
                 continue  # 같은 ID·항목·정보의 질문이 이미 있다(이미 재확인했거나 다른 표현으로 물음). 새로 만들지 않는다
+            question_stage = next((g.stage for g in gap.gaps if g.blocking), gap.stage)
+            if question_stage == "agent2" and (slot == "item_split" or field_key == "item_split"):
+                question_stage = "agent1"
             coord.questions.append(PMQuestion(
                 question_id=question_id,
                 gap_ids=gap.gap_ids, slot=slot, item_ids=gap.item_ids,
@@ -718,7 +721,7 @@ class Clarifier:
                 text=text, reason=reason,
                 basis_refs=refs, evidence=to_evidence(refs), target=gap.target, choices=labels,
                 choice_evidence=choice_evidence, assumption_if_unknown=None if gap.required_target else gap.assumption,
-                stage=next((g.stage for g in gap.gaps if g.blocking), gap.stage)))
+                stage=question_stage))
         from app.core.event_log import emit_event
         emit_event(
             "question",

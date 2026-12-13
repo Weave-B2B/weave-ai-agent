@@ -1649,3 +1649,27 @@ def test_as_draft_clears_hold_when_required_estimation_slot_is_resolved():
     before_unknown = CoordinationState(questions=[unknown_req])
     after_unknown = CoordinationState(questions=[unknown_req], hold_reason="필수 확인 사항이 '모름'으로 남아 분석을 보류합니다.")
     assert as_draft(before_unknown, after_unknown).hold_reason is not None
+
+
+def test_quote_target_unknown_holds_instead_of_duplicate_question_error(setup):
+    from app.orchestration.run_coordination import AnswerQuestion
+    state, workers, _, draft = setup
+    decisions = ActionsOnlyLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "범위"},
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": []}, "reason": "대상 모호"},
+    ])
+    rt = RunSupervisorRuntime(state, workers, decisions, draft)
+    waiting = rt.run("run-1")
+    assert waiting["status"] == "waiting_input"
+    run = waiting["run"]
+    q = run.coordination.questions[0]
+    assert q.question_id == "quote-CR-A-001-3"
+    rt.answer(AnswerQuestion(
+        run_id="run-1", expected_state_revision=run.state.state_revision, operation_id="ans-quote-unknown",
+        question_id=q.question_id, answer="모름", disposition="unknown", answered_by="pm",
+    ))
+    resumed = RunSupervisorRuntime(state, workers, ActionsOnlyLlm([
+        {"action": "link_quote", "args": {"quote_item_id": "CR-A-001-3", "item_ids": []}, "reason": "여전히 미연결"},
+    ]), draft).step("run-1")
+    assert resumed["status"] == "waiting"
+    assert "모름" in resumed["reason"]
