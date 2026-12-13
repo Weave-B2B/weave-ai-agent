@@ -841,3 +841,24 @@ def test_resolved_non_blocking_question_is_not_rechecked_or_held():
     assert coord.hold_reason is None
     assert len(coord.questions) == 1
     assert not llm.calls and not llm.plan_calls
+
+
+def test_unknown_non_blocking_question_does_not_hold_or_block_required_questions():
+    """비차단 질문에 '모름'으로 답해도 보류하지 않고 뒤따르는 필수 질문을 정상 생성한다."""
+    non_blocking_unknown = PMQuestion(
+        question_id="A3Q-opt", item_ids=["R1"], field="need:client_input:opt",
+        slot="need:client_input:opt", stage="agent3", text="선택 조건이 있나요?",
+        status="resolved", answer="모름", disposition="unknown", blocking=False,
+    )
+    opt_gap = gap(stage="agent3", blocking=True, slot="need:client_input:opt", question_id="A3Q-opt", missing="선택 조건이 있나요?")
+    req_gap = gap(stage="agent1", blocking=True, slot="target_identity", question_id="A1Q-target", missing="어떤 화면인가요?")
+    llm = StubLlm({"questions": [{"gap_id": req_gap.gap_id, "action": "ask", "question": "어떤 화면인가요?", "choices": []}]})
+    coord = run(Clarifier(llm, search=SEARCH), [opt_gap, req_gap], CoordinationState(questions=[non_blocking_unknown]))
+    assert coord.hold_reason is None
+    assert [q.question_id for q in coord.questions] == ["A3Q-opt", "A1Q-target"]
+
+
+def test_item_split_question_promotes_stage_to_agent1():
+    g = gap(stage="agent2", blocking=True, slot="item_split", question_id="A2Q-split", missing="항목을 나누어야 하나요?")
+    coord = run(Clarifier(StubLlm(error=RuntimeError()), search=SEARCH), [g])
+    assert coord.questions[-1].stage == "agent1"

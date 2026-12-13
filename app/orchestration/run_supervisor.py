@@ -637,6 +637,13 @@ class RunSupervisorRuntime:
                 coord.quote_links[qid] = linked
                 coord.quote_source_result_id = run.state.agents["agent1"].current_result_id
             else:
+                existing_q = next((q for q in coord.questions if q.question_id == f"quote-{qid}"), None)
+                if existing_q is not None:
+                    if existing_q.disposition == "unknown":
+                        hold_unknown_answer(coord, existing_q)
+                    else:
+                        coord.hold_reason = "견적 대상을 확인하지 못했습니다. 담당자 검토가 필요합니다."
+                    return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
                 if len(coord.questions) >= 4:
                     coord.hold_reason = "추가 질문 한도에 도달했습니다. 견적 대상을 확인해 주세요."
                     return {"status": "waiting", "run": self._save(run, coord)}
