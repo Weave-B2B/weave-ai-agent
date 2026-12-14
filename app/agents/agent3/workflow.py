@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.agents.agent3.activity_effort import customer_assumption
 from app.agents.agent3.guards import finalize_estimates
 from app.agents.agent3.prompts import effort_standard
 from app.agents.agent3.prompts import TEMPLATE_VERSION
@@ -146,7 +147,7 @@ def _build_draft(inp: Agent3Input, out: Agent3Output, review_id: str) -> Draft:
                 scope.append(f"{evidence.doc_id}:{evidence.section_id} {evidence.quote}")
     for estimate in out.estimates:
         for line in estimate.lines:
-            impact.append(f"{line.role} {line.md:g}MD · {line.task} (가정: {line.assumption or '없음'})")
+            impact.append(f"{line.role} {line.md:g}MD · {line.task} (가정: {customer_assumption(line.assumption) or '없음'})")
         schedule = estimate.schedule
         impact.append(f"일정 영향: {schedule.business_days} 영업일" if schedule.business_days is not None
             else f"일정 영향 미산정: {schedule.reason}")

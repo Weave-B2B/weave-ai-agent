@@ -136,7 +136,7 @@ class Settings(BaseSettings):
     llm_provider: str = "fake"
     llm_max_tokens: int = Field(default=4096, ge=1)
     llm_temperature: float = Field(default=0.0, ge=0, le=2)
-    llm_read_timeout_sec: float = Field(default=50, gt=0)
+    llm_read_timeout_sec: float = Field(default=180, gt=0)
     llm_connect_timeout_sec: float = Field(default=5, gt=0)
     ollama_read_timeout_sec: float = Field(default=300, gt=0)
     ollama_connect_timeout_sec: float = Field(default=10, gt=0)

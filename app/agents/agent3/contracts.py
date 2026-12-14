@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app.agents.agent3.draft import EffortPrediction
+from app.agents.agent3.draft import ActivityEffortPrediction, EffortPrediction
 from app.integrations.work_activity.models import WorkActivitySnapshot
 from schema.schemas import Agent3Input, PMReview, Line, Estimate, Agent3Output
 from pydantic import BaseModel, ConfigDict
@@ -104,7 +104,7 @@ class ScheduleHint(BaseModel):
 class ProvisionalLine(Line):
     shared_work_key: str | None = Field(None, min_length=1, max_length=120)
     schedule_hint: ScheduleHint | None = None
-    effort_prediction: EffortPrediction | None = None
+    effort_prediction: ActivityEffortPrediction | EffortPrediction | None = None
 
 
 class ProvisionalEstimate(Estimate):

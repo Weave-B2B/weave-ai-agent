@@ -11,7 +11,7 @@ from app.tools import calc_cost as cost_module
 from app.tools.calculation_snapshot import validate_output_pricing
 from app.tools.errors import ToolInputError
 from test_agent3_agent import a3_input
-from test_agent3_wbs_effort import payload, propose
+from activity_payload import payload, propose
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ def test_grade_aware_prompt_uses_card_options_and_binds_model_grade(a3_input, gr
     assert "BE" not in graded_card["rates"]  # There is no role-only winner.
     assert json.loads(model.calls[0]["user"])["rate_grade_options"] == {"BE": ["JUNIOR", "MID"]}
     assert "rate_grade_options" in model.calls[0]["system"]
-    assert result.meta.debug["prompt_version"] == "a3-wbs-v2"
+    assert result.meta.debug["prompt_version"] == "a3-wbs-v4"
     assert result.estimates[0].lines[0].grade == "MID"
     assert result.estimates[0].totals.price == 625000
 
@@ -101,7 +101,7 @@ def test_extended_role_selects_new_prompt_and_registered_rate(a3_input, monkeypa
     model = FakeLlm([payload(propose(role=role, grade="MID"))])
     result = agent.LlmAgent3(model).run(a3_input)
     assert json.loads(model.calls[0]["user"])["available_roles"] == [role]
-    assert result.meta.debug["prompt_version"] == "a3-wbs-v3"
+    assert result.meta.debug["prompt_version"] == "a3-wbs-v4"
     assert result.estimates[0].lines[0].role == role
     assert result.estimates[0].totals.price == 450000
 
