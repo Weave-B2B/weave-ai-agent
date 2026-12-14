@@ -1,5 +1,6 @@
 """Provisional tools, verified eligibility, partial reruns and final snapshot review."""
 import copy
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -92,6 +93,15 @@ def test_customer_email_is_sectioned_without_raw_contract_dump(tools, provisiona
                  for e in a.evidence if e.verified)
     assert quote in agreement
     assert quote not in email
+
+
+def test_customer_email_does_not_call_unclear_scope_zero_estimate(provisional):
+    provisional.a2_result.assessments[0].label = "unclear"
+    impact = SimpleNamespace(status="NEEDS_INPUT", estimates=[], needs=[], questions=[])
+    text = Agent3Orchestration._email_facts({"input": provisional, "impact": impact, "deferred": []})
+    assert "공수 및 금액: 추가 확인 후 안내 예정" in text
+    assert "추가 견적 대상 없음" not in text
+    assert "별도로 산정한 작업 공수가 없습니다" not in text
 
 
 def test_forged_evidence_is_reverified_and_deferred_without_llm(tools, provisional):

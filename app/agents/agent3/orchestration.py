@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import Field, field_validator
 
+from app.agents.agent3.activity_effort import customer_assumption
 from app.agents.agent3.contracts import (ProvisionalAgent3Input, upstream_ids, Agent3Need,
     ProvisionalAgent3Output as Agent3Output, ProvisionalEstimate as Estimate, PricingSnapshot)
 from app.agents.agent3.effort_questions import FIELD_PREFIX, effort_questions
@@ -582,7 +583,7 @@ class Agent3Orchestration:
         facts.append("예상 작업·공수·고객 제안 금액 (잠정)")
         for estimate in out.estimates:
             for line in estimate.lines:
-                assumption = re.sub(r"\s*\[(?:테스트 공수 기준|작업 유형별 임시 기준)[^\]]*\]", "", line.assumption).strip()
+                assumption = customer_assumption(line.assumption)
                 facts.append(f"- {line.task}: {line.md:g} MD (가정: {assumption or '없음'})")
             facts.append(f"- 판매 제안가: {estimate.totals.price:,}원 (VAT 별도)" if estimate.totals else "- 공수·금액: 미산정 또는 추가 확인 필요")
             facts.append(f"- 일정 영향: {estimate.schedule.business_days:g} 영업일" if estimate.schedule.business_days is not None else "- 일정 영향: 인력·선행 작업 확인 후 협의 필요")
@@ -616,6 +617,8 @@ class Agent3Orchestration:
         inp, out = s["input"], s["impact"]
         labels = {"in_scope": "기존 범위 내", "out_of_scope": "기존 범위 밖",
                   "approved_change": "기존 승인 변경", "unclear": "판단 보류"}
+        pending = (out.status == "NEEDS_INPUT" or any(a.label == "unclear" for a in inp.a2_result.assessments)
+                   or any(e.status == "not_estimable" for e in out.estimates))
         by_id = {item.item_id: item for item in inp.items}
         parts = ["1. 요청 사항 및 범위 검토"]
         if inp.a2_result.assessments:
@@ -639,10 +642,12 @@ class Agent3Orchestration:
             parts.append("- 확인된 범위 판단 결과가 없습니다.")
 
         parts.append("\n2. 예상 작업 및 공수 (잠정)")
-        if out.estimates:
+        if any(estimate.lines for estimate in out.estimates):
             for estimate in out.estimates:
                 for line in estimate.lines:
                     parts.append(f"- [{line.role}] {line.task}: {line.md:g} MD")
+        elif pending:
+            parts.append("- 범위 또는 산정 조건을 확인한 뒤 공수를 안내할 예정입니다.")
         else:
             parts.append("- 이번 검토에는 별도로 산정한 작업 공수가 없습니다.")
 
@@ -655,6 +660,8 @@ class Agent3Orchestration:
                 parts.append("- 고객 제안 금액: 공식 계산 결과 확인 필요")
         elif out.estimates:
             parts.append("- 공수 및 금액: 추가 확인 후 안내 예정")
+        elif pending:
+            parts.append("- 공수 및 금액: 추가 확인 후 안내 예정")
         else:
             parts.append("- 추가 견적 대상 없음 (범위 확인 결과에 대한 안내)")
         schedules = list(dict.fromkeys(
@@ -666,7 +673,7 @@ class Agent3Orchestration:
             parts.append("- 일정 영향: " + " / ".join(schedules))
 
         assumptions = list(dict.fromkeys(
-            (line.role, re.sub(r"\s*\[(?:테스트 공수 기준|작업 유형별 임시 기준)[^\]]*\]", "", line.assumption).strip())
+            (line.role, customer_assumption(line.assumption))
             for estimate in out.estimates for line in estimate.lines
             if line.assumption.strip()
         ))

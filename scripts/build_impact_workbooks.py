@@ -11,8 +11,11 @@ monomarket_wbs_coupon_change 사례(Backend 계산기 실행값)와 같아야 �
 from __future__ import annotations
 
 import json
+import io
 from datetime import date
 from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -157,7 +160,7 @@ def guide_sheet(wb, example):
 
 def wbs_sheet(wb, data):
     ws = wb.create_sheet("WBS")
-    widths = (30, 14, 12, 12, 12, 12, 9, 44, 13, 30)
+    widths = (30, 14, 12, 12, 12, 12, 12, 9, 44, 13, 30)
     for i, width in enumerate(widths):
         ws.column_dimensions[chr(65 + i)].width = width
     ws["A1"] = "WBS"
@@ -176,24 +179,27 @@ def wbs_sheet(wb, data):
     ws["B4"].fill = PatternFill("solid", fgColor="BFDBFE")
     ws["B4"].font = BOLD
     head = 8
-    _head(ws, head, ["작업명", "담당자", "계획 시작일", "계획 종료일", "실제 시작일", "실제 종료일", "진행률",
+    _head(ws, head, ["작업명", "담당자", "직군", "계획 시작일", "계획 종료일", "실제 시작일", "실제 종료일", "진행률",
                      "선행 작업 (세미콜론 구분)", "남은 시간(h) (알면 입력)", "비고"])
     first, last = head + 1, head + TASK_ROWS
     rows = (data or {}).get("tasks", [])
     for i, r in enumerate(range(first, last + 1)):
         values = rows[i] if i < len(rows) else (None,) * 10
-        for col, value in enumerate(values, 1):
-            _input(ws, r, col, value, DATE_FMT if 3 <= col <= 6 else PCT_FMT if col == 7 else None)
-            if col in (5, 6, 7) and (not data or i < len(rows)):
+        for original_col, value in enumerate(values, 1):
+            col = original_col if original_col < 3 else original_col + 1
+            _input(ws, r, col, value, DATE_FMT if 3 <= original_col <= 6 else PCT_FMT if original_col == 7 else None)
+            if original_col in (5, 6, 7) and (not data or i < len(rows)):
                 ws.cell(r, col).fill = WEEKLY
             ws.cell(r, col).alignment = Alignment(wrap_text=True, vertical="center")
+        staff_last = 6 + (len(data['people']) if data else PEOPLE_ROWS)
+        ws.cell(r, 3, f'=IF(B{r}="","",IFERROR(IF(VLOOKUP(B{r},\'인력 투입 계획\'!$A$7:$B${staff_last},2,FALSE)="","직군 확인",VLOOKUP(B{r},\'인력 투입 계획\'!$A$7:$B${staff_last},2,FALSE)),"직군 확인"))')
         ws.row_dimensions[r].height = 36
     ws.row_dimensions[head].height = 42
     _validation(ws, "list", [f"B{first}:B{last}"], "'인력 투입 계획' 시트의 담당자를 선택해주세요.",
                 formula1=f"'인력 투입 계획'!$A$7:$A${6 + (len(data['people']) if data else PEOPLE_ROWS)}")
-    _validation(ws, "date", ["B4:B5", f"C{first}:F{last}"], "날짜(예: 2026-10-12)를 입력해주세요.", operator="greaterThan", formula1="1")
-    _validation(ws, "decimal", [f"G{first}:G{last}"], "0%~100% 사이로 입력해주세요.", operator="between", formula1="0", formula2="1")
-    _validation(ws, "decimal", [f"I{first}:I{last}"], "0 이상의 시간(h)을 입력해주세요.", operator="greaterThanOrEqual", formula1="0")
+    _validation(ws, "date", ["B4:B5", f"D{first}:G{last}"], "날짜(예: 2026-10-12)를 입력해주세요.", operator="greaterThan", formula1="1")
+    _validation(ws, "decimal", [f"H{first}:H{last}"], "0%~100% 사이로 입력해주세요.", operator="between", formula1="0", formula2="1")
+    _validation(ws, "decimal", [f"J{first}:J{last}"], "0 이상의 시간(h)을 입력해주세요.", operator="greaterThanOrEqual", formula1="0")
     _notes(ws, last + 2, [
         "※ 이 줄 아래는 읽지 않습니다.",
         "변경 요청으로 새로 생길 작업은 적지 않습니다. 끝난 작업은 진행률 100%로 두면 계산에서 빠집니다.",
@@ -321,7 +327,7 @@ def result_sheet(wb):
 def rate_card_sheet(wb, example):
     """등록 API의 입력을 모으는 작성용 시트. 업로드 자동 등록은 아직 연결하지 않는다."""
     ws = wb.create_sheet("단가표")
-    for col, width in zip("ABCDE", (20, 24, 23, 23, 27)):
+    for col, width in zip("ABCDEF", (20, 24, 23, 23, 27, 16)):
         ws.column_dimensions[col].width = width
     ws["A1"], ws["A1"].font = "단가표", TITLE
     _notes(ws, 2, [
@@ -337,7 +343,7 @@ def rate_card_sheet(wb, example):
         _input(ws, row, 2, value, fmt)
         ws.cell(row, 4, note).font = NOTE
         ws.row_dimensions[row].height = 24
-    _head(ws, 8, ["직군 코드", "직군명", "내부 원가 (1MD)", "판매 단가 (1MD)", "비고"])
+    _head(ws, 8, ["직군 코드", "직군명", "내부 원가 (1MD)", "판매 단가 (1MD)", "비고", "등급"])
     ws.row_dimensions[8].height = 36
     card_id = "RC-SYNTH-2026H2-v2"
     rates = json.loads((OUT.parent / "kb/rate_cards.json").read_text(encoding="utf-8"))["rate_cards"][card_id]["rates"] if example else {}
@@ -349,16 +355,17 @@ def rate_card_sheet(wb, example):
             _input(ws, row, col, value, "#,##0.00" if col in (3, 4) else None)
         ws.row_dimensions[row].height = 30
     _validation(ws, "date", ["B4"], "적용 시작일을 날짜로 입력해주세요.", operator="greaterThan", formula1="1")
-    _validation(ws, "decimal", ["C9:D13"], "0 이상의 단가를 입력해주세요.", operator="greaterThanOrEqual", formula1="0")
+    _validation(ws, "decimal", ["C9:D60"], "0 이상의 단가를 입력해주세요.", operator="greaterThanOrEqual", formula1="0")
+    _validation(ws, "list", ["F9:F60"], "초급, 중급 또는 고급을 선택하거나 비워 두세요.", formula1='"초급,중급,고급"')
     notes = [
-        "작성한 단가는 현재 자동 등록되지 않습니다. 금액 산정에는 시스템에 등록된 단가표가 적용됩니다.",
+        "작성한 단가는 자동 등록되지 않습니다. 단가표 등록 화면에서 미리보기와 등록 확정을 진행해주세요.",
         f"출처: data/kb/rate_cards.json의 {card_id}. 실제 회사 단가가 아닌 합성 테스트 예시입니다." if example else
-        "PM·UX·FE·BE·QA는 필수입니다. 필요 시 AI·INFRA·SEC·DEVOPS·DBA·SRE 행을 빈 구분 행 앞에 추가합니다. 빈 금액은 미입력입니다.",
+        "PM·UX·FE·BE·QA는 필수입니다. AI·INFRA·SEC·DEVOPS·DBA·SRE와 직군별 등급은 14행부터 빈 행 없이 추가합니다. 등급을 비우면 미구분입니다.",
         "적용 시작일 2026-09-01은 모노마켓 예시용 가정입니다. 실제 등록된 단가표를 조회한 값은 아닙니다." if example else
         "직군 코드는 그대로 사용하고, 노란 칸의 적용 시작일·직군별 원가·판매 단가를 입력해주세요.",
     ]
-    for row, text in enumerate(notes, 15):
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
+    for row, text in enumerate(notes, 62):
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
         ws.cell(row, 1, text).font = NOTE
         ws.cell(row, 1).alignment = Alignment(wrap_text=True, vertical="center")
         ws.row_dimensions[row].height = 32
@@ -366,7 +373,7 @@ def rate_card_sheet(wb, example):
     _notes(wb["작성 안내"], note_row, [
         "단가표 작성",
         "단가표 시트에 적용 시작일·통화·직군별 원가와 판매 단가를 적습니다. 1 MD 기준 시간은 인력 투입 계획과 연동합니다.",
-        "현재 업로드는 이 시트의 단가를 자동 등록하지 않습니다. 공식 금액은 시스템에 등록된 프로젝트 단가표로 계산합니다.",
+        "단가는 자동 등록되지 않습니다. 단가표 등록 화면에서 미리보기와 등록을 완료해야 공식 금액에 적용됩니다.",
     ])
     wb["작성 안내"].cell(note_row, 1).font = BOLD
 
@@ -384,10 +391,51 @@ def build(example: bool) -> Workbook:
     return wb
 
 
+def save_workbook(wb: Workbook, destination: Path, example: bool) -> None:
+    """Write cached display-only formulas for readers that cannot calculate Excel formulas."""
+    data = EXAMPLE if example else None
+    cache = {"단가표": {"B5": (8, False)}}
+    if data:
+        roles = {name: role for name, role, _ in data["people"]}
+        cache["WBS"] = {f"C{row}": (roles[task[1]], True)
+                        for row, task in enumerate(data["tasks"], 9)}
+        total_col = chr(68 + len(data["months"]))
+        totals = {f"{total_col}{row}": (sum(rates), False)
+                  for row, (_, _, rates) in enumerate(data["people"], 7)}
+        last = 6 + len(data["people"])
+        for i in range(len(data["months"])):
+            totals[f"{chr(67 + i)}{last + 1}"] = (sum(p[2][i] for p in data["people"]), False)
+        totals[f"{total_col}{last + 1}"] = (sum(sum(p[2]) for p in data["people"]), False)
+        cache["인력 투입 계획"] = totals
+    raw = io.BytesIO()
+    wb.save(raw)
+    namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    ET.register_namespace("", namespace)
+    with ZipFile(raw) as source, ZipFile(destination, "w", ZIP_DEFLATED) as output:
+        sheet_paths = {f"xl/worksheets/sheet{i}.xml": cache.get(name, {})
+                       for i, name in enumerate(wb.sheetnames, 1)}
+        for entry in source.infolist():
+            content = source.read(entry.filename)
+            if entries := sheet_paths.get(entry.filename):
+                root = ET.fromstring(content)
+                for cell in root.iter(f"{{{namespace}}}c"):
+                    if cell.get("r") not in entries:
+                        continue
+                    value, is_text = entries[cell.get("r")]
+                    if is_text:
+                        cell.set("t", "str")
+                    value_node = cell.find(f"{{{namespace}}}v")
+                    if value_node is None:
+                        value_node = ET.SubElement(cell, f"{{{namespace}}}v")
+                    value_node.text = str(value)
+                content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            output.writestr(entry, content)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, example in (("impact-workbook-template.xlsx", False), ("impact-workbook-example.xlsx", True)):
-        build(example).save(OUT / name)
+        save_workbook(build(example), OUT / name, example)
         print(OUT / name)
 
 

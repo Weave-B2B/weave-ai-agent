@@ -104,6 +104,26 @@ def test_builder_constants_match_golden_case():
     assert b.EXPECTED["impact"] == CASE["expected"]["impact_business_days"]
 
 
+@pytest.mark.parametrize("example", [False, True])
+def test_builder_generates_parseable_workbook_with_extended_roles(tmp_path, example):
+    builder = _builder()
+    destination = tmp_path / "generated.xlsx"
+    builder.save_workbook(builder.build(example), destination, example)
+    from openpyxl import load_workbook
+    workbook = load_workbook(destination)
+    staffing = workbook["인력 투입 계획"]
+    validation = next(v for v in staffing.data_validations.dataValidation if "B7" in v.sqref)
+    assert validation.formula1 == '"PM,UX,FE,BE,QA,AI,INFRA,SEC,DEVOPS,DBA,SRE"'
+    assert workbook["단가표"]["F8"].value == "등급"
+    assert workbook["단가표"]["A62"].value.startswith("작성한 단가")
+    if example:
+        assert parse_workbook(destination.read_bytes()) == parse_workbook(example_bytes())
+        cached = load_workbook(destination, data_only=True)
+        assert cached["WBS"]["C9"].value == "PM"
+        assert cached["인력 투입 계획"]["G12"].value == 10.5
+        assert cached["단가표"]["B5"].value == 8
+
+
 def test_empty_template_is_recognized_and_asks_for_required_values():
     with pytest.raises(ToolInputError, match="진행률 기준일을 입력해주세요"):
         parse_workbook((TEMPLATES / "impact-workbook-template.xlsx").read_bytes())
@@ -156,8 +176,9 @@ def test_rate_card_contains_registration_fields_and_preserves_blank_prices(examp
         else:
             assert rows[row].get("C", ("", False))[0] == ""
             assert rows[row].get("D", ("", False))[0] == ""
-    assert "자동 등록되지 않습니다" in rows[15]["A"][0]
-    assert "합성" in rows[16]["A"][0] if example else rows[4].get("B", ("", False))[0] == ""
+    assert rows[8]["F"][0] == "등급"
+    assert "자동 등록되지 않습니다" in rows[62]["A"][0]
+    assert "합성" in rows[63]["A"][0] if example else rows[4].get("B", ("", False))[0] == ""
 
 
 def test_workbook_rates_do_not_change_official_schedule_or_price_inputs():

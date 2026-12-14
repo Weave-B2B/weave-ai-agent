@@ -6,6 +6,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from app.agents.agent3.activity_effort import activity_evidence
 from app.agents.agent3.wbs_evidence import build_wbs_evidence
 from schema.schemas import Agent3Input
 
@@ -13,6 +14,7 @@ LEGACY_PROMPT_VERSION = "a3-impact-v0.5"
 WBS_PROMPT_VERSION = "a3-wbs-v1"
 GRADED_PROMPT_VERSION = "a3-wbs-v2"
 EXTENDED_ROLE_PROMPT_VERSION = "a3-wbs-v3"
+ACTIVITY_PROMPT_VERSION = "a3-wbs-v4"
 BASE_ROLES = frozenset({"PM", "UX", "FE", "BE", "QA"})
 
 
@@ -57,9 +59,10 @@ def uses_wbs_estimation(prompt_version: str) -> bool:
 
 
 def prompt_version_for_card(card) -> str:
-    if available_card_roles(card) - BASE_ROLES:
-        return EXTENDED_ROLE_PROMPT_VERSION
-    return GRADED_PROMPT_VERSION if card.get("grade_rates") else PROMPT_VERSION
+    """백엔드 단가표(등급·확장 직군)는 활동별 시간 산정(v4)을 쓴다. v2·v3는 비교·이전 결과 확인용으로 남긴다."""
+    if available_card_roles(card) - BASE_ROLES or card.get("grade_rates"):
+        return ACTIVITY_PROMPT_VERSION
+    return PROMPT_VERSION
 
 
 def effort_standard(card=None):
@@ -100,7 +103,7 @@ def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version
     }
     if getattr(inp, "request_text", ""):
         payload["request_text"] = inp.request_text
-    if version == EXTENDED_ROLE_PROMPT_VERSION:
+    if version in (EXTENDED_ROLE_PROMPT_VERSION, ACTIVITY_PROMPT_VERSION):
         payload["available_roles"] = sorted(available_roles or [])
     if grade_rates:
         payload["rate_grade_options"] = {role: [row["grade"] for row in rows] for role, rows in grade_rates.items()}
@@ -122,6 +125,8 @@ def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version
         if schedule_context:
             payload["operational_schedule"] = schedule_context["data"]
     activity = getattr(inp, "work_activity", None)
+    if version == ACTIVITY_PROMPT_VERSION:
+        payload.update(activity_evidence(activity))
     if activity is not None and not activity.empty:
         payload["work_activity"] = activity.prompt_view()
     return json.dumps(payload, ensure_ascii=False)

@@ -298,6 +298,16 @@ class WorkActivityTools:
         keys = extract_issue_keys(pr.title, pr.head_branch, pr.body, projects=allowed_projects)
         return pr.model_copy(update={"issue_keys": keys}) if keys else pr
 
+    def _remember_pr(self, pr: PullRequest) -> PullRequest:
+        """본 PR을 기억한다. 먼저 읽은 변경 파일은 다시 검색·조회해도 잃지 않는다."""
+        before = self._seen_prs.get((pr.repo, pr.number))
+        if before and before.changed_files and not pr.changed_files:
+            pr = pr.model_copy(update={
+                "changed_files": before.changed_files, "changed_file_details": before.changed_file_details,
+                **{f: getattr(before, f) for f in ("changed_file_count", "additions", "deletions") if getattr(pr, f) is None}})
+        self._seen_prs[(pr.repo, pr.number)] = pr
+        return pr
+
     def _enrich_commit_keys(self, commit: Commit) -> Commit:
         if commit.issue_keys:
             return commit
@@ -342,9 +352,7 @@ class WorkActivityTools:
         for pr in found:
             if allowed and pr.repo.casefold() not in allowed:
                 continue
-            enriched = self._enrich_pr_keys(pr)
-            self._seen_prs[(enriched.repo, enriched.number)] = enriched
-            out.append(enriched)
+            out.append(self._remember_pr(self._enrich_pr_keys(pr)))
         return out
 
     def get_pull_request(self, repo: str | None, pull_number: int,
@@ -353,8 +361,8 @@ class WorkActivityTools:
         if int(pull_number) <= 0:
             raise WorkActivityError("invalid", "PR 번호는 1 이상이어야 합니다.")
         self._spend()
-        pr = self._enrich_pr_keys(self.source.get_pull_request(repo, int(pull_number), repository_id=repository_id))
-        self._seen_prs[(pr.repo, pr.number)] = pr
+        pr = self._remember_pr(self._enrich_pr_keys(
+            self.source.get_pull_request(repo, int(pull_number), repository_id=repository_id)))
         self._pull_requests.append(pr)
         return pr
 
@@ -386,16 +394,27 @@ class WorkActivityTools:
             repo, int(pull_number), repository_id=repository_id,
             page=max(1, int(page or 1)), per_page=max(1, min(int(per_page or 50), 50)))
         self.last_meta = self.source.last_query_meta()
+        def with_files(pr: PullRequest) -> PullRequest:
+            merged_paths = list(dict.fromkeys([*pr.changed_files, *(f.file_path for f in files)]))
+            return pr.model_copy(update={
+                "changed_files": merged_paths,
+                "changed_file_details": files,
+                "changed_file_count": pr.changed_file_count or len(merged_paths),
+                # 검색 결과에는 줄 수가 없다. 파일 전체를 읽었을 때만 합산한다(일부 합계를 전체로 오인하지 않게).
+                "additions": pr.additions if pr.additions is not None or not whole else sum(f.additions for f in files),
+                "deletions": pr.deletions if pr.deletions is not None or not whole else sum(f.deletions for f in files),
+            })
+        whole = int(page or 1) <= 1 and len(files) < max(1, min(int(per_page or 50), 50))
+        same = lambda pr: pr.number == int(pull_number) and (repo is None or pr.repo.casefold() == repo.casefold())
         # 이미 스냅샷에 있는 PR이면 변경 파일 경로 요약 반영
         for idx, existing in enumerate(self._pull_requests):
-            if existing.number == int(pull_number) and (repo is None or existing.repo.casefold() == repo.casefold()):
-                merged_paths = list(dict.fromkeys([*existing.changed_files, *(f.file_path for f in files)]))
-                self._pull_requests[idx] = existing.model_copy(update={
-                    "changed_files": merged_paths,
-                    "changed_file_details": files,
-                    "changed_file_count": existing.changed_file_count or len(merged_paths),
-                })
+            if same(existing):
+                self._pull_requests[idx] = with_files(existing)
                 break
+        # 검색으로만 본 PR도 반영한다. 나중에 keep_pull_requests로 남길 때 파일 목록이 사라지지 않게 한다.
+        seen = [key for key, existing in self._seen_prs.items() if same(existing)]
+        if len(seen) == 1:  # 저장소 없이 번호만 같은 PR이 여럿이면 어느 것인지 알 수 없다
+            self._seen_prs[seen[0]] = with_files(self._seen_prs[seen[0]])
         return files
 
     def list_pr_reviews(self, repo: str | None, pull_number: int,

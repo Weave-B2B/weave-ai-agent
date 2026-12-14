@@ -72,6 +72,37 @@ class ProposedWbsLine(ProposedTask, EffortPrediction):
     assumption: str = Field(min_length=1, max_length=400)
 
 
+class EffortActivity(_Proposal):
+    """작업 행을 이루는 활동 하나. 시간은 실제 작업시간이고 MD 변환·합계는 서버가 한다."""
+    name: str = Field(min_length=1, max_length=120, description="완료 여부를 확인할 수 있는 활동. 고객에게 보여도 되는 문구")
+    deliverable: str = Field(min_length=1, max_length=160)
+    low_hours: float = Field(ge=0, le=400)
+    base_hours: float = Field(ge=0, le=400, description="기준 시간. 16시간을 넘으면 활동을 나눈다")
+    high_hours: float = Field(ge=0, le=400)
+    quantity: str = Field(min_length=1, max_length=200, description="시간의 바탕이 된 수량 (예: API 2개, 화면 1개, 시나리오 12개)")
+    hours_reason: str = Field(min_length=1, max_length=400, description="수량에서 시간으로 가는 계산")
+    low_condition: str = Field(min_length=1, max_length=240)
+    high_condition: str = Field(min_length=1, max_length=240)
+    evidence_refs: list[str] = Field(default_factory=list, max_length=6, description=(
+        "actual_records·code_evidence의 id 또는 wbs_evidence.candidates의 'wbs-...' ref만. 없으면 빈 배열"))
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if not self.low_hours <= self.base_hours <= self.high_hours:
+            raise ValueError("activity hours must satisfy low <= base <= high")
+        if self.base_hours == 0 and self.high_hours != 0:
+            raise ValueError("zero base hours requires zero hours in all scenarios")
+        return self
+
+
+class ActivityEffortPrediction(EffortPrediction):
+    """활동별 시간을 합산해 0.25 MD 단위로 바꾼 예측. 활동 내역을 함께 남긴다."""
+    # 활동 근거 중 WBS 행만 담는다. Jira·PR 근거는 activities[].evidence_refs에 있다.
+    evidence_refs: list[str] = Field(default_factory=list)
+    activities: list[EffortActivity] = Field(min_length=1)
+    overlaps_removed: list[str] = Field(default_factory=list)
+
+
 class ProposedEstimate(_Proposal):
     item_numbers: list[int] = Field(min_length=1)
     status: Literal["draft", "not_estimable"]
@@ -145,3 +176,38 @@ class ProposedGradedEstimate(ProposedWbsEstimate):
 
 class Agent3GradedImpactDraft(Agent3WbsImpactDraft):
     estimates: list[ProposedGradedEstimate] = Field(min_length=1)
+
+
+class ProposedActivityLine(ProposedTask):
+    assumption: str = Field(min_length=1, max_length=400)
+    rationale: str = Field(min_length=1, max_length=500, description="이 작업 공수의 핵심 근거 한두 문장. 고객에게 보여도 되는 문구")
+    activities: list[EffortActivity] = Field(min_length=1, max_length=12)
+    overlaps_removed: list[str] = Field(default_factory=list, max_length=6, description=(
+        "다른 활동과 겹쳐서 뺀 시간과 남긴 곳. 겹친 것이 없으면 빈 배열"))
+    condition: EffortCondition | None = None
+
+
+class ProposedGradedActivityLine(ProposedActivityLine):
+    grade: RateGrade | None = None
+
+
+class ProposedActivityEstimate(ProposedEstimate):
+    lines: list[ProposedActivityLine] = Field(default_factory=list)
+
+
+class ProposedGradedActivityEstimate(ProposedEstimate):
+    lines: list[ProposedGradedActivityLine] = Field(default_factory=list)
+
+
+class RoleNotNeeded(_Proposal):
+    role: Role
+    reason: str = Field(min_length=1, max_length=200)
+
+
+class Agent3ActivityImpactDraft(Agent3ImpactDraft):
+    estimates: list[ProposedActivityEstimate] = Field(min_length=1)
+    roles_not_needed: list[RoleNotNeeded] = Field(default_factory=list, max_length=12)
+
+
+class Agent3GradedActivityImpactDraft(Agent3ActivityImpactDraft):
+    estimates: list[ProposedGradedActivityEstimate] = Field(min_length=1)

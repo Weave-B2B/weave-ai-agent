@@ -4,14 +4,18 @@ from collections.abc import Callable
 
 from app.agents.agent3.contracts import (ProvisionalAgent3Input, ProvisionalLine,
     ProvisionalEstimate, ProvisionalAgent3Output, Agent3Need, ScheduleHint)
+from app.agents.agent3.activity_effort import (
+    MIN_OUTPUT_TOKENS, activity_evidence, breakdown_text, build_prediction, duplicate_activities, evidence_kinds,
+    hours_per_md, review_activities,
+)
 from app.agents.agent3.draft import (
-    Agent3GradedImpactDraft, Agent3ImpactDraft, Agent3WbsImpactDraft, EffortPrediction, ProposedWbsLine,
+    Agent3ActivityImpactDraft, Agent3GradedActivityImpactDraft, ProposedActivityLine, Agent3GradedImpactDraft, Agent3ImpactDraft, Agent3WbsImpactDraft, EffortPrediction, ProposedWbsLine,
 )
 from app.agents.agent3.effort import load_effort_rules, matches_rule as _matches_rule
 from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, effort_questions
 from app.agents.agent3.guards import finalize_estimates
 from app.agents.agent3.prompts import (
-    EXTENDED_ROLE_PROMPT_VERSION, GRADED_PROMPT_VERSION, PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt, load_prompt,
+    ACTIVITY_PROMPT_VERSION, EXTENDED_ROLE_PROMPT_VERSION, GRADED_PROMPT_VERSION, PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt, load_prompt,
     available_card_roles, prompt_version_for_card, uses_wbs_estimation,
 )
 from app.kb.backend_rates import GRADE_LABELS
@@ -90,6 +94,12 @@ class LlmAgent3:
             prompt_version == EXTENDED_ROLE_PROMPT_VERSION and bool(grade_rates))
         schema = Agent3GradedImpactDraft if graded_schema else (
             Agent3WbsImpactDraft if use_wbs else Agent3ImpactDraft)
+        by_activity = prompt_version == ACTIVITY_PROMPT_VERSION
+        kinds, llm_options = {}, {}
+        if by_activity:
+            schema = Agent3GradedActivityImpactDraft if grade_rates else Agent3ActivityImpactDraft
+            kinds = evidence_kinds(activity_evidence(getattr(inp, "work_activity", None)))
+            llm_options = {"max_tokens": max(MIN_OUTPUT_TOKENS, getattr(self.llm, "max_tokens", 0))}
         prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
                                    wbs_evidence=evidence, grade_rates=grade_rates,
                                    available_roles=available_card_roles(card))
@@ -97,15 +107,18 @@ class LlmAgent3:
         people = {row["name"]: row for row in schedule_data.get("people", [])}
         owners = {row["name"]: row.get("owner") for row in schedule_data.get("tasks", [])}
         result = self.llm.complete_structured(
-            system=system, user=prompt, schema=schema, tool_name="submit_impact",
+            system=system, user=prompt, schema=schema, tool_name="submit_impact", **llm_options,
         )
         proposal = result.parsed
         effort_rules = None if use_wbs else load_effort_rules()
         rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
         assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
-        wbs_ref_retry = use_wbs and _retryable_non_wbs_ref_error(proposal)
-        if rule_retry or assumption_retry or wbs_ref_retry:
-            if wbs_ref_retry and not assumption_retry:
+        activity_problems = review_activities(proposal, kinds, evidence) if by_activity else []
+        wbs_ref_retry = use_wbs and not by_activity and _retryable_non_wbs_ref_error(proposal)
+        if rule_retry or assumption_retry or wbs_ref_retry or activity_problems:
+            if activity_problems and not assumption_retry:
+                retry_instruction = "이전 응답의 다음 문제만 고쳐 전체 결과를 다시 제출하세요. 근거 없이 시간을 바꾸지 마세요."
+            elif wbs_ref_retry and not assumption_retry:
                 retry_instruction = (
                     "이전 응답의 evidence_refs에 WBS 행 ID('wbs-...')가 아닌 값(예: scope_evidence의 문서 chunk UUID)이 포함되었습니다. "
                     "evidence_refs에는 각 작업의 item_numbers에 대해 wbs_evidence.candidates에 제공된 'wbs-...' ID만 넣거나, "
@@ -125,10 +138,12 @@ class LlmAgent3:
                     retry_instruction += (
                         " 또한 evidence_refs에는 scope_evidence의 UUID가 아니라 wbs_evidence.candidates의 'wbs-...' ID만 넣으세요."
                     )
+            if activity_problems:
+                retry_instruction += "\n- " + "\n- ".join(activity_problems[:10])
             try:
                 corrected = self.llm.complete_structured(
                     system=system, user=prompt + "\n" + retry_instruction,
-                    schema=schema, tool_name="submit_impact",
+                    schema=schema, tool_name="submit_impact", **llm_options,
                 )
                 corrected.usage.input_tokens += result.usage.input_tokens
                 corrected.usage.output_tokens += result.usage.output_tokens
@@ -159,6 +174,7 @@ class LlmAgent3:
         missing_rules = []
         effort_candidates = []
         missing_grades = {}
+        dropped_refs = []
         for estimate in proposal.estimates:
             item_ids = ids(estimate.item_numbers)
             lines = []
@@ -169,11 +185,11 @@ class LlmAgent3:
                 line_ids = ids(line.item_numbers)
                 if not set(line_ids) <= set(item_ids):
                     self._invalid("task references a different estimate")
-                if prompt_version == EXTENDED_ROLE_PROMPT_VERSION and line.role not in available_card_roles(card):
+                if prompt_version in (EXTENDED_ROLE_PROMPT_VERSION, ACTIVITY_PROMPT_VERSION) and line.role not in available_card_roles(card):
                     self._invalid("task role is not registered in the selected rate card")
                 extra = {"shared_work_key": line.shared_work_key} if provisional else {}
                 effort_rule, assumption = None, line.assumption
-                if isinstance(line, ProposedWbsLine):
+                if isinstance(line, (ProposedWbsLine, ProposedActivityLine)):
                     rate_options = grade_rates.get(line.role, [])
                     proposed_grade = getattr(line, "grade", None)
                     if rate_options or proposed_grade is not None:
@@ -190,16 +206,22 @@ class LlmAgent3:
                             invalid_grade = True
                             continue
                         extra.update(grade=effective_grade, role_rate_id=rate["role_rate_id"])
-                    allowed_refs = {ref for n in line.item_numbers for ref in evidence["candidates"].get(str(n), [])}
-                    if not set(line.evidence_refs) <= allowed_refs:
-                        self._invalid("effort references a WBS row outside its target")
-                    if line.expected_quarters == 0 and not any(
-                            evidence["rows"][ref]["status"] == "completed" for ref in line.evidence_refs):
+                    if by_activity:
+                        prediction, dropped = build_prediction(line, kinds, evidence, hours_per_md(card))
+                        dropped_refs.extend(dropped)
+                    else:
+                        allowed_refs = {ref for n in line.item_numbers for ref in evidence["candidates"].get(str(n), [])}
+                        if not set(line.evidence_refs) <= allowed_refs:
+                            self._invalid("effort references a WBS row outside its target")
+                        prediction = EffortPrediction.model_validate(
+                            line.model_dump(include=set(EffortPrediction.model_fields)))
+                    if prediction.expected_quarters == 0 and not any(
+                            evidence["rows"][ref]["status"] == "completed" for ref in prediction.evidence_refs):
                         self._invalid("zero estimated effort needs completed work evidence")
-                    md = line.expected_quarters / 4
+                    md = prediction.expected_quarters / 4
                     assumption = f"{line.assumption} · 산정 근거: {line.rationale}"
-                    prediction = EffortPrediction.model_validate(
-                        line.model_dump(include=set(EffortPrediction.model_fields)))
+                    if by_activity:
+                        assumption += "\n" + breakdown_text(prediction, kinds)
                     effort_candidates.append((line_ids, line.shared_work_key, prediction))
                     if provisional:
                         extra["effort_prediction"] = prediction
@@ -243,6 +265,12 @@ class LlmAgent3:
             target=q.target, blocking=q.blocking,
         ) for n, q in enumerate(proposal.questions, 1)]
         questions.extend(effort_questions(inp.context.case_id, effort_candidates))
+        if by_activity:
+            for n, (name, numbers) in enumerate(duplicate_activities(proposal), 1):
+                questions.append(Question(question_id=f"{inp.context.case_id}-A3DUP{n}", case_id=inp.context.case_id,
+                    stage="agent3", item_ids=ids(numbers), field=f"duplicate_effort_{n}",
+                    text=f"'{name}' 활동이 두 작업에 있습니다. 서로 다른 작업이 맞나요?",
+                    reason="같은 직군·대상에 이름이 같은 활동이 있어 공수가 두 번 더해졌을 수 있습니다.", target="pm", blocking=False))
         for role, line_ids in missing_grades.items():
             questions.append(Question(question_id=f"{inp.context.case_id}-A3GRADE-{role}", case_id=inp.context.case_id,
                 stage="agent3", item_ids=sorted(line_ids), field=RATE_GRADE_PREFIX + role.lower(),
@@ -278,6 +306,8 @@ class LlmAgent3:
                        "effort_rule_version": effort_rules["version"] if effort_rules else None,
                        "effort_rule_retry": rule_retry,
                        "assumption_retry": assumption_retry,
+                       **({"activity_retry": activity_problems, "dropped_evidence_refs": dropped_refs,
+                           "roles_not_needed": [r.model_dump() for r in proposal.roles_not_needed]} if by_activity else {}),
                        "input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens}),
             status="NEEDS_INPUT" if any(q.blocking for q in questions) or any(e.status == "not_estimable" for e in estimates) or (provisional and any(n.blocking for n in needs)) else "IMPACT_DRAFT_READY",
             estimates=estimates, questions=questions, draft=None,
