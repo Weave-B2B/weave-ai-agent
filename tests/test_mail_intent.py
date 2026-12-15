@@ -18,16 +18,14 @@ BODY = {"subject": "로그인 화면 수정 요청", "body": "로그인 화면�
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(settings, "backend_internal_token", TOKEN)
+    monkeypatch.setattr(settings, "dlp_enabled", False)
     monkeypatch.setattr(settings, "mail_intent_min_confidence", 0.7)
     return TestClient(app)
 
 
 def _use(monkeypatch, *responses):
     llm = FakeLlm(list(responses))
-    def classify_fixture(inp, settings):
-        return classify(inp, llm, min_confidence=settings.mail_intent_min_confidence,
-                        max_body_chars=settings.mail_intent_max_body_chars)
-    monkeypatch.setattr(internal_mail_routes, "classify_protected", classify_fixture)
+    monkeypatch.setattr(internal_mail_routes, "get_llm", lambda: llm)
     return llm
 
 
@@ -55,9 +53,9 @@ def test_low_confidence_requires_review(client, monkeypatch):
     assert body["intent"] == "ACKNOWLEDGEMENT" and body["reviewRequired"] is True
 
 
-def test_invalid_output_twice_requires_review(client, monkeypatch):
+def test_invalid_output_twice_is_502(client, monkeypatch):
     _use(monkeypatch, {"intent": "SPAM", "confidence": 1, "reason": "x"}, {"intent": "SPAM", "confidence": 1, "reason": "x"})
-    assert _post(client).json()["reviewRequired"] is True
+    assert _post(client).status_code == 502
 
 
 def test_empty_body_rejected(client, monkeypatch):

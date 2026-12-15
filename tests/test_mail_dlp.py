@@ -22,6 +22,7 @@ def boundary(monkeypatch):
     calls, detections = [], []
     for key, value in {
         "backend_internal_token": "synthetic-token",
+        "dlp_enabled": True,
         "llm_provider": "openai",
         "mail_intent_model": delivery.MODEL,
         "llm_api_key": "synthetic-key",
