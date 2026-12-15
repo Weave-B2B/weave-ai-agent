@@ -9,7 +9,8 @@ from app.agents.agent3.activity_effort import (
     hours_per_md, review_activities,
 )
 from app.agents.agent3.draft import (
-    Agent3ActivityImpactDraft, Agent3GradedActivityImpactDraft, ProposedActivityLine, Agent3GradedImpactDraft, Agent3ImpactDraft, Agent3WbsImpactDraft, EffortPrediction, ProposedWbsLine,
+    Agent3ActivityImpactDraft, Agent3GradedActivityImpactDraft, ProposedActivityLine, ProposedGradedActivityLine,
+    Agent3GradedImpactDraft, Agent3ImpactDraft, Agent3WbsImpactDraft, EffortPrediction, ProposedWbsLine,
 )
 from app.agents.agent3.effort import load_effort_rules, matches_rule as _matches_rule
 from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, effort_questions
@@ -28,6 +29,99 @@ from app.tools.errors import ToolInputError
 from app.tools.get_schedule import get_schedule
 from app.agents.gaps import gaps_from_output
 from schema.schemas import Agent3Input, Agent3Output, AgentError, EffortRule, Estimate, Line, Meta, Question, Schedule
+
+
+MAX_VALIDATION_RETRIES = 3
+
+
+def _norm_text(value: str | None) -> str:
+    return " ".join((value or "").split())
+
+
+def _line_effort_signature(line) -> tuple:
+    activities = getattr(line, "activities", None)
+    if activities is not None:
+        return ("activities", tuple((_norm_text(a.name), a.low_hours, a.base_hours, a.high_hours) for a in activities))
+    if hasattr(line, "expected_quarters"):
+        return ("quarters", line.low_quarters, line.expected_quarters, line.high_quarters)
+    return ("legacy", getattr(line, "rule_id", ""), getattr(line, "md", None))
+
+
+def _prepare_and_validate_shared_works(proposal, *, is_graded: bool) -> tuple[object, list[str], list[dict]]:
+    """Expand top-level shared_works into estimate lines and detect any inline shared_work_key conflicts."""
+    problems: list[str] = []
+    conflicts: list[dict] = []
+    shared_works = getattr(proposal, "shared_works", None) or []
+    by_key: dict[str, object] = {}
+    for sw in shared_works:
+        if sw.key in by_key:
+            problems.append(f"shared_works에 중복된 key '{sw.key}'가 있습니다. 각 공유 작업은 고유한 key로 한 번만 정의하세요.")
+        else:
+            by_key[sw.key] = sw
+
+    used_keys: set[str] = set()
+    updated = proposal.model_copy(deep=True)
+    line_cls = ProposedGradedActivityLine if is_graded else ProposedActivityLine
+
+    for est_idx, est in enumerate(updated.estimates):
+        ref_keys = getattr(est, "shared_work_keys", None) or []
+        existing_keys = {getattr(l, "shared_work_key", None) for l in est.lines if getattr(l, "shared_work_key", None)}
+        for key in ref_keys:
+            if key not in by_key:
+                problems.append(f"estimate[{est_idx}](items={est.item_numbers})가 참조한 shared_work_keys '{key}'가 shared_works에 없습니다.")
+                continue
+            used_keys.add(key)
+            if key in existing_keys:
+                continue
+            sw = by_key[key]
+            payload = sw.model_dump(exclude={"key"})
+            payload["shared_work_key"] = key
+            payload["item_numbers"] = list(est.item_numbers)
+            est.lines.append(line_cls.model_validate(payload))
+
+    for key in by_key:
+        if key not in used_keys:
+            problems.append(f"shared_works에 정의된 '{key}'가 어떤 estimate.shared_work_keys에서도 참조되지 않았습니다.")
+
+    seen_inline: dict[str, tuple[int, object]] = {}
+    for est_idx, est in enumerate(updated.estimates):
+        for line in est.lines:
+            key = getattr(line, "shared_work_key", None)
+            if not key:
+                continue
+            if key not in seen_inline:
+                seen_inline[key] = (est_idx, line)
+                continue
+            first_idx, first = seen_inline[key]
+            diff_fields: list[str] = []
+            if _norm_text(first.task) != _norm_text(line.task):
+                diff_fields.append("task")
+            if first.role != line.role:
+                diff_fields.append("role")
+            if getattr(first, "grade", None) != getattr(line, "grade", None):
+                diff_fields.append("grade")
+            if _norm_text(first.assumption) != _norm_text(line.assumption):
+                diff_fields.append("assumption")
+            if _line_effort_signature(first) != _line_effort_signature(line):
+                diff_fields.append("effort")
+            if diff_fields:
+                conflicts.append({
+                    "key": key,
+                    "fields": diff_fields,
+                    "left_items": list(first.item_numbers),
+                    "right_items": list(line.item_numbers),
+                })
+                problems.append(
+                    f"shared_work_key='{key}'가 estimate[{first_idx}](items={first.item_numbers}, role={first.role})와 "
+                    f"estimate[{est_idx}](items={line.item_numbers}, role={line.role})에서 불일치합니다({', '.join(diff_fields)}). "
+                    "최상위 shared_works에 한 번만 정의하고 shared_work_keys로 참조하거나 모든 필드를 완전히 통일하세요."
+                )
+            else:
+                # Normalize trivial whitespace/newline differences so _combine merges cleanly.
+                line.task = first.task
+                line.assumption = first.assumption
+
+    return updated, problems, conflicts
 
 
 def _retryable_rule_error(proposal, inp: Agent3Input, rules: dict) -> bool:
@@ -111,13 +205,27 @@ class LlmAgent3:
         )
         proposal = result.parsed
         effort_rules = None if use_wbs else load_effort_rules()
-        rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
-        assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
-        activity_problems = review_activities(proposal, kinds, evidence) if by_activity else []
-        wbs_ref_retry = use_wbs and not by_activity and _retryable_non_wbs_ref_error(proposal)
-        if rule_retry or assumption_retry or wbs_ref_retry or activity_problems:
-            if activity_problems and not assumption_retry:
-                retry_instruction = "이전 응답의 다음 문제만 고쳐 전체 결과를 다시 제출하세요. 근거 없이 시간을 바꾸지 마세요."
+        proposal, shared_problems, shared_conflicts = _prepare_and_validate_shared_works(
+            proposal, is_graded=bool(grade_rates)
+        )
+        first_rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
+        first_assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
+        first_activity_problems = review_activities(proposal, kinds, evidence) if by_activity else []
+        first_wbs_ref_retry = use_wbs and not by_activity and _retryable_non_wbs_ref_error(proposal)
+
+        for attempt in range(MAX_VALIDATION_RETRIES):
+            if attempt == 0:
+                rule_retry, assumption_retry = first_rule_retry, first_assumption_retry
+                activity_problems, wbs_ref_retry = first_activity_problems, first_wbs_ref_retry
+            else:
+                # Non-shared retries remain single-attempt; only shared_work conflicts retry up to MAX_VALIDATION_RETRIES.
+                rule_retry = assumption_retry = wbs_ref_retry = False
+                activity_problems = []
+            all_problems = list(shared_problems) + list(activity_problems)
+            if not (rule_retry or assumption_retry or wbs_ref_retry or all_problems):
+                break
+            if all_problems and not assumption_retry:
+                retry_instruction = "이전 응답의 다음 검증 오류만 고쳐 전체 결과를 다시 제출하세요. 근거 없이 시간을 바꾸지 마세요."
             elif wbs_ref_retry and not assumption_retry:
                 retry_instruction = (
                     "이전 응답의 evidence_refs에 WBS 행 ID('wbs-...')가 아닌 값(예: scope_evidence의 문서 chunk UUID)이 포함되었습니다. "
@@ -138,8 +246,8 @@ class LlmAgent3:
                     retry_instruction += (
                         " 또한 evidence_refs에는 scope_evidence의 UUID가 아니라 wbs_evidence.candidates의 'wbs-...' ID만 넣으세요."
                     )
-            if activity_problems:
-                retry_instruction += "\n- " + "\n- ".join(activity_problems[:10])
+            if all_problems:
+                retry_instruction += "\n- " + "\n- ".join(all_problems[:12])
             try:
                 corrected = self.llm.complete_structured(
                     system=system, user=prompt + "\n" + retry_instruction,
@@ -148,10 +256,22 @@ class LlmAgent3:
                 corrected.usage.input_tokens += result.usage.input_tokens
                 corrected.usage.output_tokens += result.usage.output_tokens
                 corrected.latency_ms += result.latency_ms
-                result, proposal = corrected, corrected.parsed
+                result = corrected
+                proposal, shared_problems, shared_conflicts = _prepare_and_validate_shared_works(
+                    corrected.parsed, is_graded=bool(grade_rates)
+                )
             except AgentFailure:
-                # Keep the first response and report the missing information.
-                pass
+                break
+
+        if shared_problems:
+            err = AgentFailure(AgentError(
+                code="OUTPUT_INVALID",
+                message="; ".join(shared_problems[:5]),
+                stage="agent3",
+            ))
+            setattr(err, "diagnostic_code", "SHARED_WORK_CONFLICT")
+            setattr(err, "shared_work_conflicts", shared_conflicts)
+            raise err
 
         def ids(numbers):
             if len(numbers) != len(set(numbers)) or any(n < 1 or n > len(targets) for n in numbers):
@@ -304,9 +424,9 @@ class LlmAgent3:
             meta=Meta(model=result.label, latency_ms=result.latency_ms, agent_version="agent3-0.1.0",
                 debug={"impact_workbook": workbook, "prompt_version": prompt_version, "retried": result.retried,
                        "effort_rule_version": effort_rules["version"] if effort_rules else None,
-                       "effort_rule_retry": rule_retry,
-                       "assumption_retry": assumption_retry,
-                       **({"activity_retry": activity_problems, "dropped_evidence_refs": dropped_refs,
+                       "effort_rule_retry": first_rule_retry,
+                       "assumption_retry": first_assumption_retry,
+                       **({"activity_retry": first_activity_problems, "dropped_evidence_refs": dropped_refs,
                            "roles_not_needed": [r.model_dump() for r in proposal.roles_not_needed]} if by_activity else {}),
                        "input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens}),
             status="NEEDS_INPUT" if any(q.blocking for q in questions) or any(e.status == "not_estimable" for e in estimates) or (provisional and any(n.blocking for n in needs)) else "IMPACT_DRAFT_READY",

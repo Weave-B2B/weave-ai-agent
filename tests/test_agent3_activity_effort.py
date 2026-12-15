@@ -125,3 +125,95 @@ def test_breakdown_is_for_pm_and_not_for_customer_documents(provisional):  # noq
     assert customer_assumption(text) == "기존 추천 API를 재사용 · 산정 근거: 응답 필드와 테스트만 수정"
     facts = Agent3Orchestration._facts({**view, "impact": output})
     assert BREAKDOWN_MARK not in facts and "기존 추천 API를 재사용" in facts
+
+
+def _two_target_provisional(provisional):
+    two = provisional.model_copy(deep=True)
+    second = two.items[0].model_copy(update={"item_id": f"{two.context.case_id}-ITEM2", "text": "PR 생성 기능 추가"})
+    two.items = [two.items[0], second]
+    two.target_item_ids = [two.items[0].item_id, second.item_id]
+    two.a2_result = two.a2_result.model_copy(update={"assessments": [
+        two.a2_result.assessments[0],
+        two.a2_result.assessments[0].model_copy(update={"item_id": second.item_id}),
+    ]})
+    return two
+
+
+def test_shared_works_single_definition_expands_and_merges_without_conflict(provisional):  # noqa: F811
+    two = _two_target_provisional(provisional)
+    body = {
+        "estimates": [
+            {"item_numbers": [1], "status": "draft", "reason": "r1", "lines": [], "shared_work_keys": ["gh-auth"]},
+            {"item_numbers": [2], "status": "draft", "reason": "r2", "lines": [], "shared_work_keys": ["gh-auth"]},
+        ],
+        "shared_works": [{**{k: v for k, v in line().items() if k != "item_numbers"}, "key": "gh-auth"}],
+        "questions": [], "needs": [], "roles_not_needed": [],
+    }
+    output, model = run(two, body)
+    assert len(model.calls) == 1
+    assert len(output.estimates[0].lines) == 1
+    assert output.estimates[0].lines[0].shared_work_key == "gh-auth"
+
+
+def test_inline_shared_work_whitespace_difference_normalizes_without_retry(provisional):  # noqa: F811
+    two = _two_target_provisional(provisional)
+    line1 = line(item_numbers=[1], shared_work_key="gh-auth", task="공통 인증   구현", assumption="기존  저장소 재사용")
+    line2 = line(item_numbers=[2], shared_work_key="gh-auth", task="공통 인증 구현", assumption="기존 저장소\n재사용")
+    body = {
+        "estimates": [
+            {"item_numbers": [1], "status": "draft", "reason": "r1", "lines": [line1]},
+            {"item_numbers": [2], "status": "draft", "reason": "r2", "lines": [line2]},
+        ],
+        "questions": [], "needs": [], "roles_not_needed": [],
+    }
+    output, model = run(two, body)
+    assert len(model.calls) == 1
+    assert len(output.estimates[0].lines) == 1
+
+
+def test_shared_work_conflict_retries_with_diff_and_recovers(provisional):  # noqa: F811
+    two = _two_target_provisional(provisional)
+    bad = {
+        "estimates": [
+            {"item_numbers": [1], "status": "draft", "reason": "r1",
+             "lines": [line(item_numbers=[1], shared_work_key="gh-auth", activities=[activity(base_hours=8)])]},
+            {"item_numbers": [2], "status": "draft", "reason": "r2",
+             "lines": [line(item_numbers=[2], shared_work_key="gh-auth", activities=[activity(base_hours=12)])]},
+        ],
+        "questions": [], "needs": [], "roles_not_needed": [],
+    }
+    good = {
+        "estimates": [
+            {"item_numbers": [1], "status": "draft", "reason": "r1", "lines": [], "shared_work_keys": ["gh-auth"]},
+            {"item_numbers": [2], "status": "draft", "reason": "r2", "lines": [], "shared_work_keys": ["gh-auth"]},
+        ],
+        "shared_works": [{**{k: v for k, v in line().items() if k != "item_numbers"}, "key": "gh-auth"}],
+        "questions": [], "needs": [], "roles_not_needed": [],
+    }
+    output, model = run(two, bad, bad, good)
+    assert len(model.calls) == 3
+    assert "shared_work_key='gh-auth'" in model.calls[1]["user"] and "effort" in model.calls[1]["user"]
+    assert output.estimates[0].lines[0].shared_work_key == "gh-auth"
+
+
+def test_shared_work_conflict_exhausted_emits_diagnostic_code_and_structural_errors(provisional):  # noqa: F811
+    from app.agents.base import AgentFailure
+    from app.orchestration.failure_diagnostics import failure_diagnostic
+    two = _two_target_provisional(provisional)
+    bad = {
+        "estimates": [
+            {"item_numbers": [1], "status": "draft", "reason": "r1",
+             "lines": [line(item_numbers=[1], shared_work_key="gh-auth", assumption="고객 비밀 원문 가정 A")]},
+            {"item_numbers": [2], "status": "draft", "reason": "r2",
+             "lines": [line(item_numbers=[2], shared_work_key="gh-auth", assumption="다른 가정 B")]},
+        ],
+        "questions": [], "needs": [], "roles_not_needed": [],
+    }
+    with pytest.raises(AgentFailure) as exc_info:
+        run(two, bad, bad, bad, bad)
+    err = exc_info.value
+    assert getattr(err, "diagnostic_code", None) == "SHARED_WORK_CONFLICT"
+    diag = failure_diagnostic(err)
+    assert diag["messagePolicy"] == "STRUCTURAL_ONLY"
+    assert {"type": "shared_work_conflict", "location": ["shared_works", "[key]", "assumption"]} in diag["validationErrors"]
+    assert "고객 비밀 원문" not in str(diag) and "gh-auth" not in str(diag["validationErrors"])

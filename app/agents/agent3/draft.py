@@ -191,12 +191,52 @@ class ProposedGradedActivityLine(ProposedActivityLine):
     grade: RateGrade | None = None
 
 
+class SharedActivityWork(_Proposal):
+    key: str = Field(min_length=1, max_length=120)
+    task: str = Field(min_length=1)
+    role: Role
+    assumption: str = Field(min_length=1, max_length=400)
+    rationale: str = Field(min_length=1, max_length=500, description="이 작업 공수의 핵심 근거 한두 문장. 고객에게 보여도 되는 문구")
+    activities: list[EffortActivity] = Field(min_length=1, max_length=12)
+    overlaps_removed: list[str] = Field(default_factory=list, max_length=6, description=(
+        "다른 활동과 겹쳐서 뺀 시간과 남긴 곳. 겹친 것이 없으면 빈 배열"))
+    condition: EffortCondition | None = None
+    assignee: str | None = Field(default=None, max_length=120)
+    after: list[str] = Field(default_factory=list, max_length=20)
+    before: list[str] = Field(default_factory=list, max_length=20)
+    extends_task: str | None = Field(default=None, max_length=200)
+
+
+class SharedGradedActivityWork(SharedActivityWork):
+    grade: RateGrade | None = None
+
+
 class ProposedActivityEstimate(ProposedEstimate):
     lines: list[ProposedActivityLine] = Field(default_factory=list)
+    shared_work_keys: list[str] = Field(default_factory=list, max_length=20, description=(
+        "최상위 shared_works에 정의한 공유 작업의 key 목록"))
+
+    @model_validator(mode="after")
+    def check_lines(self):
+        if self.status == "draft" and not self.lines and not self.shared_work_keys:
+            raise ValueError("draft needs task lines")
+        if self.status == "not_estimable" and (self.lines or self.shared_work_keys or not self.reason.strip()):
+            raise ValueError("not_estimable needs a reason and no lines")
+        return self
 
 
 class ProposedGradedActivityEstimate(ProposedEstimate):
     lines: list[ProposedGradedActivityLine] = Field(default_factory=list)
+    shared_work_keys: list[str] = Field(default_factory=list, max_length=20, description=(
+        "최상위 shared_works에 정의한 공유 작업의 key 목록"))
+
+    @model_validator(mode="after")
+    def check_lines(self):
+        if self.status == "draft" and not self.lines and not self.shared_work_keys:
+            raise ValueError("draft needs task lines")
+        if self.status == "not_estimable" and (self.lines or self.shared_work_keys or not self.reason.strip()):
+            raise ValueError("not_estimable needs a reason and no lines")
+        return self
 
 
 class RoleNotNeeded(_Proposal):
@@ -206,8 +246,10 @@ class RoleNotNeeded(_Proposal):
 
 class Agent3ActivityImpactDraft(Agent3ImpactDraft):
     estimates: list[ProposedActivityEstimate] = Field(min_length=1)
+    shared_works: list[SharedActivityWork] = Field(default_factory=list, max_length=20)
     roles_not_needed: list[RoleNotNeeded] = Field(default_factory=list, max_length=12)
 
 
 class Agent3GradedActivityImpactDraft(Agent3ActivityImpactDraft):
     estimates: list[ProposedGradedActivityEstimate] = Field(min_length=1)
+    shared_works: list[SharedGradedActivityWork] = Field(default_factory=list, max_length=20)
