@@ -24,7 +24,10 @@ def client(monkeypatch):
 
 def _use(monkeypatch, *responses):
     llm = FakeLlm(list(responses))
-    monkeypatch.setattr(internal_mail_routes, "get_llm", lambda: llm)
+    def classify_fixture(inp, settings):
+        return classify(inp, llm, min_confidence=settings.mail_intent_min_confidence,
+                        max_body_chars=settings.mail_intent_max_body_chars)
+    monkeypatch.setattr(internal_mail_routes, "classify_protected", classify_fixture)
     return llm
 
 
@@ -52,9 +55,9 @@ def test_low_confidence_requires_review(client, monkeypatch):
     assert body["intent"] == "ACKNOWLEDGEMENT" and body["reviewRequired"] is True
 
 
-def test_invalid_output_twice_is_502(client, monkeypatch):
+def test_invalid_output_twice_requires_review(client, monkeypatch):
     _use(monkeypatch, {"intent": "SPAM", "confidence": 1, "reason": "x"}, {"intent": "SPAM", "confidence": 1, "reason": "x"})
-    assert _post(client).status_code == 502
+    assert _post(client).json()["reviewRequired"] is True
 
 
 def test_empty_body_rejected(client, monkeypatch):
