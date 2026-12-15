@@ -4,17 +4,21 @@
 인증: 내부 토큰(X-Internal-Token = BACKEND_INTERNAL_TOKEN).
 """
 from typing import Optional
+from functools import lru_cache
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
+from pydantic import ValidationError
 
+from app.agents.base import AgentFailure
 from app.agents.mail_dlp import MailHold
-from app.agents.mail_intent import MailIntentInput, MailIntentOutput
+from app.agents.mail_intent import MailIntentInput, MailIntentOutput, classify
 from app.api.internal_analysis_routes import _require_token
 from app.core.config import settings
 from app.integrations.mail_ner import NerUnavailable
 from app.llm.mail_responses import classify_protected
+from app.llm.factory import LlmConfigError, build_llm
 
 
 class MailRoute(APIRoute):
@@ -33,9 +37,24 @@ class MailRoute(APIRoute):
 router = APIRouter(prefix="/internal/v1", tags=["Internal (Backend → AI)"], route_class=MailRoute)
 
 
+@lru_cache
+def get_llm():
+    model = settings.mail_intent_model or settings.llm_model
+    return build_llm(settings.model_copy(update={"llm_model": model}))
+
+
 @router.post("/mail-intents", response_model=MailIntentOutput, response_model_by_alias=True)
 def classify_mail(inp: MailIntentInput, x_internal_token: Optional[str] = Header(None)) -> MailIntentOutput:
     _require_token(x_internal_token)
+    if not settings.dlp_enabled:
+        try:
+            return classify(inp, get_llm(), min_confidence=settings.mail_intent_min_confidence,
+                            max_body_chars=settings.mail_intent_max_body_chars,
+                            max_tokens=settings.mail_intent_max_tokens)
+        except LlmConfigError:
+            raise HTTPException(503, "MAIL_CLASSIFICATION_CONFIG_ERROR") from None
+        except (AgentFailure, ValidationError):
+            raise HTTPException(502, "MAIL_CLASSIFICATION_UNAVAILABLE") from None
     try:
         return classify_protected(inp, settings)
     except MailHold as exc:
