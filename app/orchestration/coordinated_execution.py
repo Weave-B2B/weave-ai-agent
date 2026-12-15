@@ -10,6 +10,7 @@ from app.orchestration.run_coordination import (
     AcquireExecution, CoordinatedRunClient, FencedCommit, FinishUnchanged, payload_fingerprint,
 )
 from app.orchestration.run_state import StatePersistenceError, StateRevisionConflict
+from app.orchestration.failure_diagnostics import failure_diagnostic
 
 
 class CoordinatedAgentRunner:
@@ -48,6 +49,7 @@ class CoordinatedAgentRunner:
                 output.meta.result_id = result_id
             payload = to_commit_payload(output)
         except Exception as error:
+            from app.agents.base import AgentFailure
             from app.tools.impact_workbook import ImpactWorkbookChanged, ImpactWorkbookMissing
             # WorkflowConflict can wrap a source change during draft validation.
             cause = error
@@ -55,16 +57,29 @@ class CoordinatedAgentRunner:
             while cause.__cause__ is not None and id(cause) not in seen:
                 seen.add(id(cause))
                 cause = cause.__cause__
-            error_code = ('IMPACT_WORKBOOK_MISSING' if isinstance(cause, ImpactWorkbookMissing)
-                          else 'IMPACT_WORKBOOK_CHANGED' if isinstance(cause, ImpactWorkbookChanged)
-                          else 'TOOL_EXECUTION_FAILED')
+            agent_code = getattr(error, "diagnostic_code", None) or getattr(getattr(error, "error", None), "code", None)
+            if isinstance(cause, ImpactWorkbookMissing):
+                error_code = 'IMPACT_WORKBOOK_MISSING'
+            elif isinstance(cause, ImpactWorkbookChanged):
+                error_code = 'IMPACT_WORKBOOK_CHANGED'
+            elif isinstance(error, AgentFailure) and isinstance(agent_code, str) and agent_code.isascii() and agent_code:
+                error_code = agent_code
+            else:
+                error_code = 'TOOL_EXECUTION_FAILED'
+            # A diagnostic failure must never replace the original error or leave a run running.
+            diagnostic = None
+            try:
+                diagnostic = failure_diagnostic(error)
+            except Exception:
+                pass
             current = self.state.get_state(run_id)
             self._write(self.state.commit_result, FencedCommit(
                 run_id=run_id, agent_type=agent_type, expected_state_revision=current.state_revision,
                 operation_id=uuid4().hex, execution_token=acquired.execution_token,
                 execution_status="FAILED", requested_run_status="FAILED", result_id=uuid4().hex,
                 upstream_result_ids=lease.upstream_result_ids,
-                result_payload={"error": {"code": error_code, "stage": agent_type}}))
+                result_payload={"error": {"code": error_code, "stage": agent_type,
+                                          "diagnostic": diagnostic}}))
             raise
         current = self.state.get_state(run_id)
         previous = initial.agents[agent_type]
