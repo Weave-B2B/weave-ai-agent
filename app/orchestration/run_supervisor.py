@@ -8,7 +8,8 @@ import threading
 import time
 from uuid import uuid4
 
-from app.agents.agent2.orchestrator_adapter import Agent2CaseSnapshot, Agent2OrchestratorAdapter, SCOPE_INTENTS
+from app.agents.agent2.orchestrator_adapter import Agent2CaseSnapshot, Agent2OrchestratorAdapter
+from schema.schemas import is_scope_target
 from app.agents.agent3.contracts import ProvisionalAgent3Output, WorkbookReference
 from app.agents.agent3.effort_questions import FIELD_PREFIX, RATE_GRADE_PREFIX, has_unresolved_effort_questions
 from app.agents.agent3.prompts import effort_standard, prompt_version_for_card
@@ -463,7 +464,7 @@ class RunSupervisorRuntime:
                 return self._execute(run, "analyze_request", lambda: self._analyze(inp))
             return wait_for_targets()
         ids = {i.item_id for i in items}
-        scope_ids = {i.item_id for i in items if i.intent in SCOPE_INTENTS}
+        scope_ids = {i.item_id for i in items if is_scope_target(i)}
         assessed = {a.item_id for a in a2.assessments} if a2 else set()
         if a2:
             check = Agent2CaseSnapshot(state_revision=0, context=inp.context, message_text=inp.message_text,
@@ -718,7 +719,7 @@ class RunSupervisorRuntime:
     def _scope(self, run, inp, a1, a2, items, constraints, choice):
         previous = _as(Agent2Output, a2.model_dump()) if a2 else None
         if previous:
-            valid = {i.item_id for i in items if i.intent in SCOPE_INTENTS}
+            valid = {i.item_id for i in items if is_scope_target(i)}
             previous.assessments = [a for a in previous.assessments if a.item_id in valid]
             previous.questions = [q for q in previous.questions if set(q.item_ids) <= valid]
         snap = Agent2CaseSnapshot(state_revision=0, context=inp.context, message_text=inp.message_text,

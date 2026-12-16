@@ -6,7 +6,7 @@ blocking_reason(검증)은 그대로 유지한다.
 from typing import Optional
 
 from app.orchestration.run_state import AGENT_PREREQUISITES, AGENT_STAGES, RunStateSnapshot
-from schema.schemas import Stage
+from schema.schemas import NON_SCOPE_ITEM_TYPES, Stage, is_scope_target
 
 
 def is_waiting_for_user(state: RunStateSnapshot) -> bool:
@@ -37,14 +37,16 @@ def next_agent(state: RunStateSnapshot) -> Optional[Stage]:
     return None
 
 
-# 엔진(engine.py)의 범위 필터와 동일한 규칙. Runtime 입력 구성용
-SCOPE_INTENTS = {"change_request", "confirmation", "defect", "issue_report", "status_check", "estimate_only"}
+# 옛 Engine·Runtime 흐름은 진행 현황·가격 문의도 ②·PM 검토를 거친다. 이 경로의 동작만 유지한다 (#183)
+ENGINE_EXTRA_INTENTS = frozenset({"status_check", "estimate_only"})
 
 
 def scope_items_of(items):
-    return [i for i in items if i.intent in SCOPE_INTENTS]
+    """Engine·Runtime의 ② 입력. 공용 규칙(is_scope_target)에 옛 흐름의 문의 의도를 더한다."""
+    return [i for i in items if is_scope_target(i)
+            or (i.item_type not in NON_SCOPE_ITEM_TYPES and i.intent in ENGINE_EXTRA_INTENTS)]
 
 
 def constraints_of(items):
     # question(견적 요청) 항목은 A2·A3에 넘기지 않는다
-    return [i for i in items if i.item_type in ("constraint", "deadline", "dependency")]
+    return [i for i in items if i.item_type in NON_SCOPE_ITEM_TYPES]

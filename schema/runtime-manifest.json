@@ -1,8 +1,8 @@
 {
-  "recorded_at": "2026-12-11",
+  "recorded_at": "2026-12-16",
   "schema_path": "schema/schemas.py",
   "schema_version": "0.3.0",
-  "schema_sha256": "bbe6332e842b88f1411aadc3f44d00a609f453d2e0837f91f24e5b45c8d06a37",
+  "schema_sha256": "ef6d27407292da2a3a89c437c5c935c649adf38099b0720241cbfe5ca4e94f03",
   "source_commit": "aff0a109f08a94e949f48f11c94e96a9ced34040",
   "dataset_baseline": {
     "manifest_path": "eval/dataset/manifest.json",
@@ -57,6 +57,10 @@
     {
       "commit": "fix/#20-draft-recheck-and-extended-roles",
       "summary": "Role에 확장 직군(AI·INFRA·SEC·DEVOPS·DBA·SRE) 추가"
+    },
+    {
+      "commit": "fix/#183-agent1-intent",
+      "summary": "Intent에 inform 추가, Agent1 초안용 DraftItemType·DraftIntent(question·constraint 제외)와 범위 판정 대상 규칙 is_scope_target 추가 (기존 값은 입력 호환으로 유지)"
     }
   ]
 }

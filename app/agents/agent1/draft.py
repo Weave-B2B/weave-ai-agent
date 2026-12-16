@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from schema.schemas import ChangeKind, Intent, ItemAction, ItemType
+from schema.schemas import ChangeKind, DraftIntent, DraftItemType, ItemAction
 
 
 class _DraftModel(BaseModel):
@@ -16,8 +16,8 @@ class _DraftModel(BaseModel):
 class DraftItem(_DraftModel):
     """Represent one untrusted item draft before IDs and spans are assigned."""
 
-    item_type: ItemType
-    intent: Intent
+    item_type: DraftItemType
+    intent: DraftIntent
     text: str = Field(min_length=1)
     quotes: list[str] = Field(default_factory=list)
     inferred: bool = False

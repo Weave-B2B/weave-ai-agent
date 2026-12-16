@@ -17,13 +17,19 @@ SCHEMA_VERSION = "0.3.0"
 
 # ================= 열거형 =================
 Stage = Literal["agent1", "agent2", "agent3"]
+# item_type = 무엇에 관한 항목인지(대상), intent = 고객이 원하는 행위. 두 축은 서로 독립이다 (#183)
+# question은 옛 값: Agent1은 더 만들지 않고, 백엔드가 보낸 기존 항목 입력만 받는다
 ItemType = Literal["function", "constraint", "deadline", "dependency", "question"]
+DraftItemType = Literal["function", "constraint", "deadline", "dependency"]
 # function 항목의 하위 분류. 범위 판단(②)·공수 산정(③)에서 신규/변경/화면/비기능을 구분하는 데 쓴다
 ChangeKind = Literal["feature_add", "feature_change", "ui_content", "non_functional"]
 # 회신 분석에서 기존 항목과의 관계. 첫 메일은 항상 new
 ItemAction = Literal["new", "update", "retract"]
+# constraint는 옛 값(비기능 항목 intent 고정값): Agent1은 더 만들지 않고 입력만 받는다. inform = 알림·조건 전달
 Intent = Literal["change_request", "estimate_only", "confirmation", "defect", "issue_report",
-                 "status_check", "constraint", "estimate_request"]
+                 "status_check", "constraint", "estimate_request", "inform"]
+DraftIntent = Literal["change_request", "estimate_only", "confirmation", "defect", "issue_report",
+                      "status_check", "estimate_request", "inform"]
 ScopeLabel = Literal["in_scope", "out_of_scope", "unclear", "approved_change"]
 EvidenceRole = Literal["basis", "policy", "superseding", "context"]
 Role = Literal["PM", "UX", "FE", "BE", "QA", "AI", "INFRA", "SEC", "DEVOPS", "DBA", "SRE"]
@@ -38,6 +44,9 @@ ErrorCode = Literal["INVALID_INPUT", "UPSTREAM_NOT_READY", "VERSION_CONFLICT", "
 # estimate_only: ask to price an already specified item without requesting a code change.
 # estimate_request: separately ask for an estimate linked to one or more change targets.
 ESTIMABLE_INTENTS = {"change_request", "estimate_request"}
+# 범위 판정 대상: 기능에 관한 항목 중 변경·확인·결함·문제 제보 (#183). Agent2 전송·PM 판단 기준을 이 규칙 하나로 맞춘다
+NON_SCOPE_ITEM_TYPES = frozenset({"constraint", "deadline", "dependency"})
+SCOPE_INTENTS = frozenset({"change_request", "confirmation", "defect", "issue_report"})
 
 
 class _M(BaseModel):
@@ -488,6 +497,11 @@ class WorkflowState(_M):
 
 
 # ================= 규칙 함수 (오케스트레이션·③·평가 공용) =================
+def is_scope_target(item) -> bool:
+    """범위 판정(Agent2) 대상인지. 옛 question 항목도 기능 확인으로 보고 intent로 거른다."""
+    return item.item_type not in NON_SCOPE_ITEM_TYPES and item.intent in SCOPE_INTENTS
+
+
 def suggest_estimate(pm_label: str, item: Item) -> bool:
     """PM 화면의 산정 체크 기본값. PM이 바꿀 수 있다."""
     return pm_label == "out_of_scope" and item.intent in ESTIMABLE_INTENTS

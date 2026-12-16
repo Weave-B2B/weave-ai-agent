@@ -471,13 +471,14 @@ def sync_local_run_to_backend(project_id: str, case_id: str, store: Any = None) 
                                 INSERT INTO request_item (
                                     request_item_id, review_version_id, request_source_id,
                                     stable_item_key, item_type, content, item_origin,
-                                    source_start, source_end, predecessor_item_ids, change_kind,
+                                    source_start, source_end, predecessor_item_ids, change_kind, intent,
                                     created_at, created_by
                                 )
-                                VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, '[]'::jsonb, %s, now(), %s)
+                                VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, '[]'::jsonb, %s, %s, now(), %s)
                                 ON CONFLICT DO NOTHING
                                 """,
-                                (ri_id, rv_id, src_id, ri_id, itype, content, s_start, s_end, it.get("change_kind") if itype == "function" else None, actor_id),
+                                (ri_id, rv_id, src_id, ri_id, itype, content, s_start, s_end,
+                                 it.get("change_kind") if itype == "function" else None, it.get("intent"), actor_id),
                             )
                     conn.execute(
                         "UPDATE ai_analysis SET analysis_status = 'COMPLETED', result = %s::jsonb, completed_at = now() WHERE ai_analysis_id = %s",
@@ -697,6 +698,7 @@ def _materialize_backend_cr_to_local_store(
         s_start = r[3]
         s_end = r[4]
         c_kind = r[5]
+        db_intent = r[6] if len(r) > 6 else None   # 저장된 고객 의도 (msa #127). 없으면 이전 기준 항목
 
         matched_raw: dict[str, Any] | None = None
         for r_idx, cand in enumerate(raw_a1_items):
@@ -730,7 +732,7 @@ def _materialize_backend_cr_to_local_store(
             "display_no": f"R{idx + 1}",
             "item_type": ri_type,
             "change_kind": c_kind or (matched_raw.get("change_kind") if matched_raw else None),
-            "intent": (matched_raw.get("intent") if matched_raw else None) or intent_default,
+            "intent": db_intent or (matched_raw.get("intent") if matched_raw else None) or intent_default,
             "text": ri_content,
             "inferred": bool(matched_raw.get("inferred")) if matched_raw else False,
             "source": "ai",
@@ -1070,7 +1072,7 @@ def load_backend_project_context(project_id: str) -> dict[str, Any]:
                 continue
             db_items = conn.execute(
                 """
-                SELECT request_item_id, item_type, content, source_start, source_end, change_kind
+                SELECT request_item_id, item_type, content, source_start, source_end, change_kind, intent
                 FROM request_item
                 WHERE review_version_id = %s AND retired_at IS NULL
                 ORDER BY created_at ASC, request_item_id ASC

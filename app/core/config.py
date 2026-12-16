@@ -149,6 +149,9 @@ class Settings(BaseSettings):
     llm_fake_responses: str | None = None
     # 수집 메일 의도 분류 (POST /internal/v1/mail-intents). 모델을 비우면 llm_model 사용 (작은 모델 권장)
     mail_intent_model: str = ""
+    # Agent1 출력 호환 (#183): true면 기능 확인·견적·알림 항목을 question, 일정·조건 항목 intent를 constraint로 내보낸다.
+    # 백엔드(request_item.intent 저장)·화면이 새 item_type·intent를 받게 되면 false로 바꾼다
+    agent1_legacy_item_types: bool = True
     dlp_mail_projects: str = ""
     dlp_enabled: bool = True
     dlp_private_terms: str = "{}"

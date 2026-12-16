@@ -42,15 +42,14 @@ Agent1Input
 
 ### 1. 요청 항목 구조화
 
-Agent 1은 다음 항목 유형을 처리한다.
+item_type(무엇에 관한 항목인지)과 intent(고객이 원하는 행위)는 서로 독립이다 (#183, v5).
 
-- `function`: 기능 또는 변경 요청
-- `question`: 확인 질문 또는 견적 요청
-- `deadline`: 기한·마감
-- `constraint`: 제약
-- `dependency`: 외부 의존성
-
-내부 의도는 `change_request`, `confirmation`, `estimate_request`, `defect`, `issue_report`, `status_check`, `constraint` 등을 사용한다.
+- item_type: `function`(기능·화면·데이터·품질), `deadline`(일정), `constraint`(진행·결과물·회신 조건), `dependency`(고객·외부 선행 사항)
+- intent: `change_request`, `confirmation`, `defect`, `issue_report`, `status_check`, `estimate_request`, `estimate_only`, `inform`(알림)
+- 범위 판정 대상: `item_type=function` 이면서 intent가 `change_request`·`confirmation`·`defect`·`issue_report` (`schema.is_scope_target`)
+- 옛 값 `question`(item_type)·`constraint`(intent)는 입력으로만 받는다.
+- 출력 호환: `AGENT1_LEGACY_ITEM_TYPES=true`(기본)이면 기능 확인·견적·알림 항목은 `question`, 일정·조건·의존 항목 intent는 `constraint`로 내보낸다. 백엔드가 intent를 저장하면 `false`로 바꾼다.
+- 옛 Engine 경로(`/api`)만 `status_check`·`estimate_only` 기능 항목도 ②로 보낸다.
 
 공통 스키마는 [schemas.py](../../schema/schemas.py)에 정의되어 있다.
 
@@ -73,6 +72,7 @@ Agent 1 프롬프트는 파일로 별도 관리된다.
 - [a1-draft-v0.txt](../../app/agents/agent1/prompts/a1-draft-v0.txt): 기존 기본 프롬프트 보존용
 - [a1-draft-v1.txt](../../app/agents/agent1/prompts/a1-draft-v1.txt): 기능 강화 프롬프트
 - [a1-draft-v2.txt](../../app/agents/agent1/prompts/a1-draft-v2.txt): v1 + 분석 결과물 형식 지시(공수 산정·협의 문서 작성 요청)를 기능 요청이 아닌 constraint로 보존하는 규칙(14번)
+- [a1-draft-v5.txt](../../app/agents/agent1/prompts/a1-draft-v5.txt): v4 + item_type·intent 두 축 정의. 확인 항목은 대상 유형 유지(기능 확인 = function/confirmation), 견적은 function/estimate_request, 결과물 형식은 constraint/inform, 제공 주체 확인은 dependency/confirmation. 기본값
 - [a1-draft-v3.txt](../../app/agents/agent1/prompts/a1-draft-v3.txt): v2 + 항목 text `[상위 기능] — [세부 대상·조건]` 명사구 통일, 같은 대상 통합, 유지 요청은 confirmation, 고객 미결 쟁점(제공 주체·포함 여부)만 확인 항목, quotes 원문 복사 강화. 비교 실험: [prompt-experiment-v2-v3.md](prompt-experiment-v2-v3.md)
 
 개별 호출과 오케스트레이션(RunSupervisorRuntime)은 같은 Agent 1과 같은 프롬프트를 쓴다. 경로별 프롬프트 덧붙이기는 하지 않는다.
@@ -99,12 +99,12 @@ Agent 1 프롬프트는 파일로 별도 관리된다.
 예시 출력:
 
 ```text
-item_type: question
+item_type: function
 intent: confirmation
 text: 검색 시 가격 범위(1만~3만원)·브랜드 필터 동시 적용 가능 여부 확인
 ```
 
-확인 요청은 Assembly 단계에서 `function` 또는 일반 `question` 초안을 `question + confirmation`으로 정규화한다. 결함이나 오류 신고 의도는 이 정규화 대상에서 제외한다.
+확인 요청은 Assembly 단계에서 item_type은 그대로 두고 intent만 `confirmation`으로 정규화한다. 결함·문제 제보·견적·알림 의도는 정규화 대상에서 제외한다.
 
 ### 5. 월말 마감 추론
 
@@ -134,12 +134,12 @@ function 항목은 원문 문장을 그대로 복제하기보다 기능명과 �
 
 ### 7. 견적 요청 분류
 
-원문에 명시적인 견적 요청이 있으면 확인 질문으로 만들지 않고 `question + estimate_request` 항목으로 만든다.
+원문에 명시적인 견적 요청이 있으면 확인 질문으로 만들지 않고 `function + estimate_request` 항목으로 만든다(출력 호환이 켜져 있으면 `question`).
 
 예시:
 
 ```text
-item_type: question
+item_type: function
 intent: estimate_request
 text: 견적 요청
 ```
@@ -260,8 +260,8 @@ POST /agent1/items
 - 프롬프트 버전 로딩 및 환경변수 선택 테스트
 - 월말 마감 reference date 계산 테스트
 - 선택 요청 문구 정규화 테스트
-- 견적 요청을 question 항목으로 정규화하는 테스트
-- 확인 요청을 `question + confirmation`으로 정규화하는 테스트
+- 견적 요청을 `function + estimate_request` 항목으로 만드는 테스트
+- 확인 요청의 대상 유형을 유지하고 intent만 `confirmation`으로 바꾸는 테스트, 출력 호환 테스트
 - 원문 quote와 span 위치 검증
 - gold dataset round-trip 검증
 - Agent 1 structured output 호출 검증

@@ -72,6 +72,25 @@ CONDITIONAL_FOLLOWUP_MARKERS = (
 )
 
 
+# 확인 표현이 있으면 confirmation으로 바꿀 수 있는 의도 (결함·견적·알림은 그대로)
+CONFIRMABLE_INTENTS = frozenset({"change_request", "confirmation", "status_check", "estimate_only"})
+# 기능을 바꾸지 않는 기능 항목 의도: change_kind·기능 후보를 붙이지 않고, 옛 출력 형식에서는 question으로 내보낸다
+# (옛 v4에서 question이던 확인·견적 항목과 새 알림 항목. status_check·estimate_only는 옛 출력도 function)
+NON_CHANGE_INTENTS = frozenset({"confirmation", "estimate_request", "inform"})
+
+
+def to_legacy_item(item: Item) -> Item:
+    """백엔드·화면이 intent를 저장하기 전까지 쓰는 옛 출력 형식 (#183).
+
+    기능 확인·견적·알림 항목은 question, 일정·조건·의존 항목의 intent는 constraint로 내보낸다.
+    """
+    if item.item_type == "function" and item.intent in NON_CHANGE_INTENTS:
+        return item.model_copy(update={"item_type": "question", "change_kind": None, "feature_candidates": []})
+    if item.item_type in {"deadline", "constraint", "dependency"} and item.intent != "constraint":
+        return item.model_copy(update={"intent": "constraint"})
+    return item
+
+
 def is_confirmation_request(text: str) -> bool:
     """Recognize questions asking to confirm existing behavior or scope."""
     return any(marker in text for marker in CONFIRMATION_MARKERS)
@@ -96,13 +115,10 @@ def normalize_confirmation_items(inp: Agent1Input, draft: Agent1Draft) -> Agent1
         if not item_is_confirmation and len(normalized.items) == 1:
             item_is_confirmation = True
 
-        if item_is_confirmation and (
-            item.item_type == "function"
-            or (item.item_type == "question" and item.intent != "estimate_request")
-        ):
-            # 유형만 확인 항목으로 맞추고 문구는 LLM 결과를 유지한다(프롬프트의 "[상위 기능] — [세부]" 형식 보존).
-            item.item_type = "question"
+        if item_is_confirmation and item.intent in CONFIRMABLE_INTENTS:
+            # item_type(대상)은 그대로 두고 intent만 확인으로 맞춘다. 문구는 LLM 결과를 유지한다(#183).
             item.intent = "confirmation"
+            item.change_kind = None
             if any(marker in inp.message_text for marker in CONDITIONAL_FOLLOWUP_MARKERS):
                 item.conditional_followup = inp.message_text.strip()
 
@@ -129,15 +145,12 @@ def normalize_explicit_estimate_items(inp: Agent1Input, draft: Agent1Draft) -> A
     if estimate_phrase is None:
         return normalized
 
-    if not any(
-        item.item_type == "question" and item.intent == "estimate_request"
-        for item in normalized.items
-    ):
+    if not any(item.intent == "estimate_request" for item in normalized.items):
         start = inp.message_text.find(estimate_phrase)
         quote = inp.message_text[start:] if start >= 0 else estimate_phrase
         normalized.items.append(
             DraftItem(
-                item_type="question",
+                item_type="function",
                 intent="estimate_request",
                 text="견적 요청",
                 quotes=[quote],
@@ -216,6 +229,7 @@ def assemble(
     *,
     feature_search: FeatureSearch | None,
     reference_date: date | None = None,
+    legacy_item_types: bool = False,
 ) -> tuple[Agent1Output, AssembleReport]:
     """Build and validate Agent1Output using only input and structured draft."""
     report = AssembleReport()
@@ -255,17 +269,12 @@ def assemble(
             taken.extend((span.start, span.end) for span in spans)
 
         intent = draft_item.intent
-        if draft_item.item_type in {"deadline", "constraint", "dependency"} and intent != "constraint":
-            intent = "constraint"
-            report.warnings.append(f"{item_id}: intent normalized to constraint")
-        elif draft_item.item_type == "function" and intent in {"constraint", "estimate_request"}:
-            report.warnings.append(f"{item_id}: function intent requires review")
 
         change_kind = None
-        if draft_item.item_type == "function":
+        if draft_item.item_type == "function" and intent not in NON_CHANGE_INTENTS:
             change_kind = draft_item.change_kind
         elif draft_item.change_kind is not None:
-            report.warnings.append(f"{item_id}: change_kind dropped for {draft_item.item_type}")
+            report.warnings.append(f"{item_id}: change_kind dropped for {draft_item.item_type}/{intent}")
 
         if draft_item.item_type == "deadline":
             item_text = infer_month_end_deadline(draft_item.text, reference_date)
@@ -277,7 +286,7 @@ def assemble(
         feature_candidates: list[str] = []
         if (
             draft_item.item_type == "function"
-            and intent != "confirmation"
+            and intent not in NON_CHANGE_INTENTS
             and feature_search is not None
             and inp.context.baseline_id is not None
         ):
@@ -317,6 +326,8 @@ def assemble(
             )
         )
 
+    if legacy_item_types:
+        items = [to_legacy_item(item) for item in items]
     questions = _assemble_questions(inp, draft, items, report)
     status = "NEEDS_INPUT" if any(q.blocking and q.status == "open" for q in questions) else "READY"
     payload = {
