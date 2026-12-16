@@ -6,7 +6,7 @@ from uuid import UUID
 import httpx
 from pydantic import ValidationError
 
-from app.agents.mail_dlp import MailHold, mask_mail
+from app.agents.mail_dlp import MailHold, _normalize, mask_mail
 from app.agents.mail_intent import MailIntentJudgment, MailIntentOutput, SYSTEM
 from app.integrations.mail_ner import detect
 from app.llm.base import _parse_payload
@@ -53,6 +53,8 @@ def classify_protected(inp, settings, *, transport=None):
                         lambda value: detect(value, folder=settings.dlp_ner_tls_dir),
                         settings.mail_intent_max_body_chars)
     user = json.dumps(payload, ensure_ascii=False)
+    masking_status = ("MASKED" if payload != {"subject": _normalize(inp.subject),
+                                               "body": _normalize(inp.body)} else "CHECKED")
     tokens = settings.mail_intent_max_tokens
     schema = _request_schema(MailIntentJudgment, "https://generativelanguage.googleapis.com")
 
@@ -83,5 +85,5 @@ def classify_protected(inp, settings, *, transport=None):
             return MailIntentOutput(intent=result.intent, confidence=result.confidence,
                                     reason=result.reason.strip(),
                                     review_required=result.confidence < settings.mail_intent_min_confidence,
-                                    model=f"openai:{model}")
+                                    model=f"openai:{model}", masking_status=masking_status)
     raise MailHold("OUTPUT_INVALID")
