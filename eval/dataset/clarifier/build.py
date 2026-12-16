@@ -211,7 +211,7 @@ def main():
         fields = ["case_id", "semantic_id", "pm_actions", "pm_policy", "pm_block", "pm_owner", "pm_reason",
                   "pm_reviewer", "ai_actions", "ai_policy", "ai_block", "ai_owner", "ai_reason", "ai_reviewer",
                   "adjudication", "reviewed_at"]
-        writer = csv.DictWriter(f, fieldnames=fields)
+        writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows({"case_id": c["case_id"], "semantic_id": g["semantic_id"]} for c in cases for g in c["gold_gaps"])
     sources = {PLAN, MODEL_PLAN, "eval/dataset/manifest.json", "eval/dataset/EVALUATION.md"}
