@@ -20,6 +20,7 @@ class _Camel(BaseModel):
 
 
 class MailIntentInput(_Camel):
+    project_id: Optional[str] = None
     subject: str = ""
     body: str = Field(min_length=1)
     sender: str = ""

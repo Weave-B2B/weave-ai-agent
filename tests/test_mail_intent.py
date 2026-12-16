@@ -18,6 +18,7 @@ BODY = {"subject": "로그인 화면 수정 요청", "body": "로그인 화면�
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(settings, "backend_internal_token", TOKEN)
+    monkeypatch.setattr(settings, "dlp_enabled", False)
     monkeypatch.setattr(settings, "mail_intent_min_confidence", 0.7)
     return TestClient(app)
 
