@@ -131,7 +131,8 @@ def test_agent1_calls_fake_once_with_internal_schema_and_safe_prompt() -> None:
 
 
 def test_agent1_loads_versioned_prompt_files() -> None:
-    assert available_prompt_versions() == ("a1-draft-v0", "a1-draft-v1", "a1-draft-v2", "a1-draft-v3", "a1-draft-v4")
+    assert available_prompt_versions() == ("a1-draft-v0", "a1-draft-v1", "a1-draft-v2", "a1-draft-v3", "a1-draft-v4",
+                                           "a1-draft-v5")
 
     v0 = load_prompt("a1-draft-v0")
     v1 = load_prompt("a1-draft-v1")
@@ -294,8 +295,9 @@ def _draft_from_gold(gold: dict) -> dict:
     return {
         "items": [
             {
-                "item_type": item["item_type"],
-                "intent": item["intent"],
+                # 옛 형식 gold를 새 item_type·intent로 (#183)
+                "item_type": "function" if item["item_type"] == "question" else item["item_type"],
+                "intent": "inform" if item["intent"] == "constraint" else item["intent"],
                 "text": item["text"],
                 "quotes": [span["text"] for span in item["spans"]],
                 "inferred": item.get("inferred", False),

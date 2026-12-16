@@ -99,8 +99,10 @@ def test_explicit_estimate_request_is_item_not_confirmation_question() -> None:
     normalized = normalize_explicit_estimate_items(inp, draft)
     output, _ = assemble(inp, normalized, feature_search=None)
 
-    assert any(item.item_type == "question" and item.intent == "estimate_request" for item in output.items)
+    assert any(item.item_type == "function" and item.intent == "estimate_request" for item in output.items)
     assert output.questions == []
+    legacy, _ = assemble(inp, normalized, feature_search=None, legacy_item_types=True)
+    assert any(item.item_type == "question" and item.intent == "estimate_request" for item in legacy.items)
 
 
 def test_confirmation_request_is_not_normalized_as_change_request() -> None:
@@ -116,29 +118,66 @@ def test_confirmation_request_is_not_normalized_as_change_request() -> None:
     output, _ = assemble(inp, normalized, feature_search=None)
 
     assert len(output.items) == 1
-    assert output.items[0].item_type == "question"
+    assert output.items[0].item_type == "function"   # 대상(기능)은 그대로, 의도만 확인 (#183)
     assert output.items[0].intent == "confirmation"
-    assert output.items[0].text == "가격 범위 및 브랜드 동시 선택 필터 기능"   # 유형만 바꾸고 LLM 문구는 덮어쓰지 않는다
+    assert output.items[0].change_kind is None
+    assert output.items[0].text == "가격 범위 및 브랜드 동시 선택 필터 기능"   # 의도만 바꾸고 LLM 문구는 덮어쓰지 않는다
     assert output.questions == []
 
 
-def test_confirmation_from_question_draft_is_function_confirmation() -> None:
-    inp = _input("이 기능이 현재 검색 화면에서도 적용 가능한지 확인 부탁드립니다.")
+def test_confirmation_draft_keeps_target_type() -> None:
+    inp = _input("이 기능이 현재 검색 화면에서도 적용 가능한지 확인 부탁드립니다. 오픈 일정 조정이 필요한지도 확인 부탁드립니다.")
     draft = Agent1Draft(
         items=[
             DraftItem(
-                item_type="question",
+                item_type="function",
                 intent="change_request",
                 text="검색 화면 적용 가능 여부",
-                quotes=["이 기능이 현재 검색 화면에서도 적용 가능한지"],
-            )
+                quotes=["이 기능이 현재 검색 화면에서도 적용 가능한지 확인 부탁드립니다"],
+                change_kind="feature_change",
+            ),
+            DraftItem(
+                item_type="deadline",
+                intent="inform",
+                text="오픈 일정 — 조정 필요 여부 확인",
+                quotes=["오픈 일정 조정이 필요한지도 확인 부탁드립니다"],
+            ),
         ]
     )
 
     output, _ = assemble(inp, draft, feature_search=None)
 
-    assert output.items[0].item_type == "question"
-    assert output.items[0].intent == "confirmation"
+    assert [(i.item_type, i.intent, i.change_kind) for i in output.items] == [
+        ("function", "confirmation", None),
+        ("deadline", "inform", None),     # 알림은 확인으로 바꾸지 않는다
+    ]
+
+
+def test_legacy_item_types_keep_backend_shape() -> None:
+    inp = _input("필터 유지 확인 부탁드립니다. 리뷰 기능 추가해주세요. 원고는 저희가 드릴지 확인 부탁드립니다. 오픈은 12월 1일 기준입니다.")
+    draft = Agent1Draft(
+        items=[
+            DraftItem(item_type="function", intent="confirmation", text="필터 유지 확인", quotes=["필터 유지 확인 부탁드립니다"]),
+            DraftItem(item_type="function", intent="change_request", text="리뷰 기능 추가",
+                      quotes=["리뷰 기능 추가해주세요"], change_kind="feature_add"),
+            DraftItem(item_type="dependency", intent="confirmation", text="원고 제공 주체 확인",
+                      quotes=["원고는 저희가 드릴지 확인 부탁드립니다"]),
+            DraftItem(item_type="deadline", intent="inform", text="오픈 일정 — 12월 1일 기준", quotes=["오픈은 12월 1일 기준입니다"]),
+            DraftItem(item_type="function", intent="status_check", text="리뷰 기능 진행 현황", inferred=True),
+        ]
+    )
+
+    new, _ = assemble(inp, draft, feature_search=None)
+    legacy, _ = assemble(inp, draft, feature_search=None, legacy_item_types=True)
+
+    assert [(i.item_type, i.intent) for i in new.items] == [
+        ("function", "confirmation"), ("function", "change_request"), ("dependency", "confirmation"), ("deadline", "inform"),
+        ("function", "status_check"),
+    ]
+    assert [(i.item_type, i.intent) for i in legacy.items] == [
+        ("question", "confirmation"), ("function", "change_request"), ("dependency", "constraint"), ("deadline", "constraint"),
+        ("function", "status_check"),   # 옛 출력도 function
+    ]
 
 
 def test_estimate_request_text_is_kept_short() -> None:
@@ -217,7 +256,7 @@ def test_disjoint_quotes_and_conflicting_intents_are_assembled() -> None:
                 quotes=["처음 요청", "나중 요청"],
             ),
             _item(
-                "일정 제약",
+                "일정 변경",
                 "일정은 금요일까지",
                 item_type="deadline",
                 intent="change_request",
@@ -237,12 +276,9 @@ def test_disjoint_quotes_and_conflicting_intents_are_assembled() -> None:
     assert [span.start for span in output.items[0].spans] == sorted(
         span.start for span in output.items[0].spans
     )
-    assert output.items[1].intent == "constraint"
+    assert output.items[1].intent == "change_request"   # 일정 변경 요청은 그대로 둔다 (#183)
     assert output.items[2].intent == "estimate_request"
-    assert report.warnings == [
-        "CASE-TEST-2: intent normalized to constraint",
-        "CASE-TEST-3: function intent requires review",
-    ]
+    assert report.warnings == []
 
 
 def test_questions_map_ids_basis_refs_merge_and_drop_unmapped_nonblocking() -> None:
@@ -388,7 +424,8 @@ def test_feature_candidates_only_for_function_items_and_at_most_three() -> None:
     draft = Agent1Draft(
         items=[
             _item("기능", "기능"),
-            _item("제약", "기능", item_type="constraint", intent="constraint"),
+            _item("제약", "기능", item_type="constraint", intent="inform"),
+            _item("확인", "기능", item_type="function", intent="confirmation"),
         ]
     )
 
@@ -397,6 +434,7 @@ def test_feature_candidates_only_for_function_items_and_at_most_three() -> None:
     assert calls == [("기능", "BASELINE-TEST")]
     assert output.items[0].feature_candidates == ["DOC:A", "DOC:B", "DOC:C"]
     assert output.items[1].feature_candidates == []
+    assert output.items[2].feature_candidates == []
 
 
 def test_feature_search_is_not_called_without_baseline_id() -> None:
@@ -435,13 +473,19 @@ def test_feature_search_input_error_propagates_unchanged() -> None:
     assert caught.value is failure
 
 
+def _new_shape(item_type: str, intent: str) -> tuple[str, str]:
+    """옛 형식 gold(question·intent constraint)를 새 item_type·intent로 바꾼다 (#183)."""
+    return ("function" if item_type == "question" else item_type,
+            "inform" if intent == "constraint" else intent)
+
+
 def _draft_from_gold(gold: dict, message_text: str) -> Agent1Draft:
     """Convert one gold result to source quotes for the assembler round-trip test."""
     item_ids = [item["item_id"] for item in gold["items"]]
     draft_items = [
         {
-            "item_type": item["item_type"],
-            "intent": item["intent"],
+            "item_type": _new_shape(item["item_type"], item["intent"])[0],
+            "intent": _new_shape(item["item_type"], item["intent"])[1],
             "text": item["text"],
             "quotes": [span["text"] for span in item["spans"]],
             "inferred": item.get("inferred", False),
@@ -505,8 +549,7 @@ def test_dataset_agent1_gold_round_trip() -> None:
             (
                 item.item_id,
                 item.display_no,
-                item.item_type,
-                item.intent,
+                *_new_shape(item.item_type, item.intent),
                 item.text,
                 [span.model_dump() for span in item.spans],
             )
@@ -544,7 +587,7 @@ def test_change_kind_is_kept_for_function_and_dropped_for_other_types() -> None:
         items=[
             DraftItem(item_type="function", intent="change_request", text="리뷰 기능 추가",
                       quotes=["리뷰 기능을 추가해주세요."], change_kind="feature_add"),
-            DraftItem(item_type="constraint", intent="constraint", text="월말까지 필요",
+            DraftItem(item_type="constraint", intent="inform", text="월말까지 필요",
                       quotes=["월말까지 필요합니다."], change_kind="feature_change"),
         ]
     )
@@ -552,7 +595,7 @@ def test_change_kind_is_kept_for_function_and_dropped_for_other_types() -> None:
     output, report = assemble(_input(message), draft, feature_search=None)
 
     assert [item.change_kind for item in output.items] == ["feature_add", None]
-    assert "CASE-TEST-2: change_kind dropped for constraint" in report.warnings
+    assert "CASE-TEST-2: change_kind dropped for constraint/inform" in report.warnings
 
 
 @pytest.mark.parametrize("source", ["그때 회의 때 말씀드린 화면을 바꿔주세요.", "지난번에 말한 기능이요."])

@@ -13,6 +13,7 @@ from schema.schemas import (
 from app.agents.agent1.assemble import FeatureSearch, assemble
 from app.agents.agent1.draft import Agent1Draft
 from app.agents.agent1.prompts import PROMPT_VERSION, SYSTEM, build_user_prompt
+from app.core.config import settings
 from app.llm.client import LlmClient
 
 
@@ -51,6 +52,7 @@ class LlmAgent1:
             inp,
             result.parsed,
             feature_search=self.feature_search,
+            legacy_item_types=settings.agent1_legacy_item_types,
         )
         meta = Meta(
             model=getattr(result, "label", f"{result.provider}:{result.model_id}"),

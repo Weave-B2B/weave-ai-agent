@@ -16,6 +16,7 @@ from schema.schemas import (
 )
 
 from app.agents.agent2.guards import apply_guards
+from app.orchestration.workflow_rules import scope_items_of
 from app.agents.agent3.guards import finalize_estimates
 from app.agents.base import AgentFailure, AgentSet
 from app.core.config import settings
@@ -167,15 +168,7 @@ class Engine:
         if rec.items is None:
             return self._wait(rec, "WAITING_PM_REVIEW", "pm_items")
 
-        scope_intents = {
-            "change_request",
-            "confirmation",
-            "defect",
-            "issue_report",
-            "status_check",
-            "estimate_only",
-        }
-        scope_items = [i for i in rec.items if i.intent in scope_intents]
+        scope_items = scope_items_of(rec.items)          # 공용 규칙 + 옛 흐름 문의 의도 (#183)
         if not scope_items:                             # 요청이 아닌 메일: 판단·산정할 것이 없다
             s.status, s.stage = "COMPLETED", None
             return self._event(rec, "no_function_items", "system")

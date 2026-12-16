@@ -12,7 +12,7 @@ from typing import Literal, Optional, Protocol
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
 from app.agents.gaps import gaps_from_output
-from schema.schemas import Agent2Input, Agent2Output, Answer, Context, Item, Question
+from schema.schemas import Agent2Input, Agent2Output, Answer, Context, Item, Question, is_scope_target
 from app.agents.agent3.workflow import WorkflowConflict, _hash
 from app.agents.base import AgentFailure
 from app.tools.errors import ToolInputError
@@ -20,7 +20,6 @@ from app.tools.errors import ToolInputError
 log = logging.getLogger(__name__)
 
 VERSION = "a2-orchestration/1.0.0-draft"
-SCOPE_INTENTS = {"change_request", "confirmation", "defect", "issue_report"}   # engine.py와 같은 대상
 SPLIT_FIELD = "item_split"                                                       # 프롬프트 규칙 5의 항목 분리 질문
 
 
@@ -203,8 +202,8 @@ class Agent2OrchestratorAdapter:
         selected = action.args.item_ids
         if not set(selected) <= set(by_id):
             raise AdapterError("INVALID_ARGUMENT", "현재 요청에 없는 항목입니다.")
-        if any(by_id[i].intent not in SCOPE_INTENTS for i in selected):
-            raise AdapterError("INVALID_ARGUMENT", "범위 판단 대상이 아닌 항목입니다 (intent 확인).")
+        if not all(is_scope_target(by_id[i]) for i in selected):
+            raise AdapterError("INVALID_ARGUMENT", "범위 판단 대상이 아닌 항목입니다 (item_type·intent 확인).")
         hashes = {i: snapshot.item_hash(by_id[i]) for i in selected}
         prev = snapshot.a2_result
         done = {a.item_id for a in prev.assessments} if prev else set()

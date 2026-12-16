@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from app.orchestration.decision import choose_action, InvalidDecision
 from app.orchestration.progress import record_activity
-from app.agents.agent2.orchestrator_adapter import SCOPE_INTENTS
+from schema.schemas import is_scope_target
 from schema.schemas import Answer, AnswerAnalysisInput
 from app.agents.agent3.workflow import WorkflowConflict
 
@@ -177,7 +177,7 @@ class SupervisorRuntime:
             a1_question_id = self.state.a1_answer_question_id
             quote_links = deepcopy(self.state.quote_links)
         ids = {i.item_id for i in snap.items}
-        scope_item_ids = {i.item_id for i in snap.items if i.intent in SCOPE_INTENTS}
+        scope_item_ids = {i.item_id for i in snap.items if is_scope_target(i)}
         assessed_ids = {a.item_id for a in snap.a2_result.assessments} if snap.a2_result else set()
         active_needs = [n for n in needs if not (stale and not no_progress and n.get("source_tool") == "agent3")]
         answered_qids = {a.question_id for a in snap.answers} | {
