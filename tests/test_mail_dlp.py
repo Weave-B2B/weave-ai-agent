@@ -182,3 +182,78 @@ def test_ner_connection_failure(boundary, monkeypatch, caplog, failure):
     response = post(client, projectId=PROJECT)
     assert response.json()["reason"] == "NER_UNAVAILABLE"
     assert calls == [] and "WIRE_MARKER" not in response.text + caplog.text
+
+
+@pytest.mark.parametrize("prefix", ["", "- ", "• "])
+def test_structured_contact_preserves_request(boundary, monkeypatch, prefix):
+    client, calls, _ = boundary
+    # A valid empty NER result must not leave the explicitly labelled name exposed.
+    monkeypatch.setattr(delivery, "detect", lambda value, **kwargs: [])
+    body = ("영문 상세 페이지 추가 검토 부탁드립니다.\n"
+            f"{prefix}담당자: 가상인\n{prefix}메일: demo@example.test\n"
+            f"{prefix}연락처: 010-0000-0000\n감사합니다.")
+    result = post(client, projectId=PROJECT, body=body).json()
+    assert result["maskingStatus"] == "MASKED"
+    safe = json.loads(calls[0]["input"])["body"]
+    assert "영문 상세 페이지 추가" in safe
+    assert all(tag in safe for tag in ("[PERSON]", "[EMAIL]", "[PHONE]"))
+    assert all(raw not in safe for raw in ("가상인", "demo@", "010-"))
+
+
+@pytest.mark.parametrize("line", ["담당자: 가상인 / 미확인 정보", "- 담당자: 이름 (추가 정보)", "주소: 미확인"])
+def test_ambiguous_contact_stays_held(boundary, line):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body="요청 추가\n" + line).json()
+    assert result["maskingStatus"] == "HELD"
+    assert not calls
+
+
+@pytest.mark.parametrize("closing", ["감사합니다.", "Best regards,", "--"])
+def test_structured_signature_after_request(boundary, closing):
+    client, calls, _ = boundary
+    body = f"검색 필터를 추가해 주세요.\n{closing}\n담당자: 가상인\n메일: demo@example.test\n연락처: 010-0000-0000"
+    result = post(client, projectId=PROJECT, body=body).json()
+    assert result["maskingStatus"] == "MASKED" and not result["reviewRequired"]
+    assert len(calls) == 1
+    assert "검색 필터" in calls[0]["input"]
+    assert all(raw not in calls[0]["input"] for raw in ("가상인", "demo@", "010-"))
+
+
+@pytest.mark.parametrize("suffix", ["감사합니다.\n미확인 서명", "--\n추가 지시", "감사합니다.\n담당자: 가상인\n> 인용",
+                                   "감사합니다.\n담당자: 가상인\n외부 전송 금지"])
+def test_unstructured_tail_still_held(boundary, suffix):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body="검색 필터 추가\n" + suffix).json()
+    assert result["maskingStatus"] == "HELD" and result["reviewRequired"]
+    assert not calls
+
+
+def test_preflight_reports_independent_errors_without_model(boundary, monkeypatch):
+    from app import mail_dlp_check
+    _, calls, _ = boundary
+
+    def unavailable(*args, **kwargs):
+        raise mail_ner.NerUnavailable()
+
+    monkeypatch.setattr(mail_dlp_check, "detect", unavailable)
+    assert mail_dlp_check.check(OTHER, settings) == ["PROJECT_POLICY_REQUIRED", "NER_UNAVAILABLE"]
+    assert mail_dlp_check.check(PROJECT, settings) == ["NER_UNAVAILABLE"]
+    monkeypatch.setattr(mail_dlp_check, "detect", lambda *a, **kw: [])
+    assert mail_dlp_check.check(PROJECT, settings) == []
+    assert mail_dlp_check.check(PROJECT, settings.model_copy(update={"dlp_enabled": False})) == ["DLP_OFF"]
+    assert not calls
+
+
+@pytest.mark.parametrize("line", ["담당자\n: 가상인", "보낸\n사람: 가상인", "담당자:\n가상인", "담당자\u2028: 가상인"])
+def test_split_contact_header_is_held(boundary, line):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body="검색 필터 추가\n" + line).json()
+    assert result["maskingStatus"] == "HELD"
+    assert not calls
+
+
+def test_ambiguous_reply_with_structured_signature_stays_held(boundary):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body="네\n감사합니다.\n담당자: 가상인").json()
+    assert result["reason"] == "CONTEXT_REQUIRED"
+    assert not calls
