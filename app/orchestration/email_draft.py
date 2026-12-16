@@ -2,7 +2,7 @@
 import json
 import re
 
-from app.agents.agent3.workflow import DraftNarrative, FACTS_MARKER, _rate_hash, EMAIL_TONE_INSTRUCTION
+from app.agents.agent3.workflow import DraftNarrative, FACTS_MARKER, _rate_hash, EMAIL_TONE_INSTRUCTION, narrative_violation
 from app.orchestration.engine import InvalidTransition, VersionConflict
 from app.orchestration.ids import new_result_id
 
@@ -60,7 +60,7 @@ def generate_email_draft(engine, case_id, state_revision, target_result_id, llm)
         "숫자·금액·날짜·새 사실·내부 원가·마진을 쓰지 마세요. 확정·합의 완료·계약 체결·발송 완료를 주장하지 마세요. JSON narrative만 반환하세요."),
         user=json.dumps({"purpose": "고객 요청 검토와 협의", "has_estimate": any(e.totals is not None for e in rec.a3.estimates)}, ensure_ascii=False), schema=DraftNarrative, tool_name="submit_negotiation_draft")
     narrative = result.parsed.narrative.strip()
-    if narrative.count(FACTS_MARKER) != 1 or re.search(r"[\d０-９₩$%]|확정|보장|합의됐|합의되었|발송했|계약 체결|원가|마진", narrative):
+    if narrative_violation(narrative):
         raise ValueError("협의 문안에 검증할 수 없는 숫자 또는 확정 표현이 포함되어 있습니다.")
     current = engine._load(case_id, state_revision)
     if current is not rec or current.a3 is None or current.a3.meta.result_id != target_result_id or _rate_hash(current.rate_card_id) != rate_hash:
