@@ -192,12 +192,64 @@ def _finalize_partial(out, rate_id, previous=None):
     return Agent3Output.model_validate(_request_pricing(out, rate_id, previous).model_dump())
 
 
+def _normalize_shared_text(value: str | None) -> str:
+    return " ".join((value or "").split())
+
+
+def find_shared_work_conflicts(estimates: list[Estimate]) -> list[dict]:
+    """Return structured per-field diffs when the same shared_work_key has conflicting values."""
+    seen: dict[str, tuple[TaskLine, list[str]]] = {}
+    conflicts: list[dict] = []
+    for estimate in estimates:
+        if estimate.status != "draft":
+            continue
+        for line in estimate.lines:
+            key = line.shared_work_key
+            if not key:
+                continue
+            if key not in seen:
+                seen[key] = (line, list(line.item_ids))
+                continue
+            old, old_items = seen[key]
+            diff_fields = []
+            if _normalize_shared_text(old.task) != _normalize_shared_text(line.task):
+                diff_fields.append("task")
+            if old.role != line.role:
+                diff_fields.append("role")
+            if old.md != line.md:
+                diff_fields.append("md")
+            if _normalize_shared_text(old.assumption) != _normalize_shared_text(line.assumption):
+                diff_fields.append("assumption")
+            if old.effort_prediction != line.effort_prediction:
+                diff_fields.append("effort_prediction")
+            if old.role_rate_id != line.role_rate_id:
+                diff_fields.append("role_rate_id")
+            if diff_fields:
+                conflicts.append({
+                    "key": key,
+                    "fields": diff_fields,
+                    "left_items": old_items,
+                    "right_items": list(line.item_ids),
+                    "left_summary": f"role={old.role}, md={old.md}",
+                    "right_summary": f"role={line.role}, md={line.md}",
+                })
+    return conflicts
+
+
 def _combine(estimates: list[Estimate]) -> list[Estimate]:
     """Merge only explicitly shared work, never all uses of the same rate/rule.
 
     Connected estimate groups retain all item IDs. An inconsistent shared key is
-    rejected instead of silently keeping one price or assumption.
+    rejected with SHARED_WORK_CONFLICT instead of silently keeping one price or assumption.
     """
+    conflicts = find_shared_work_conflicts(estimates)
+    if conflicts:
+        summary = "; ".join(
+            f"shared_work_key='{c['key']}': {', '.join(c['fields'])} conflicting "
+            f"({c['left_summary']} vs {c['right_summary']})"
+            for c in conflicts[:5]
+        )
+        raise ValueError(f"shared work key has conflicting task, role, MD or assumption: {summary}")
     groups = []
     for estimate in estimates:
         if estimate.status != "draft":
@@ -221,9 +273,6 @@ def _combine(estimates: list[Estimate]) -> list[Estimate]:
             key = line.shared_work_key
             if key and key in shared:
                 old = shared[key]
-                if (old.task, old.role, old.md, old.assumption, old.effort_prediction, old.role_rate_id) != (
-                        line.task, line.role, line.md, line.assumption, line.effort_prediction, line.role_rate_id):
-                    raise ValueError("shared work key has conflicting task, role, MD or assumption")
                 old.item_ids = sorted(set(old.item_ids + line.item_ids))
             else:
                 lines.append(line)
@@ -327,7 +376,10 @@ class Agent3Orchestration:
         try:
             out.estimates = _combine(out.estimates)
         except ValueError as err:
-            raise AgentFailure(AgentError(code="OUTPUT_INVALID", message=str(err), stage="agent3"))
+            failure = AgentFailure(AgentError(code="OUTPUT_INVALID", message=str(err), stage="agent3"))
+            setattr(failure, "diagnostic_code", "SHARED_WORK_CONFLICT")
+            setattr(failure, "shared_work_conflicts", find_shared_work_conflicts(out.estimates))
+            raise failure
         out = _finalize_partial(out, inp.rate_card_id, previous=previous_pricing)
         return out
 
