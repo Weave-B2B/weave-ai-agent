@@ -50,7 +50,8 @@ def classify_mail(inp: MailIntentInput, x_internal_token: Optional[str] = Header
         try:
             return classify(inp, get_llm(), min_confidence=settings.mail_intent_min_confidence,
                             max_body_chars=settings.mail_intent_max_body_chars,
-                            max_tokens=settings.mail_intent_max_tokens)
+                            max_tokens=settings.mail_intent_max_tokens).model_copy(
+                                update={"masking_status": "OFF"})
         except LlmConfigError:
             raise HTTPException(503, "MAIL_CLASSIFICATION_CONFIG_ERROR") from None
         except (AgentFailure, ValidationError):
@@ -63,5 +64,7 @@ def classify_mail(inp: MailIntentInput, x_internal_token: Optional[str] = Header
         reason = "NER_UNAVAILABLE"
     except Exception:
         reason = "MAIL_CLASSIFICATION_UNAVAILABLE"
+    masking_status = ("UNKNOWN" if reason in {"OUTPUT_INVALID", "MAIL_CLASSIFICATION_UNAVAILABLE"}
+                      else "HELD")
     return MailIntentOutput(intent="OTHER", confidence=0, reason=reason,
-                            review_required=True, model="mail-dlp")
+                            review_required=True, model="mail-dlp", masking_status=masking_status)

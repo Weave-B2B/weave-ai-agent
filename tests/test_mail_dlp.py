@@ -67,6 +67,7 @@ def test_wire_payload(boundary, caplog):
                         body="😀홍길동\r\n다운로드 추가 test@example.test 010-0000-0000",
                         sender="SENDER_MARKER", threadSummary="THREAD_MARKER")
     assert response.json()["reviewRequired"] is False
+    assert response.json()["maskingStatus"] == "MASKED"
     assert len(calls) == 1 and calls[0]["store"] is False
     assert json.loads(calls[0]["input"]) == {
         "subject": "[PRIVATE]", "body": "😀[PERSON]\n다운로드 추가 [EMAIL] [PHONE]",

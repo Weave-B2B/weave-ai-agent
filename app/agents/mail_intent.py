@@ -40,6 +40,7 @@ class MailIntentOutput(_Camel):
     reason: str
     review_required: bool
     model: str
+    masking_status: Literal["MASKED", "CHECKED", "HELD", "OFF", "UNKNOWN"] = "UNKNOWN"
 
 
 SYSTEM = """고객사가 보낸 업무 메일이 '변경요청'인지 분류하세요.
