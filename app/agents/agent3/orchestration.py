@@ -752,6 +752,22 @@ class Agent3Orchestration:
         parts.append("\n※ 위 내용은 고객 협의 전 잠정 검토안입니다. 추가 작업·금액·일정은 양측의 정식 변경합의 전까지 확정되지 않으며, 본 메일 초안은 합의·서명·발송 기록이 아닙니다.")
         return "\n".join(parts)
 
+    @staticmethod
+    def _leaks_internal_finance(s, *bodies):
+        """Check server-built text only. Verified contract quotes and Agent2 rationale are the
+        customer's own baseline wording (e.g. "내부 원가 등은 별도 허용 범위를 확인한다", "94,680,000원가 유지"),
+        not internal cost data, so they are removed before the check."""
+        upstream = [e.quote for a in s["input"].a2_result.assessments for e in a.evidence if e.verified]
+        upstream += [a.rationale.strip() for a in s["input"].a2_result.assessments]
+        for body in bodies:
+            for text in sorted(filter(None, upstream), key=len, reverse=True):
+                body = body.replace(text, "")
+            # Rationale may be trimmed to its first sentences in the email, so drop that line too.
+            body = re.sub(r"(?m)^\s*(?:· 검토 요지:|검토 사유:|근거 ).*$", "", body)
+            if re.search(r"원가|마진|내부\s*단가|RC-SYNTH", body, re.I):
+                return True
+        return False
+
     def _draft_narrative(self, *, system, user, attempts=2):
         """Ask for connective prose, retry once with the rejection reason, then fall back to a fixed safe template."""
         feedback = None
@@ -778,8 +794,7 @@ class Agent3Orchestration:
             facts = self._facts(s)  # Keep the full change-agreement content unchanged.
             email_facts = self._email_facts(s) if req.kind != "agreement" else ""
             has_estimate = any(estimate.totals is not None for estimate in s["impact"].estimates)
-            if any(re.search(r"원가|마진|내부\s*단가|RC-SYNTH", body, re.I)
-                   for body in (facts, email_facts)):
+            if self._leaks_internal_finance(s, facts, email_facts):
                 raise ValueError("customer document contains internal financial information")
             revision = s["state_revision"]
         # Model writes only connective prose. Server inserts all evidence and numbers.
