@@ -85,6 +85,22 @@ FAKE_EMAIL = {"narrative": (
     "위 내용을 검토해 주시면 세부 범위와 일정을 함께 협의하겠습니다. "
     "추가 작업과 비용은 양측 협의 및 필요한 승인 절차를 거쳐 결정됩니다.\n\n감사합니다.")}
 
+# Negated or pending wording is the safe disclaimer the prompt itself asks for, not a commitment.
+_SAFE_COMMITMENT = re.compile(
+    r"미확정|확정(?:되지|하지|할\s*수\s*없|된\s*것은\s*아[니닙]|은\s*아[니닙]|이\s*아[니닙]|\s*전|되기\s*전|\s*이전|되기\s*이전)"
+    r"|보장(?:되지|하지|할\s*수\s*없|된\s*것은\s*아[니닙]|은\s*아[니닙]|이\s*아[니닙])")
+_BANNED_NARRATIVE = re.compile(r"[\d０-９₩$%]|확정|보장|합의됐|합의되었|발송했|계약 체결|원가|마진")
+
+
+def narrative_violation(narrative: str) -> str | None:
+    """Return why model-written connective prose cannot go to a customer, or None when it is safe."""
+    if narrative.count(FACTS_MARKER) != 1:
+        return f"{FACTS_MARKER}는 단독 줄에 정확히 한 번 넣어야 합니다."
+    found = _BANNED_NARRATIVE.search(_SAFE_COMMITMENT.sub("", narrative))
+    if found:
+        return f"'{found.group(0)}' 표현은 쓸 수 없습니다. 숫자·기호·확정·보장·합의 완료·발송·계약 체결·원가·마진을 쓰지 마세요."
+    return None
+
 
 def _customer_facts(inp: Agent3Input, out: Agent3Output) -> str:
     selected = {item_id for estimate in out.estimates for item_id in estimate.item_ids}
@@ -324,7 +340,7 @@ class Agent3Workflow:
                     "내부 원가, 마진, 내부 식별자나 내부 검토 사항은 언급하지 마세요. JSON narrative 필드만 반환하세요."),
             user=json.dumps(content, ensure_ascii=False), schema=DraftNarrative, tool_name="submit_negotiation_draft")
         narrative = result.parsed.narrative.strip()
-        if narrative.count(FACTS_MARKER) != 1 or re.search(r"[\d０-９]|[₩$%]|(?:확정|보장|합의됐|합의되었|발송했|계약 체결|원가|마진)", narrative):
+        if narrative_violation(narrative):
             raise ValueError("협의 문안에 검증할 수 없는 숫자 또는 확정 표현이 포함되어 있습니다. 다시 생성해 주세요.")
         with self._lock:
             s = self._load(session_id)
