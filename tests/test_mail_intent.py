@@ -44,7 +44,7 @@ def test_change_request(client, monkeypatch):
     resp = _post(client)
     assert resp.status_code == 200
     assert resp.json() == {"intent": "CHANGE_REQUEST", "confidence": 0.92, "reason": "버튼 추가 요청",
-                           "reviewRequired": False, "model": "fake:fake"}
+                           "reviewRequired": False, "model": "fake:fake", "maskingStatus": "OFF"}
 
 
 def test_low_confidence_requires_review(client, monkeypatch):
