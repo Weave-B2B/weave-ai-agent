@@ -14,11 +14,16 @@ _HIGH = (
     ("ACCOUNT", re.compile(r"(?:계좌(?:번호)?|입금처|account\s*(?:number|no))\s*[:：=]?\s*(?:[가-힣]{2,9}\s*)?\d(?:[ .-]?\d){7,18}(?!\d)", re.I)),
     ("FORBIDDEN", re.compile(r"대외비|외부\s*(?:공유|전송|반출|처리)\s*금지|반출\s*불가|strictly confidential", re.I)),
 )
+_CONTACT_HEADER = re.compile(
+    r"(?:^|[\n\u2028\u2029])\s*(?:[-•*]\s*)?(?:성명|담당자|주소|수신자|발신자|보낸\s*사람|from|to|cc)\s*[:：]", re.I
+)
+_NAMED_CONTACT = re.compile(
+    r"^[ \t]*(?:[-•*][ \t]*)?(?:성명|담당자)[ \t]*[:：][ \t]*(?P<name>[가-힣]{2,5})[ \t]*$", re.M
+)
 _REVIEW = (
     ("LINK_OR_HTML", re.compile(r"(?i)(?:https?://|www\.|mailto:|<\s*/?\s*[a-z][^>\n]{0,200}>)")),
     ("PRICE_REVIEW", re.compile(r"(?:[₩$€]\s*\d|(?<![\d,.])\d[\d,.]*\s*(?:억|만|천)?\s*(?:원|달러|KRW|USD)|(?:계약금액|단가|공급가액)\s*[:=]?\s*\d)", re.I)),
     ("UNTRUSTED_INSTRUCTION", re.compile(r"(?i)(?:이전|기존|위의?)\s*(?:의\s*)?(?:지시|명령|프롬프트|규칙).{0,14}무시|ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|시스템\s*프롬프트.{0,12}(?:공개|출력)")),
-    ("UNSTRUCTURED_CONTACT", re.compile(r"(?:^|\n)\s*(?:성명|담당자|주소|수신자|발신자|보낸\s*사람|from|to|cc)\s*[:：]",re.I)),
 )
 _EMAIL = re.compile(r"(?i)[\w.+%-]{1,80}@(?:[\w-]{1,63}\.)+[a-z]{2,24}")
 _PHONE = re.compile(r"(?<!\d)(?:(?:\+?82[ .-]?(?:\(0\)[ .-]?)?|0)(?:1[016789]|2|[3-6][1-5]|70))[ .-]?\d{3,4}[ .-]?\d{4}(?!\d)")
@@ -38,6 +43,10 @@ def _risk(text):
     for code,pattern in _HIGH:
         if pattern.search(normalized):
             raise MailHold(code)
+    # Only release a contact header if its exact original name span can be redacted.
+    remaining = _NAMED_CONTACT.sub("[CONTACT]", text)
+    if _CONTACT_HEADER.search(unicodedata.normalize("NFKC", remaining)):
+        raise MailHold("UNSTRUCTURED_CONTACT")
     for code,pattern in _REVIEW:
         if pattern.search(normalized):
             raise MailHold(code)
@@ -63,12 +72,39 @@ def _redact(text, marks):
     return "".join(pieces) + text[pos:]
 
 
+_CLOSING = re.compile(r"(?:감사합니다|best regards|regards)[.,! ]*|--", re.I)
+_CONTACT_VALUE = re.compile(r"(?:[-•*][ \t]*)?(메일|이메일|email|연락처|전화)[ \t]*[:：][ \t]*(.+)", re.I)
+
+
+def _request_context(body):
+    # Ignore only a fully recognized contact footer for context checks.
+    # All risk checks, NER and redaction still see the complete message.
+    lines = body.rstrip().split("\n")
+    for i in range(len(lines) - 1, 0, -1):
+        line = lines[i].strip()
+        if not line:
+            continue
+        if i < len(lines) - 1 and _CLOSING.fullmatch(line):
+            request = "\n".join(lines[:i]).strip()
+            return request or body
+        if _NAMED_CONTACT.fullmatch(line):
+            continue
+        field = _CONTACT_VALUE.fullmatch(line)
+        if not field:
+            break
+        pattern = _PHONE if field[1] in ("연락처", "전화") else _EMAIL
+        if not pattern.fullmatch(field[2]):
+            break
+    return body
+
+
 def mask_mail(subject, body, terms, detect, max_chars):
     subject, body = _normalize(subject), _normalize(body)
     if len(subject) > 500 or len(body) > min(max_chars, 6000) or not body.strip():
         raise MailHold("INPUT_LIMIT")
-    if "\n" in subject or _TAIL.search(body) or _AMBIGUOUS.search(body.strip()) or re.search(
-        r"(?im)^\s*(?:[-_=]{3,}|(?:감사합니다|best regards|regards)[.,! ]*\n\s*\S)", body
+    context = _request_context(body)
+    if "\n" in subject or _TAIL.search(context) or _AMBIGUOUS.search(context.strip()) or re.search(
+        r"(?im)^\s*(?:[-_=]{3,}|(?:감사합니다|best regards|regards)[.,! ]*\n\s*\S)", context
     ):
         raise MailHold("CONTEXT_REQUIRED")
     for value in (subject, body):
@@ -79,6 +115,7 @@ def mask_mail(subject, body, terms, detect, max_chars):
             return value
         marks = [(*m.span(), kind) for pattern, kind in ((_EMAIL, "EMAIL"), (_PHONE, "PHONE"))
                  for m in pattern.finditer(value)]
+        marks.extend((*match.span("name"), "PERSON") for match in _NAMED_CONTACT.finditer(value))
         for term in terms:
             term = _normalize(term.strip())
             for match in re.finditer("(?=" + re.escape(term) + ")", value, re.I):
