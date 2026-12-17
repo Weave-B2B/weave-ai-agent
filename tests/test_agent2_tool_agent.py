@@ -190,7 +190,9 @@ def test_first_observation_lists_contract_sections():
     _, users = _spy_users("CR-A-001")
     first = users[0]
     assert "<contract_sections>" in first and '"section_id":"C-06"' in first   # 하자 조항 제목이 처음부터 보인다
-    assert "<read_sections>\n[]" in first                                       # 아직 읽은 전문은 없다
+    read_part = first.split("<read_sections>", 1)[1].split("</read_sections>", 1)[0]
+    assert '"doc_type":"change_order"' in read_part                         # 변경합의서 '변경 대상' 조항만 미리 읽은 상태
+    assert '"doc_type":"contract"' not in read_part
 
 
 def test_contract_index_alone_does_not_allow_citation():
@@ -305,17 +307,32 @@ def test_forced_out_of_scope_without_change_order_is_held():
     assert agent._hold_unchecked_out_of_scope(in_scope, {}, allowed).label == "in_scope"
 
 
-def test_resubmitting_after_pushback_does_not_bypass_change_order_check():
-    # 되돌림 후 변경합의서를 읽지 않고 그대로 다시 제출하면 보류로 내린다 (되돌림은 한 번뿐이라 코드가 마지막에 다시 확인)
+def test_change_order_targets_are_preloaded_so_out_of_scope_is_not_held():
+    # 변경합의서 '변경 대상' 조항은 항목 시작 시 읽은 상태라, 검색만 하고 바로 낸 범위 밖 판단도 보류로 내려가지 않는다 (CR-06)
     a = GOLD["CR-A-001"]["assessments"][0]
     out_j = _judgment({**a, "label": "out_of_scope", "approved_change_ref": None}, None)
 
-    def stubborn(item_id, n):
+    reads = [AgentStep(thought="근거 확인", action="get_section", doc_id=e["doc_id"], section_id=e["section_id"])
+             for e in a["evidence"] if not e["doc_id"].startswith("CO-")]   # 변경합의서는 직접 읽지 않는다
+
+    def no_change_order_read(item_id, n):
+        if n < len(reads):
+            return reads[n]
         return AgentStep(thought="범위 밖", action="submit_judgment", judgment=out_j)
-    out, llm = _run("CR-A-001", stubborn)
-    steps = out.meta.debug["steps"]["CR-A-001-1"]
-    assert any(s.get("rejected") for s in steps)
-    assert out.assessments[0].label == "unclear" and any("변경합의서" in m for m in out.assessments[0].missing_info)
+    out, llm = _run("CR-A-001", no_change_order_read)
+    assert not any(s.get("rejected") for s in out.meta.debug["steps"]["CR-A-001-1"])   # 되돌림도 없다
+    assert out.assessments[0].label == "out_of_scope"
+    assert not any("변경합의서 승인 여부 미확인" in m for m in out.assessments[0].missing_info)
+
+
+def test_preload_reads_every_change_order_target():
+    agent = ToolAgent2(ScriptLLM(GOLD["CR-A-001"]))
+    allowed = set(baselines()[GOLD["CR-A-001"]["context"]["baseline_id"]]["document_ids"])
+    seen, read = [], {}
+    agent._preload_change_orders(allowed, seen, read)
+    targets = agent._change_order_targets(allowed)
+    assert targets and all(k in read and k in seen for k in targets)
+    assert agent._unread_change_orders(read, allowed) == []
 
 
 def test_steps_trace_records_queries_and_hits():
