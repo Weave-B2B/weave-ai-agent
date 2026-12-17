@@ -95,6 +95,9 @@ class ToolAgent2(LlmAgent2):
         history: list[dict] = []
         judgment: Optional[Judgment] = None
         index = self._contract_index(allowed)
+        # 변경합의서 '변경 대상' 조항은 항목마다 처음부터 읽은 상태로 시작한다 — 검색 요약만 보고 넘어가
+        # 범위 밖 판단이 미확인 보류로 내려가던 문제(CR-06)를 막는다. 승인 내용 확인을 LLM 선택에 맡기지 않는다.
+        self._preload_change_orders(allowed, seen, read)
 
         def observe(steps_left: int) -> str:
             return self._observation(shared, item_desc, index, read, history, steps_left)
@@ -282,15 +285,36 @@ class ToolAgent2(LlmAgent2):
         return gaps
 
     @staticmethod
-    def _unread_change_orders(read: dict, allowed: set[str]) -> list[str]:
-        """최초 범위에서 제외(OUT)된 기능도 이후 변경합의서로 승인됐을 수 있다 — 확인 없이 범위 밖이면 이중 청구 위험.
-        변경합의서가 여럿이면 다른 기능을 승인한 문서만 읽고 넘어갈 수 있어, 문서마다 '변경 대상' 조항을 확인한다."""
-        unread = []
+    def _change_order_targets(allowed: set[str]) -> list[tuple[str, str]]:
+        """기준선의 변경합의서마다 '변경 대상' 조항(없으면 첫 섹션) 하나."""
+        out = []
         for doc_id in sorted({k[0] for k, s in sections().items() if k[0] in allowed and s["doc_type"] == "change_order"}):
             secs = [k for k in sections() if k[0] == doc_id]
-            if any(k in read for k in secs):
+            out.append(next((k for k in secs if "변경 대상" in sections()[k]["heading"]), secs[0]))
+        return out
+
+    def _preload_change_orders(self, allowed: set[str], seen: list, read: dict) -> None:
+        for key in self._change_order_targets(allowed):
+            if key in read:
                 continue
-            target = next((k for k in secs if "변경 대상" in sections()[k]["heading"]), secs[0])
+            try:
+                s = get_section(*key)
+            except ToolInputError:
+                continue
+            self._see(seen, key)
+            meta = sections()[key]
+            read[key] = {"doc_id": key[0], "section_id": key[1], "doc_type": meta["doc_type"],
+                         "priority_rank": meta["priority_rank"], "heading": meta["heading"], "text": s["text"]}
+
+    @staticmethod
+    def _unread_change_orders(read: dict, allowed: set[str]) -> list[str]:
+        """최초 범위에서 제외(OUT)된 기능도 이후 변경합의서로 승인됐을 수 있다 — 확인 없이 범위 밖이면 이중 청구 위험.
+        변경합의서가 여럿이면 다른 기능을 승인한 문서만 읽고 넘어갈 수 있어, 문서마다 '변경 대상' 조항을 확인한다.
+        항목 시작 시 미리 읽으므로 보통 비어 있다 — 조항 읽기에 실패한 경우를 위한 안전장치로 남긴다."""
+        unread = []
+        for target in ToolAgent2._change_order_targets(allowed):
+            if any(k in read for k in sections() if k[0] == target[0]):
+                continue
             unread.append(f"{target[0]}:{target[1]} {sections()[target]['heading']}")
         return unread
 
