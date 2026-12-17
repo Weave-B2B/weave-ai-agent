@@ -7,7 +7,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.agents.mail_dlp import MailHold, _normalize, mask_mail
-from app.agents.mail_intent import MailIntentJudgment, MailIntentOutput, SYSTEM
+from app.agents.mail_intent import CompanyMailInput, CompanyMailOutput, MailIntentJudgment, MailIntentOutput, SYSTEM
 from app.integrations.mail_ner import detect
 from app.llm.base import _parse_payload
 from app.llm.local import _request_schema
@@ -26,15 +26,19 @@ def _unique(pairs):
     return data
 
 
-def project_terms(project, settings):
+def project_terms(project, settings, *, inherited=False):
     try:
         if not project or str(UUID(project)) != project:
             raise ValueError
-        approved = {str(UUID(p.strip())) for p in settings.dlp_mail_projects.split(",")}
-        if project not in approved or len(settings.dlp_private_terms) > 131072:
+        approved = {str(UUID(p.strip())) for p in settings.dlp_mail_projects.split(",") if p.strip()}
+        if (not inherited and project not in approved) or len(settings.dlp_private_terms) > 131072:
             raise ValueError
         policies = json.loads(settings.dlp_private_terms, object_pairs_hook=_unique)
-        terms = policies[project]
+        if not isinstance(policies, dict):
+            raise ValueError
+        # Existing explicit policies must keep their dictionary. A new project
+        # can inherit the base detectors with no per-project configuration.
+        terms = policies.get(project, []) if inherited and project not in approved else policies[project]
         if not isinstance(terms, list) or len(terms) > 64 or any(
             not isinstance(term, str) or not 2 <= len(term.strip()) <= 120 for term in terms
         ):
@@ -45,7 +49,8 @@ def project_terms(project, settings):
 
 
 def classify_protected(inp, settings, *, transport=None):
-    terms = project_terms(inp.project_id, settings)
+    inherited = isinstance(inp, CompanyMailInput) and inp.policy_mode == "ALLOW"
+    terms = project_terms(inp.project_id, settings, inherited=inherited)
     model = settings.mail_intent_model or settings.llm_model
     if settings.llm_provider != "openai" or model != MODEL or not settings.llm_api_key:
         raise MailHold("DESTINATION_DENIED")
@@ -82,7 +87,8 @@ def classify_protected(inp, settings, *, transport=None):
                 result = _parse_payload(raw.payload, MailIntentJudgment)
             except (ValidationError, TypeError, ValueError):
                 continue
-            return MailIntentOutput(intent=result.intent, confidence=result.confidence,
+            return CompanyMailOutput(masked_body=payload["body"] if isinstance(inp, CompanyMailInput) and masking_status == "MASKED" else None,
+                                    intent=result.intent, confidence=result.confidence,
                                     reason=result.reason.strip(),
                                     review_required=result.confidence < settings.mail_intent_min_confidence,
                                     model=f"openai:{model}", masking_status=masking_status)

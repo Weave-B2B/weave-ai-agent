@@ -84,7 +84,7 @@ def test_policy_rejects_before_detection(boundary, project):
     assert calls == ner == []
 
 
-@pytest.mark.parametrize("body", ["대외비 내용", "password: synthetic", "계약금액: 100원",
+@pytest.mark.parametrize("body", ["대외비 내용", "password: synthetic", "내부 원가: 100원",
                                   "기능 추가\n> 인용", "가" * 6001])
 def test_risk_holds(boundary, body):
     client, calls, ner = boundary
@@ -257,3 +257,194 @@ def test_ambiguous_reply_with_structured_signature_stays_held(boundary):
     result = post(client, projectId=PROJECT, body="네\n감사합니다.\n담당자: 가상인").json()
     assert result["reason"] == "CONTEXT_REQUIRED"
     assert not calls
+
+
+def test_team_contact_and_signoff_are_redacted_before_classification(boundary, monkeypatch):
+    client, calls, _ = boundary
+    monkeypatch.setattr(delivery, "detect", lambda value, **kwargs: [])
+    body = ("안녕하세요.\n가상회사 가상인주임입니다.\n검색 필터를 추가해 주세요.\n"
+            "- 담당자: 가상회사 기획팀, 예시인\n- 메일: demo@example.test\n"
+            "- 연락처: 010-0000-0000\n일정도 검토 부탁드립니다.\n감사합니다.\n가상인 드림.")
+    result = post(client, projectId=PROJECT, body=body).json()
+    assert result["maskingStatus"] == "MASKED"
+    assert result["intent"] == "CHANGE_REQUEST" and not result["reviewRequired"]
+    safe = json.loads(calls[0]["input"])["body"]
+    assert "검색 필터" in safe and "일정도 검토" in safe
+    assert all(raw not in safe for raw in ("가상회사", "기획팀", "예시인", "가상인", "demo@", "010-"))
+
+
+@pytest.mark.parametrize("extra", ["\n> 원문", "\n외부 전송 금지", "\n추가 지시", " / 미확인"])
+def test_unrecognized_signature_tail_blocks_delivery(boundary, extra):
+    client, calls, _ = boundary
+    body = "검색 필터를 추가해 주세요.\n감사합니다.\n가상인 드림." + extra
+    assert post(client, projectId=PROJECT, body=body).json()["maskingStatus"] == "HELD"
+    assert not calls
+
+
+def test_amounts_preserve_effort_and_request(boundary):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, subject="계약금액: 100원",
+                  body="예산은 3,000,000원입니다.\n단가는 1MD당 500,000원입니다.\n20MD 검색 필터 추가\n"
+                       "담당자: 가상인 주임\n감사합니다.\n예시인 올림.").json()
+    assert result["maskingStatus"] == "MASKED" and not result["reviewRequired"]
+    safe = json.loads(calls[0]["input"])
+    assert safe["subject"] == "계약금액: [AMOUNT_1]"
+    assert "예산은 [AMOUNT_2]입니다." in safe["body"]
+    assert "1MD당 [UNIT_PRICE_1]입니다." in safe["body"]
+    assert "20MD 검색 필터 추가" in safe["body"]
+    assert all(x not in str(calls) for x in ("가상인", "예시인", "500,000", "3,000,000"))
+
+
+@pytest.mark.parametrize("amount", ["예산 5억", "예산 5,000,000", "단가: 123456", "공급가액 123456",
+                                    "₩123456", "USD 1234.56", "예산 50만원", "예산 5억원", "€350", "1.5억 원"])
+def test_price_formats(boundary, amount):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body=amount).json()
+    assert result["maskingStatus"] == "MASKED"
+    assert json.loads(calls[0]["input"])["body"].endswith(("[AMOUNT_1]", "[UNIT_PRICE_1]"))
+
+
+@pytest.mark.parametrize("risk", ["내부 원가", "마진율 20%", "급여 명세서", "인건비 내역", "세금 계산서",
+                                  "거래명세서", "결제정보", "계좌번호", "카드번호", "예산 3,00,000",
+                                  "예산 100~300만원", "예산 ５０００원", "예산 삼백만원", "0000-0000-0000-0000"])
+def test_sensitive_or_unclear_finances_never_sent(boundary, risk):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body="견적 100원\n" + risk).json()
+    assert result["maskingStatus"] == "HELD" and not calls
+
+
+def company_post(client, mode, project=OTHER, token="synthetic-token"):
+    return client.post("/internal/v1/mail-intents/company-policy", json={
+        "companyId": "00000000-0000-4000-8000-000000000003", "projectId": project,
+        "policyMode": mode, "body": "테스트사전코드 검색 추가 demo@example.test",
+    }, headers={"X-Internal-Token": token})
+
+
+def test_company_inheritance_keeps_existing_terms_and_accepts_new_projects(boundary):
+    client, calls, _ = boundary
+    for project in (PROJECT, OTHER):
+        assert company_post(client, "ALLOW", project).json()["maskingStatus"] == "MASKED"
+    assert "테스트사전코드" not in calls[0]["input"]
+    assert "demo@" not in str(calls)
+    assert len(calls) == 2
+
+
+def test_company_block_overrides_legacy_and_no_unauthenticated_override(boundary, monkeypatch):
+    client, calls, ner = boundary
+    assert company_post(client, "BLOCK", PROJECT).json()["reason"] == "COMPANY_POLICY_BLOCKED"
+    assert company_post(client, "PROJECT").json()["reason"] == "PROJECT_POLICY_REQUIRED"
+    assert company_post(client, "ALLOW", token="wrong").status_code in (401, 403)
+    assert company_post(client, "TYPO").status_code == 422
+    assert post(client, projectId=OTHER, policyMode="ALLOW").json()["maskingStatus"] == "HELD"
+    monkeypatch.setattr(settings, "dlp_enabled", False)
+    assert company_post(client, "ALLOW").json()["reason"] == "DLP_REQUIRED"
+    assert not calls and not ner
+
+
+@pytest.mark.parametrize("body", [
+    "지원가능한 항목 추가", "세금계산서 조회 기능 추가", "거래명세서 검색 기능을 추가해 주세요.",
+    "총 5만 건 검색 요청", "총 3천건 조회", "사용자 10만 명 검색",
+])
+def test_business_language_keeps_meaning(boundary, body):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body=body).json()
+    assert result["maskingStatus"] == "CHECKED"
+    assert json.loads(calls[0]["input"])["body"] == body
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("예산 300만원 12월 납품", "예산 [AMOUNT_1] 12월 납품"),
+    ("예산 300만원 12월 17일 납품", "예산 [AMOUNT_1] 12월 17일 납품"),
+    ("담당자: 기획팀 가상인", "담당자: [PERSON]"),
+    ("담당자: 가상회사 개발팀 가상인 대리", "담당자: [PERSON]"),
+    ("주소: 가상시 예시로 1", "주소: [ADDRESS]"),
+    ("주소: 가상시 예시구 예시로 123-4 101동 202호", "주소: [ADDRESS]"),
+])
+def test_structured_mail_preserves_only_safe_context(boundary, body, expected):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body=body).json()
+    assert result["maskingStatus"] == "MASKED"
+    assert json.loads(calls[0]["input"])["body"] == expected
+
+
+@pytest.mark.parametrize("body", [
+    "삼백만원입니다", "삼백만 원", "금 오억 원", "삼백만달러", "원가 300원",
+    "지원가능한 항목 추가\n내부 원가 100만원", "세금계산서 조회 기능 추가\n공급가액 300만원",
+    "세금계산서 조회 기능 추가\n계좌번호: 000-000-000000", "세금계산서 첨부합니다",
+    "예산 300만원 99월 납품", "주소: 가상시 예시로 1 / 추가 정보", "주소: 가상시 예시로 1\n대외비",
+])
+def test_no_release_of_uncertain_or_mixed_details(boundary, body):
+    client, calls, _ = boundary
+    assert post(client, projectId=PROJECT, body=body).json()["maskingStatus"] == "HELD"
+    assert not calls
+
+
+def test_feature_subject_does_not_exempt_financial_body(boundary):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, subject="세금계산서 조회 기능 추가",
+                  body="공급가액 300만원").json()
+    assert result["reason"] == "FINANCIAL_REVIEW" and not calls
+
+
+@pytest.mark.parametrize("line", [
+    "담당자: 가상회사 개발자 가상인",
+    "담당자: 가상회사 기획팀 가상인 매니저",
+    "담당자: 가상회사 개발팀 백엔드 개발자 가상인",
+    "가상회사 기획팀 가상인입니다.",
+    "가상회사 기획팀 가상인",
+    "가상회사 개발자 가상인 드림",
+    "안녕하세요. 가상회사 기획팀 가상인 매니저입니다.",
+])
+def test_affiliation_without_ner(boundary, line):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body=line + "\n검색 필터 추가").json()
+    assert result["maskingStatus"] == "MASKED" and not result["reviewRequired"]
+    copy = json.loads(calls[0]["input"])["body"]
+    assert "[PERSON]" in copy and "검색 필터 추가" in copy
+    assert "가상회사" not in copy and "가상인" not in copy
+
+
+@pytest.mark.parametrize("footer", [
+    "감사합니다.\n가상회사 기획팀 가상인 드림",
+    "감사합니다.\n가상회사 기획팀 가상인 매니저 올림.\n연락처: 010-0000-0000",
+    "감사합니다.\n가상회사 개발자 가상인",
+    "감사합니다.\n가상인 올림",
+    "감사합니다. 가상회사 기획팀 가상인 드림.",
+])
+def test_remove_only_complete_footer(boundary, footer):
+    client, calls, detections = boundary
+    body = "검색 필터 추가\n" + footer
+    result = post(client, projectId=PROJECT, body=body).json()
+    assert result["maskingStatus"] == "MASKED" and body in detections
+    assert json.loads(calls[0]["input"])["body"] == "검색 필터 추가"
+
+
+@pytest.mark.parametrize("extra", ["계좌번호: 000-000-000000", "비밀번호: synthetic", "추가 요청 검토 바랍니다", "> 기존 내용"])
+def test_signature_cannot_hide_other_lines(boundary, extra):
+    client, calls, _ = boundary
+    body = "검색 필터 추가\n감사합니다.\n가상회사 개발팀 가상인 드림\n" + extra
+    assert post(client, projectId=PROJECT, body=body).json()["maskingStatus"] == "HELD"
+    assert not calls
+
+
+def test_inline_footer_does_not_remove_request(boundary):
+    client, calls, _ = boundary
+    body = "검색 필터 추가 부탁드립니다. 감사합니다. 가상인 드림"
+    assert post(client, projectId=PROJECT, body=body).json()["maskingStatus"] == "MASKED"
+    assert json.loads(calls[0]["input"])["body"] == "검색 필터 추가 부탁드립니다."
+
+
+@pytest.mark.parametrize("line", ["기획팀 검토요청", "개발팀 일정확인", "개발팀 추가개발"])
+def test_business_request_is_not_a_signature(boundary, line):
+    client, calls, _ = boundary
+    result = post(client, projectId=PROJECT, body="검색 필터 추가\n감사합니다.\n" + line).json()
+    assert result["maskingStatus"] == "HELD" and not calls
+
+
+def test_company_preview_matches_dispatched_body_only(boundary):
+    client, calls, _ = boundary
+    masked = company_post(client, "ALLOW", PROJECT).json()
+    assert masked["maskedBody"] == json.loads(calls[0]["input"])["body"]
+    assert "demo@" not in masked["maskedBody"]
+    assert company_post(client, "BLOCK", PROJECT).json().get("maskedBody") is None
+    assert "maskedBody" not in post(client, projectId=PROJECT, body="demo@example.test").json()
