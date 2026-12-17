@@ -2,7 +2,10 @@
 import json
 import re
 
-from app.agents.agent3.workflow import DraftNarrative, FACTS_MARKER, _rate_hash, EMAIL_TONE_INSTRUCTION, narrative_violation
+from app.agents.agent3.workflow import (
+    DraftNarrative, FACTS_MARKER, _rate_hash, EMAIL_TONE_INSTRUCTION,
+    INTERNAL_FINANCE_PATTERN, narrative_violation,
+)
 from app.orchestration.engine import InvalidTransition, VersionConflict
 from app.orchestration.ids import new_result_id
 
@@ -41,7 +44,7 @@ def _facts(rec):
         facts.extend(f"- {question}" for question in questions)
     facts.append("\n위 내용은 고객 협의 전 초안이며, 적용 범위와 일정은 협의가 필요합니다.")
     content = "\n".join(facts)
-    if re.search(r"원가|마진|내부\s*단가|RC-SYNTH", content, re.I):
+    if INTERNAL_FINANCE_PATTERN.search(content):
         raise ValueError("고객 전달 내용에 내부 정보가 포함되어 있어 초안을 생성할 수 없습니다.")
     return content
 
