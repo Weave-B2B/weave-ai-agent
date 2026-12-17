@@ -128,7 +128,9 @@ class Settings(BaseSettings):
     sqs_analysis_result_url: str = ""
     # 워커가 받을 요청 큐 (index·analysis). 나중에 색인·분석 워커를 나눠 배포할 때 하나만 고른다
     worker_queues: str = "index,analysis"
-    worker_concurrency: int = Field(default=2, ge=1)          # 동시에 처리할 메시지 수
+    worker_concurrency: int = Field(default=4, ge=1)          # 전체 처리 상한
+    worker_index_concurrency: int = Field(default=1, ge=1)
+    worker_analysis_concurrency: int = Field(default=3, ge=1)
     worker_visibility_sec: int = Field(default=120, ge=30)   # 처리하는 동안 이 시간만큼 계속 연장한다
     worker_max_receive_count: int = Field(default=3, ge=1)   # 큐의 DLQ 최대 수신 횟수와 같게 둔다
 
