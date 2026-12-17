@@ -58,7 +58,7 @@
 **msa (change-service, feat/#147)**
 - [x] 🔥 `applyIntake`: INQUIRY·SCHEDULE은 DISMISSED 하지 않음
 - [x] 🔥 `ItemIntents.PATTERN`에 `schedule` 추가
-- [ ] 🔥 supervisor 응답 `todos`를 `OrchestrationView`로 전달
+- [x] 🔥 supervisor 응답 `todos`를 `OrchestrationView`로 전달
 - [ ] 🔥 CR 목록·통계의 "변경요청" 집계는 intake_intent·항목 intent로 필터
 - [ ] 발송 API(`ChangeRequestMailService.sendReply`)는 재사용. 발송 전 todos 미완료 시 거부(PM 제외 표시 예외)
 
