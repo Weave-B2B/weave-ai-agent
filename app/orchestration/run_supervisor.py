@@ -552,10 +552,22 @@ class RunSupervisorRuntime:
                 # pass. Do not leave a run waiting on the now-obsolete blocked set.
                 return {'status': 'ready', 'action': None, 'run': waiting,
                         'reason': '확인 상태가 해소되어 가능한 분석을 계속합니다.'}
-            return {"status": "waiting_input" if waiting.state.status == "WAITING_INPUT" else "waiting",
-                    "reason": waiting.coordination.hold_reason or
-                              "어떤 화면·기능인지 알려주시면 이 항목을 분석할게요. 확인 전에는 산정에 포함하지 않아요.",
-                    "run": waiting}
+            status = "waiting_input" if waiting.state.status == "WAITING_INPUT" else "waiting"
+            reason = waiting.coordination.hold_reason
+            if not reason:
+                deferred = [a.text for a in waiting.coordination.assumptions
+                            if a.slot.startswith("gate:DEFER:item:")] if not blocked_target_ids(a1) else []
+                reason = (("확인이 필요한 조건이 남아 일부 항목의 분석을 보류했어요: " + " / ".join(deferred)
+                           + " 확인한 뒤 AI 재분석을 눌러 주세요.") if deferred else
+                          "어떤 화면·기능인지 알려주시면 이 항목을 분석할게요. 확인 전에는 산정에 포함하지 않아요.")
+            if status == "waiting" and waiting.state.status in ("RUNNING", "QUEUED") \
+                    and not waiting.coordination.hold_reason:
+                # 보류 사유를 저장하지 않으면 실행이 RUNNING으로 남아 백엔드 복구 작업이
+                # 같은 대기를 30초마다 다시 요청한다 (#205, #102와 같은 종류).
+                coord = waiting.coordination.model_copy(deep=True)
+                coord.hold_reason = reason
+                waiting = self._save(waiting, coord)
+            return {"status": status, "reason": reason, "run": waiting}
 
         remaining_work = [i for i in items if i.intent != "estimate_request"]
         if blocked and not remaining_work:
