@@ -14,7 +14,9 @@ _STAGES = ("agent1", "agent2", "agent3")
 
 def required_estimation_slot(stage: str, slot: str | None) -> bool:
     """These confirmations already gate final review; draft mode must not hide them."""
-    return stage == "agent3" and (slot or "").startswith(("effort_condition_", "rate_grade_"))
+    from app.core.config import settings
+    prefixes = ("rate_grade_",) if settings.clarification_policy_v2_enabled else ("effort_condition_", "rate_grade_")
+    return stage == "agent3" and (slot or "").startswith(prefixes)
 
 
 def normalize_slot(slot: str | None, fallback: str) -> str:

@@ -1,0 +1,46 @@
+{
+  "version": "0.1.1",
+  "source_migration": {
+    "from_version": "0.1.0",
+    "reason": "User approved evaluation scope v0.3: exclude A1/A2 LLM evaluation; unchanged Clarifier labels and snapshots.",
+    "review_kind": "assistant source-scope review only; not human gold approval",
+    "previous_manifest": "manifest.previous-v0.1.0.json",
+    "labels_changed": false,
+    "changes": {
+      "docs/orchestration/clarifier-improvement-plan.md": {
+        "previous": "df1a64b2ae41e021d8b99657c0a04d6585d7705ac78613c7545016f559c22b15",
+        "current": "3204916a91564ff2a9845263890339012b25158fcad32b6afe850ef75d7ed774"
+      },
+      "docs/orchestration/clarifier-model-evaluation-plan.md": {
+        "previous": "6c3aed64c825c374a7516615b726934e6be5d22d50b2ffe2db64523c9b20480d",
+        "current": "77bb9d4c062d3bf0d7d990ad4c11ebd2a360e69cdd3f612515eae44bb6b6dbc7"
+      }
+    }
+  },
+  "authored_at": "2026-12-16",
+  "status": "review_needed",
+  "dev_count": 20,
+  "blind_count": 0,
+  "blind_target": 40,
+  "human_approved_count": 0,
+  "md_accuracy_scoring": false,
+  "retrieval_index_allowed": false,
+  "baseline_model_results_available": false,
+  "files_sha256": {
+    "cases.jsonl": "cc9be23c60d962acbeb36c91509f78d00a4eab22e29f4d496c916a388572231c",
+    "snapshots/inputs.jsonl": "fa8a20d951a97b8cb28c33f017d1bdc50bb544177eb4f7ac20ce7582008d3de1",
+    "review.csv": "120bfd092c47904ea4cf6012ccf8eb8da080dc4774700b9db9d61e58dd709af5",
+    "build.py": "5b02bc7776caef5d048fd594948b81419db12c711d1ed0fe382d36f7e7b755c7"
+  },
+  "sources_sha256": {
+    "app/agents/target_guard.py": "08958c2af98e8249753945b5f567b9ddc0542534c8188dd5d31fa5f58bf6b731",
+    "data/work_activity/tripbranch-synthetic.json": "f0394803589bac47f3af3faf87cf327e6d3245328e95ccce4251d4003cf6409a",
+    "docs/orchestration/clarifier-improvement-plan.md": "3204916a91564ff2a9845263890339012b25158fcad32b6afe850ef75d7ed774",
+    "docs/orchestration/clarifier-model-evaluation-plan.md": "77bb9d4c062d3bf0d7d990ad4c11ebd2a360e69cdd3f612515eae44bb6b6dbc7",
+    "eval/dataset/EVALUATION.md": "b8c5e63f183002ad0436eed6f397f3f6fb9ae5c53e9f08899b5fc5bb3970cab2",
+    "eval/dataset/chain/train.jsonl": "424db7e889a2c6165dd9a783232aa775483e98a0da52cd923826e7879554ca7c",
+    "eval/dataset/contract_tests/focused.jsonl": "0fb588fce6ad0976a6400b47a842e15bd019523fa4220cbef832e401d83d5785",
+    "eval/dataset/manifest.json": "f447b6d633349c9327c07017dd06dc50afcff951c6da501f21b9efebe1dec069",
+    "tests/test_clarifier.py": "5831ad4256715e925607e21cb1a24b3bdf02b13925b46859762dae0b05e571dc"
+  }
+}

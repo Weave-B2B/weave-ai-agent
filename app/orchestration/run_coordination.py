@@ -8,7 +8,7 @@ import json
 from datetime import datetime
 from typing import Literal, Protocol
 
-from pydantic import Field, model_validator
+from pydantic import Field, model_validator, model_serializer
 
 from app.orchestration.run_state import (
     CommitResultRequest, RunStateSnapshot, Stage, StartAgentRequest, StateChangeReceipt,
@@ -94,6 +94,31 @@ class QuestionHold(_M):
     question_ids: list[str]
 
 
+class QuestionPolicy(_M):
+    """Additive opt-in clarification metadata. blocking remains the pause contract."""
+    version: Literal["clarification-policy/1"] = "clarification-policy/1"
+    block_level: Literal["none", "item", "final_review", "run"]
+    action: Literal["RESOLVE", "INVESTIGATE", "ASSUME", "IGNORE", "DEFER", "ASK"] = "ASK"
+    answer_owner: Literal["pm", "client", "technical_owner", "agent", "tool"]
+    information_need: str
+    affected_outputs: list[Literal["scope", "effort", "pricing", "schedule", "feasibility"]] = Field(default_factory=list)
+    affected_stages: list[Stage] = Field(default_factory=list)
+    assumption_allowed: bool = False
+    priority: int = Field(ge=0, le=100)
+
+
+class QuestionBinding(_M):
+    """Original answer destinations retained when several gaps share one fact."""
+    question_id: str
+    gap_ids: list[str] = Field(default_factory=list)
+    item_ids: list[str] = Field(default_factory=list)
+    slot: str
+    stage: Stage
+    blocking: bool
+    policy: QuestionPolicy
+    required: bool
+
+
 class PMQuestion(_M):
     question_id: str = Field(min_length=1)
     item_ids: list[str] = Field(default_factory=list, description="Empty means a request-wide question")
@@ -117,6 +142,17 @@ class PMQuestion(_M):
     slot: str | None = None
     choice_evidence: dict[str, list[EvidenceRef]] = Field(default_factory=dict)
     assumption_if_unknown: str | None = None
+    policy: QuestionPolicy | None = None
+    bindings: list[QuestionBinding] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def omit_absent_policy(self, handler):
+        data = handler(self)
+        if self.policy is None:
+            data.pop("policy", None)
+        if not self.bindings:
+            data.pop("bindings", None)
+        return data
 
 
 class Assumption(_M):
@@ -129,6 +165,14 @@ class Assumption(_M):
         description="unasked=필수가 아니라 묻지 않음, resolved=문서 근거로 채움, unknown=필수 정보를 PM이 '모름'으로 답해 가정으로 진행")
     text: str = Field(min_length=1)
     evidence: list[EvidenceRef] = Field(default_factory=list)
+    policy: QuestionPolicy | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_absent_policy(self, handler):
+        data = handler(self)
+        if self.policy is None:
+            data.pop("policy", None)
+        return data
 
 
 class CoordinationState(_M):
@@ -155,9 +199,22 @@ class CoordinationState(_M):
     @model_validator(mode="after")
     def distinct_questions(self):
         ids = [q.question_id for q in self.questions]
-        keys = [(tuple(sorted(q.item_ids)), q.field.strip().casefold()) for q in self.questions]
+        keys = [(tuple(sorted(q.item_ids)), q.field.strip().casefold(),
+                 q.policy.answer_owner if q.policy else q.target,
+                 q.policy.information_need if q.policy else None) for q in self.questions]
         if len(ids) != len(set(ids)) or len(keys) != len(set(keys)):
             raise ValueError("question IDs and item/field keys must be unique")
+        owners = {q.question_id: q.question_id for q in self.questions}
+        for q in self.questions:
+            for b in q.bindings:
+                if owners.get(b.question_id, q.question_id) != q.question_id:
+                    raise ValueError('An original question may belong to only one canonical question')
+                owners[b.question_id] = q.question_id
+                if (not q.policy or b.policy.answer_owner != q.policy.answer_owner
+                        or not set(b.item_ids) <= set(q.item_ids) or not set(b.gap_ids) <= set(q.gap_ids)
+                        or b.blocking != (b.policy.block_level in {'item', 'run'})
+                        or b.required != (b.policy.block_level != 'none')):
+                    raise ValueError('Invalid question binding scope/policy')
         if any(n < 0 for n in self.research_attempts.values()):
             raise ValueError("research attempts cannot be negative")
         return self

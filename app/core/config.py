@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     calc_require_confirmed_policy: bool = False
     # 총괄 Clarifier: 에이전트 gap을 합쳐 질문·가정으로 정리 (꺼져 있으면 기존 질문 정리 방식)
     supervisor_clarifier_enabled: bool = False
+    # Evaluation-gated v2: necessity decisions and the independent policy changes.
+    # Both remain opt-in; no deployment/model setting is changed by adding them.
+    supervisor_clarification_gate_enabled: bool = False
+    clarification_policy_v2_enabled: bool = False
+    # Opt-in read-only Project Context Snapshot for Gate input; changes model input, so evaluate as its own version.
+    project_context_enabled: bool = False
     # 초안 모드: 대상이 명확한 항목의 세부 조건은 가정하고 진행한다.
     # 대상 식별 질문과 필수 산정 조건은 생략하지 않는다. Clarifier가 켜져 있을 때만 적용된다.
     supervisor_draft_mode: bool = True
@@ -147,6 +153,14 @@ class Settings(BaseSettings):
     ollama_model: str = ""
     llm_local_json_mode: str = "prompt"
     llm_fake_responses: str | None = None
+    # 역할별 모델 설정 (비우면 llm_model / ollama_model 사용)
+    agent1_model: str = ""
+    agent2_model: str = ""
+    agent3_model: str = ""
+    supervisor_model: str = ""
+    clarifier_gate_model: str = ""
+    clarifier_writer_model: str = ""
+    clarifier_search_model: str = ""
     # 수집 메일 의도 분류 (POST /internal/v1/mail-intents). 모델을 비우면 llm_model 사용 (작은 모델 권장)
     mail_intent_model: str = ""
     # Agent1 출력 호환 (#183): true면 기능 확인·견적·알림 항목을 question, 일정·조건 항목 intent를 constraint로 내보낸다.

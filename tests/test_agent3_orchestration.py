@@ -43,6 +43,23 @@ def documents(tools, view, **changes):
     return tools.draft_documents(view["session_id"], DraftDocuments(state_revision=view["state_revision"], **changes))
 
 
+def test_policy_v2_never_renders_an_agreement_for_not_estimable_work(tools, provisional, monkeypatch):
+    from app.core.config import settings
+    view = tools.estimate_impact(provisional)
+    # Preserve the actual calculated session/provenance; replace only the
+    # estimation outcome with the typed business state under test.
+    session = tools._sessions[view["session_id"]]
+    estimate = session["impact"].estimates[0]
+    estimate.status, estimate.lines, estimate.totals = "not_estimable", [], None
+    session["impact"].status, session["impact"].pricing = "NEEDS_INPUT", None
+    monkeypatch.setattr(settings, "clarification_policy_v2_enabled", True)
+    result = documents(tools, tools.get(view["session_id"]), kind="bundle")
+    assert set(result["documents"]) == {"email"}
+    assert "미산정" in result["documents"]["email"]["body"] or "산정" in result["documents"]["email"]["body"]
+    with pytest.raises(ValueError, match="미산정"):
+        documents(tools, result, kind="agreement")
+
+
 def review(view, **changes):
     fields = dict(state_revision=view["state_revision"], snapshot_hash=view["snapshot_hash"],
         request_id="final-1", reviewer_ref="trusted-backend-pm", decision="approve", acknowledge_unknown_schedule=True)

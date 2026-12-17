@@ -58,7 +58,9 @@ class RunSupervisorServices:
 
 def build_run_supervisor_services(actor_member_id: str) -> Iterator[RunSupervisorServices]:
     """Explicit opt-in; never send new writes to an unsupported Backend."""
-    from app.llm.factory import build_llm
+    from app.agents.agent1.prompts import PROMPT_VERSION
+    from app.core.event_log import emit_event
+    from app.llm.factory import build_llm_for_role, resolved_role_models
     from app.orchestration.http_run_coordination import HttpCoordinatedRunStateClient
     from app.orchestration.run_supervisor import RunSupervisorRuntime
     if not settings.backend_coordination_enabled:
@@ -68,7 +70,29 @@ def build_run_supervisor_services(actor_member_id: str) -> Iterator[RunSuperviso
     client = HttpCoordinatedRunStateClient(settings.change_base_url, settings.backend_internal_token,
         actor_member_id, timeout=settings.backend_timeout_sec, coordination_enabled=True)
     try:
-        llm = build_llm(settings)
-        yield RunSupervisorServices(client, RunSupervisorRuntime(client, _agents(), llm, llm))
+        supervisor_llm = build_llm_for_role(settings, "supervisor")
+        agent3_draft_llm = build_llm_for_role(settings, "agent3")
+        gate_llm = build_llm_for_role(settings, "clarifier_gate")
+        writer_llm = build_llm_for_role(settings, "clarifier_writer")
+        search_llm = build_llm_for_role(settings, "clarifier_search")
+        emit_event("role_models", {
+            "models": resolved_role_models(settings),
+            "gate_enabled": settings.supervisor_clarification_gate_enabled,
+            "policy_v2_enabled": settings.clarification_policy_v2_enabled,
+            "project_context_enabled": settings.project_context_enabled,
+            "agent1_prompt_version": PROMPT_VERSION,
+        })
+        yield RunSupervisorServices(
+            client,
+            RunSupervisorRuntime(
+                client,
+                _agents(),
+                supervisor_llm,
+                agent3_draft_llm,
+                gate_llm=gate_llm,
+                writer_llm=writer_llm,
+                search_llm=search_llm,
+            ),
+        )
     finally:
         client.close()

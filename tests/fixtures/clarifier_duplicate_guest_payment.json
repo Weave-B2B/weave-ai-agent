@@ -1,0 +1,268 @@
+{
+  "run_id": "40dd7dbb-e1d9-4226-b873-3f0f221e5d09",
+  "questions": [
+    {
+      "slot": "비회원_이용_허용_여부",
+      "text": "비회원의 간편결제 이용 허용 여부는 무엇인가요?",
+      "field": "비회원_이용_허용_여부",
+      "stage": "agent1",
+      "answer": null,
+      "policy": {
+        "action": "ASK",
+        "version": "clarification-policy/1",
+        "priority": 64,
+        "block_level": "item",
+        "answer_owner": "client",
+        "affected_stages": [
+          "agent1",
+          "agent2",
+          "agent3"
+        ],
+        "affected_outputs": [
+          "scope",
+          "effort",
+          "pricing",
+          "schedule"
+        ],
+        "information_need": "비회원의 간편결제 이용 허용 여부",
+        "assumption_allowed": false
+      },
+      "reason": "답변에 따라 계약 범위·공수·금액·일정이 달라집니다.",
+      "status": "open",
+      "target": "client",
+      "choices": [
+        "예",
+        "아니요"
+      ],
+      "gap_ids": [
+        "gap-8a0b6f973ff25707"
+      ],
+      "blocking": true,
+      "evidence": [],
+      "item_ids": [
+        "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-2"
+      ],
+      "basis_refs": [],
+      "allow_other": true,
+      "disposition": null,
+      "question_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-A1Q1",
+      "answer_history": null,
+      "choice_evidence": {
+        "예": [
+          {
+            "ref": "request:message_text",
+            "url": null,
+            "title": "[회귀검증] 비회원 간편결제 허용 여부\n\n결제 수단에 간편 결제를 추가하려고 합니다. 비회원도 간편 결제를 이용할 수 있는지 여부(예/아니요)를",
+            "system": "message",
+            "fetched_at": null,
+            "source_type": "request",
+            "snapshot_hash": null
+          }
+        ],
+        "아니요": [
+          {
+            "ref": "request:message_text",
+            "url": null,
+            "title": "[회귀검증] 비회원 간편결제 허용 여부\n\n결제 수단에 간편 결제를 추가하려고 합니다. 비회원도 간편 결제를 이용할 수 있는지 여부(예/아니요)를",
+            "system": "message",
+            "fetched_at": null,
+            "source_type": "request",
+            "snapshot_hash": null
+          }
+        ]
+      },
+      "assumption_if_unknown": null
+    },
+    {
+      "slot": "effort_condition_guest_easy_payment",
+      "text": "비회원의 간편결제 이용 허용 여부는 무엇인가요?",
+      "field": "effort_condition_guest_easy_payment",
+      "stage": "agent3",
+      "answer": null,
+      "policy": {
+        "action": "ASK",
+        "version": "clarification-policy/1",
+        "priority": 64,
+        "block_level": "item",
+        "answer_owner": "client",
+        "affected_stages": [
+          "agent3"
+        ],
+        "affected_outputs": [
+          "scope",
+          "effort",
+          "pricing",
+          "schedule"
+        ],
+        "information_need": "비회원의 간편결제 이용 허용 여부",
+        "assumption_allowed": false
+      },
+      "reason": "답변에 따라 계약 범위·공수·금액·일정이 달라집니다.",
+      "status": "open",
+      "target": "client",
+      "choices": [],
+      "gap_ids": [
+        "gap-c342d4e6cf3e0d19"
+      ],
+      "blocking": true,
+      "evidence": [],
+      "item_ids": [
+        "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-1"
+      ],
+      "basis_refs": [],
+      "allow_other": true,
+      "disposition": null,
+      "question_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-A3Q-fab97c46152702419e17f605",
+      "answer_history": null,
+      "choice_evidence": {},
+      "assumption_if_unknown": null
+    }
+  ],
+  "items": [
+    {
+      "text": "간편 결제 기능 추가 — 결제 수단",
+      "spans": [
+        {
+          "end": 47,
+          "text": "결제 수단에 간편 결제를 추가하려고 합니다.",
+          "start": 23
+        }
+      ],
+      "action": null,
+      "intent": "change_request",
+      "source": "ai",
+      "case_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d",
+      "item_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-1",
+      "inferred": false,
+      "item_type": "function",
+      "display_no": "R1",
+      "change_kind": "feature_add",
+      "target_item_id": null,
+      "feature_candidates": [],
+      "conditional_followup": null
+    },
+    {
+      "text": "간편 결제 기능 — 비회원 이용 허용 여부 확인",
+      "spans": [
+        {
+          "end": 100,
+          "text": "비회원도 간편 결제를 이용할 수 있는지 여부(예/아니요)를 먼저 확정해야 진행할 수 있습니다.",
+          "start": 48
+        }
+      ],
+      "action": null,
+      "intent": "confirmation",
+      "source": "ai",
+      "case_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d",
+      "item_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-2",
+      "inferred": false,
+      "item_type": "function",
+      "display_no": "R2",
+      "change_kind": null,
+      "target_item_id": null,
+      "feature_candidates": [],
+      "conditional_followup": null
+    }
+  ],
+  "gaps": [
+    {
+      "slot": "비회원_이용_허용_여부",
+      "stage": "agent1",
+      "gap_id": "gap-8a0b6f973ff25707",
+      "impact": "비회원의 간편 결제 이용 허용 여부가 아직 정해지지 않았고, 해당 결정을 먼저 확정해야 진행할 수 있습니다.",
+      "target": "client",
+      "missing": "비회원도 간편 결제를 이용하도록 허용할까요?",
+      "blocking": true,
+      "item_ids": [
+        "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-2"
+      ],
+      "basis_refs": [
+        "message_text[48:100]"
+      ],
+      "question_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-A1Q1",
+      "resolvable_by": [
+        "client"
+      ],
+      "suggested_options": [
+        "예",
+        "아니요"
+      ],
+      "assumption_if_unknown": null
+    },
+    {
+      "slot": "effort_condition_guest_easy_payment",
+      "stage": "agent3",
+      "gap_id": "gap-c342d4e6cf3e0d19",
+      "impact": "이 조건에 따라 추가 공수 범위가 2.75~5.5 MD로 달라집니다.",
+      "target": "client",
+      "missing": "비회원도 간편결제로 결제할 수 있도록 할까요?",
+      "blocking": false,
+      "item_ids": [
+        "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-1"
+      ],
+      "basis_refs": [
+        "wbs-7"
+      ],
+      "question_id": "435eaf64-f2e1-4dc9-bd10-2654ac2d0a7d-A3Q-fab97c46152702419e17f605",
+      "resolvable_by": [
+        "client",
+        "docs",
+        "activity"
+      ],
+      "suggested_options": [],
+      "assumption_if_unknown": "조건 미확정: 2.75~5.5 MD 범위, 기준 3.75 MD의 잠정 산정입니다."
+    }
+  ],
+  "gate_decisions": [
+    {
+      "gap_id": "gap-8a0b6f973ff25707",
+      "action": "ASK",
+      "block_level": "item",
+      "gap_type": "business_intent",
+      "answer_owner": "client",
+      "answerability": "high",
+      "materiality": "high",
+      "assumption_feasible": false,
+      "reason": "요청에서 비회원 이용 허용 여부를 먼저 확정하도록 명시했으며 기존 답변은 없습니다.",
+      "assumption": null,
+      "evidence_refs": [
+        "request:message_text"
+      ],
+      "same_as": null,
+      "information_need": "비회원의 간편결제 이용 허용 여부",
+      "affected_outputs": [
+        "scope",
+        "effort",
+        "pricing",
+        "schedule"
+      ],
+      "retrievability": "none",
+      "decision_impact": "high"
+    },
+    {
+      "gap_id": "gap-c342d4e6cf3e0d19",
+      "action": "ASK",
+      "block_level": "item",
+      "gap_type": "business_intent",
+      "answer_owner": "client",
+      "answerability": "high",
+      "materiality": "high",
+      "assumption_feasible": false,
+      "reason": "같은 정책 결정이 간편결제 추가 항목의 범위와 공수에도 적용됩니다. 다른 항목의 gap이므로 중복으로 묶지 않습니다.",
+      "assumption": null,
+      "evidence_refs": [
+        "request:message_text"
+      ],
+      "same_as": null,
+      "information_need": "비회원의 간편결제 이용 허용 여부",
+      "affected_outputs": [
+        "scope",
+        "effort",
+        "pricing",
+        "schedule"
+      ],
+      "retrievability": "none",
+      "decision_impact": "high"
+    }
+  ]
+}

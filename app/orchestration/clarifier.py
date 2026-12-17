@@ -205,7 +205,9 @@ def merge_gaps(gaps: list[InfoGap]) -> list[MergedGap]:
     groups: list[list[InfoGap]] = []
     index: dict = {}
     for gap in gaps:
-        keys = [("slot", _item_slot_key(gap.item_ids, gap.slot)), ("text", _text_key(gap.missing))]
+        # Wording alone cannot join different subjects or different answer owners.
+        scope = (gap.target, tuple(sorted(gap.item_ids)))
+        keys = [("slot", scope, normalize_slot(gap.slot, "")), ("text", scope, _text_key(gap.missing))]
         found = next((index[k] for k in keys if k in index), None)
         if found is None:
             found = len(groups)
@@ -432,28 +434,41 @@ def question_history(coord, item_text):
 
 class Clarifier:
     def __init__(self, llm, *, search: Callable[[str], list[dict]] | None = None, activity: "ActivityCandidates | None" = None,
-                 require_choices: bool | None = None):
+                 require_choices: bool | None = None, gate_llm=None, writer_llm=None, search_llm=None, gate_enabled=None):
         self.llm, self.search, self.activity = llm, search, activity
+        self.gate_llm, self.writer_llm, self.search_llm = gate_llm or llm, writer_llm or llm, search_llm or llm
+        self.gate_enabled = settings.supervisor_clarification_gate_enabled if gate_enabled is None else gate_enabled
+        self.last_decisions = []
         # 선택지 없는 질문을 PM에게 보내지 않는다. 기본은 초안 모드(질문이 진행을 막지 않음)일 때 켜진다
         self.require_choices = settings.supervisor_draft_mode if require_choices is None else require_choices
         # 초안 모드에서는 이미 가정으로 정리한 정보를 다시 질문으로 바꾸지 않는다(PM이 같은 것을 두 번 보지 않게)
         self.keep_assumptions = self.require_choices
 
     # ---- 근거 후보 ----
-    def _candidates(self, gap: MergedGap, item_text: dict[str, str], plan: "_SearchPlan | None" = None) -> list[dict]:
+    def _candidates(self, gap: MergedGap, item_text: dict[str, str], plan: "_SearchPlan | None" = None, *, with_status=False):
         query = " ".join([gap.lead.missing, *(item_text.get(i, "") for i in gap.item_ids)]).strip()
         # 모델이 조회할 곳을 고르지 않았거나 계획이 없으면 둘 다 조회한다
         sources = {"docs", "jira"} if plan is None or plan.sources is None else set(plan.sources)
         doc_query = (plan.doc_query or "").strip() if plan else ""
+        statuses = []
         try:
             found = (self.search(doc_query or query) or []) if self.search and "docs" in sources else []
-        except Exception:  # 검색 실패는 질문을 막지 않는다 — 근거 없이 직접 입력으로 묻는다
+            statuses.append({"source": "contract", "status": "ok" if found else "empty" if self.search and "docs" in sources else "not_queried"})
+        except Exception as exc:  # Legacy path keeps its existing fallback; Gate receives the failure status.
             found = []
+            statuses.append({"source": "contract", "status": "error", "error_type": type(exc).__name__})
         contract = [{"ref": f"{r['doc_id']}:{r['section_id']}", "source": "contract",
                      "snippet": " ".join(str(r.get("text", "")).split())[:240]} for r in found[:3]]
         jira_query = (plan.jira_query or "").strip() if plan else ""
-        return contract + (self.activity.for_query(query, preferred=jira_query or None)
-                           if self.activity and "jira" in sources else [])
+        try:
+            activity = self.activity.for_query(query, preferred=jira_query or None) if self.activity and "jira" in sources else []
+            statuses.append({"source": "activity", "status": "ok" if activity else "empty" if self.activity and "jira" in sources else "not_queried"})
+        except Exception as exc:
+            if not with_status:
+                raise
+            activity = []
+            statuses.append({"source": "activity", "status": "error", "error_type": type(exc).__name__})
+        return (contract + activity, statuses) if with_status else contract + activity
 
     def _write(self, gaps: list[MergedGap], candidates: dict[str, list[dict]], item_text: dict[str, str],
                assumptions: list[Assumption] = (), rechecks: dict[str, PMQuestion] | None = None, *, history=()):
@@ -469,7 +484,7 @@ class Clarifier:
             **({"previous_question": rechecks[g.key].text, "previous_answer": rechecks[g.key].answer}
                if g.key in rechecks else {})} for g in gaps]}
         try:
-            result = self.llm.complete_structured(system=WRITER_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
+            result = self.writer_llm.complete_structured(system=WRITER_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
                                                   schema=ClarifierDraft, tool_name="write_pm_questions")
             return {q.gap_id: q for q in result.parsed.questions}
         except Exception:  # 모델 실패 시 에이전트 질문으로 대체한다
@@ -482,7 +497,7 @@ class Clarifier:
             "gap_id": g.key, "items": [item_text.get(i, i) for i in g.item_ids], "missing": g.lead.missing,
             "impact": g.lead.impact} for g in gaps]}
         try:
-            result = self.llm.complete_structured(system=SEARCH_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
+            result = self.search_llm.complete_structured(system=SEARCH_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
                                                   schema=ClarifierSearchPlan, tool_name="plan_evidence_search")
             return {p.gap_id: p for p in result.parsed.searches}
         except Exception:
@@ -539,6 +554,9 @@ class Clarifier:
 
         ask_new=False(1차 초안 뒤 재분석): 새로 빠진 정보는 묻지 않고 가정으로 기록한다.
         """
+        if self.gate_enabled:
+            from app.orchestration.clarification_gate import reconcile_gated
+            return reconcile_gated(self, coord, gaps, item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         merged = merge_gaps(gaps)
         asked = coord.questions
         before_questions = len(coord.questions)

@@ -182,6 +182,12 @@ class LlmAgent3:
         grade_rates = card.get("grade_rates", {})
         prompt_version = prompt_version_for_card(card)
         system = PLAN_SYSTEM if prompt_version == PROMPT_VERSION else load_prompt(prompt_version)
+        from app.core.config import settings
+        if settings.clarification_policy_v2_enabled:
+            system += ("\n질문 후보 정책: 수정 파일 수·테스트 개수·구현 방식은 사용자가 추정할 정보가 아니다. "
+                "기존 근거를 활용하고 허용된 조건은 low/base/high 시나리오로 산정하라. 변동폭만으로 필수 질문을 만들지 마라. "
+                "원문 또는 기존 답변에서 정해진 조건은 재질문하지 마라. 공식 단가·계약·고객 승인과 가정 금지 정책은 추정하지 마라. "
+                "질문 field는 같은 정보에 동일한 의미 슬롯을 사용하고 계산 조건·등급 후보와 중복 작성하지 마라.")
         use_wbs = uses_wbs_estimation(prompt_version)
         evidence = build_wbs_evidence(workbook, [item.text for item in targets]) if use_wbs else None
         graded_schema = prompt_version == GRADED_PROMPT_VERSION or (
@@ -194,6 +200,11 @@ class LlmAgent3:
             schema = Agent3GradedActivityImpactDraft if grade_rates else Agent3ActivityImpactDraft
             kinds = evidence_kinds(activity_evidence(getattr(inp, "work_activity", None)))
             llm_options = {"max_tokens": max(MIN_OUTPUT_TOKENS, getattr(self.llm, "max_tokens", 0))}
+        if settings.clarification_policy_v2_enabled:
+            from app.agents.agent3.information_needs import information_schema
+            schema = information_schema(schema)
+            system += ("\nquestions는 빈 배열로 두고 information_needs에 부족 정보·정보 유형·불확실성·영향받는 결과·가정·시나리오를 전달하라. "
+                "완성된 질문 문장이나 필수/차단 판단을 만들지 마라. 공수 민감도 condition은 시나리오의 차이를 설명할 뿐 필수 질문이 아니다.")
         prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
                                    wbs_evidence=evidence, grade_rates=grade_rates,
                                    available_roles=available_card_roles(card))
@@ -378,13 +389,21 @@ class LlmAgent3:
                             estimate.reason or "가용 인력·선행 작업 정보가 없어 일정 영향 미산정")),
                 rate_card_id=inp.rate_card_id,
             ))
+        proposed_questions = proposal.questions
+        if settings.clarification_policy_v2_enabled:
+            from app.agents.agent3.information_needs import compatibility_questions
+            proposed_questions = compatibility_questions(proposal)
         questions = [Question(
             question_id=f"{inp.context.case_id}-A3Q{n}", case_id=inp.context.case_id,
             stage="agent3", item_ids=ids(q.item_numbers), field=q.field,
             text=q.text, reason=q.reason, choices=q.choices, assumption_if_unknown=q.assumption_if_unknown,
             target=q.target, blocking=q.blocking,
-        ) for n, q in enumerate(proposal.questions, 1)]
+        ) for n, q in enumerate(proposed_questions, 1)]
         questions.extend(effort_questions(inp.context.case_id, effort_candidates))
+        from app.core.config import settings
+        if settings.clarification_policy_v2_enabled:
+            from app.agents.agent3.effort_questions import merge_question_candidates
+            questions = merge_question_candidates(questions)
         if by_activity:
             for n, (name, numbers) in enumerate(duplicate_activities(proposal), 1):
                 questions.append(Question(question_id=f"{inp.context.case_id}-A3DUP{n}", case_id=inp.context.case_id,
@@ -419,6 +438,8 @@ class LlmAgent3:
                 stage="agent3", item_ids=unresolved, field="estimation_details",
                 text="공수 산정을 위해 대상·규모·구현 조건을 구체화해주세요.",
                 reason="요구사항 또는 작업 규모 부족으로 산정할 수 없음", target="pm", blocking=True))
+        if settings.clarification_policy_v2_enabled:
+            questions = merge_question_candidates(questions)
         out = Output(
             context=inp.context,
             meta=Meta(model=result.label, latency_ms=result.latency_ms, agent_version="agent3-0.1.0",
@@ -434,6 +455,10 @@ class LlmAgent3:
             **({"needs": needs, "impact_workbook": workbook} if provisional else {}),
         )
         out = finalize_estimates(out, inp.rate_card_id)
+        if settings.clarification_policy_v2_enabled:
+            from app.agents.agent3.information_needs import candidate_details, effort_details
+            out.meta.debug = {**(out.meta.debug or {}),
+                "information_candidates": candidate_details(proposal, ids) + effort_details(effort_candidates)}
         out.gaps = gaps_from_output("agent3", out)
         return out
 

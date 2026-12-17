@@ -279,6 +279,37 @@ def test_clarifier_asks_only_blocking_gaps_and_records_assumptions(setup, monkey
     assert len(again.questions) == 1 and len(again.assumptions) == 1
 
 
+def test_clarifier_model_call_without_change_returns_current_revision(setup, monkeypatch):
+    """CL-DEV-017 (policy_only 재현): 질문 정리 중 모델 호출만 기록되고 질문이 그대로면
+    호출 기록이 반영된 최신 revision을 돌려줘 다음 저장(초안 대기 등)이 충돌하지 않는다."""
+    from app.core.config import settings
+    from app.orchestration import clarifier as clarifier_mod
+    monkeypatch.setattr(settings, "supervisor_clarifier_enabled", True)
+    state = setup[0]
+    rt = runtime(setup)
+    rt.step("run-1")
+    run = state.get_coordinated_run("run-1")
+    reserve = rt._llm_attempt_reserver("run-1")
+    original = clarifier_mod.Clarifier.reconcile
+
+    def reconcile_with_model_call(self, *args, **kwargs):
+        reserve()                                    # 검색 계획·질문 작성 호출 1회 기록 → revision 증가
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(clarifier_mod.Clarifier, "reconcile", reconcile_with_model_call)
+    outputs = {stage: rt._result(run, stage, model) for stage, model in (
+        ("agent1", __import__("schema.schemas", fromlist=["Agent1Output"]).Agent1Output), ("agent2", None), ("agent3", None))
+        if stage == "agent1"}
+    outputs.update(agent2=None, agent3=None)
+    first = rt._clarify(run, outputs)
+    second = rt._clarify(first, outputs)              # 같은 입력: 질문 변화 없음, 모델 호출 기록만 증가
+    assert second.coordination.questions == first.coordination.questions
+    assert second.state.state_revision == state.get_coordinated_run("run-1").state.state_revision
+    # 돌려받은 상태로 바로 저장해도 revision 충돌이 나지 않는다
+    coord = second.coordination.model_copy(deep=True)
+    coord.hold_reason = "확인 대기"
+    rt._save(second, coord)
+
+
 class ActionsOnlyLlm(FakeLlm):
     """실행 선택만 정해 둔 응답으로 답하고, Clarifier 호출(검색 계획·질문 작성)은 실패시켜 기본 문장으로 대체되게 한다."""
     def complete_structured(self, **kw):

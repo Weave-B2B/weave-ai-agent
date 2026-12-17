@@ -11,8 +11,7 @@ from pydantic import ValidationError
 
 from app.agents.base import AgentFailure
 from app.core.config import settings
-from app.llm.client import build_llm
-from app.llm.factory import LlmConfigError
+from app.llm.factory import LlmConfigError, build_llm_for_role
 from app.orchestration.ids import new_result_id, now_iso
 from schema.schemas import Agent1Input, Agent1Output
 
@@ -23,7 +22,7 @@ router = APIRouter(prefix="/agent1", tags=["Agent1"])
 def get_agent1():
     if settings.agent_mode == "llm":
         from app.agents.agent1.agent import LlmAgent1
-        return LlmAgent1(build_llm(settings))
+        return LlmAgent1(build_llm_for_role(settings, "agent1"))
     from app.agents.fixture import FixtureAgent1, load_chain
     return FixtureAgent1(load_chain())
 

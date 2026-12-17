@@ -198,3 +198,15 @@ def test_real_xlsx_parse_output_converts_without_reshaping():
     assert request["baseline_tasks"][0]["id"] == task["name"] and request["people"][0]["id"] == person["name"]
     assert request["change"]["added"][0] == {"id": "E1L1", "person": person["name"], "hours": "8",
                                              "predecessors": [task["name"]], "successors": []}
+
+
+def test_person_missing_from_staffing_rates_skips_schedule_instead_of_crashing():
+    """v7 Dev Replay CL-DEV-012: 인력 목록에는 있고 월별 투입률 표에는 없는 사람이 있으면 KeyError로 실행이
+    실패하지 않고 일정 미계산 사유를 남긴다. 빠진 사람의 근무시간을 다른 값으로 추정하지 않는다."""
+    data = workbook_data()
+    names = [p["name"] for p in data["people"]]
+    data["staffing"] = {"hours_per_md": 8, "months": ["2026-11", "2026-12"],
+                        "rates": {n: [1.0, 1.0] for n in names[:-1]}}
+    request, problems = schedule_plan.build_request(data, review_lines(), "8", "20")
+    assert request is None
+    assert problems == [f"월별 투입률 표에 없는 인력이 있습니다: {names[-1]}"]
