@@ -1729,3 +1729,18 @@ def test_gate_deferred_items_only_wait_saves_hold_so_recovery_stops(setup, monke
     assert saved.coordination.hold_reason == held["reason"]
     assert "공용 연결의 쓰기 권한과 실행 주체" in held["reason"]
     assert not setup[2].calls                                          # 감독 모델을 부르지 않는다
+
+
+def test_api_view_todos_follow_run_state(api):
+    """#208: 할 일은 저장하지 않고 조회할 때 결과 상태로 계산한다."""
+    headers = {"X-Actor-Member-Id": "member-1"}
+    assert api.get("/api/v2/runs/run-1/supervisor", headers=headers).json()["todos"] == []
+    for _ in range(6):
+        current = api.get("/api/v2/runs/run-1/supervisor", headers=headers).json()
+        final = api.post("/api/v2/runs/run-1/supervisor/step", headers=headers,
+                         json={"expected_state_revision": current["state"]["state_revision"]}).json()
+    todos = {t["todo_id"]: t for t in final["todos"]}
+    assert todos["link_quote:CR-A-001-3"]["status"] == "done"
+    assert todos["estimate:CR-A-001-1"]["status"] == "done"
+    assert todos["attach_quote"]["status"] == todos["draft_reply"]["status"] == "done"
+    assert all(t["status"] == "done" for t in final["todos"] if t["owner"] == "ai")

@@ -12,6 +12,7 @@ from app.orchestration.run_coordination import (
     ResumeRun,
 )
 from app.orchestration.run_state import RunStateSnapshot
+from app.orchestration.todos import Todo, run_todos
 from app.orchestration.services import RunSupervisorServices, build_run_supervisor_services
 
 router = APIRouter(prefix="/api/v2/runs/{run_id}/supervisor", tags=["Run supervisor"],
@@ -53,6 +54,7 @@ class SupervisorView(BaseModel):
     documents: dict
     review_bundle: ReviewBundle | None = None
     assumptions: list[Assumption] = Field(default_factory=list)
+    todos: list[Todo] = Field(default_factory=list, description="답장 전까지 남은 할 일 (상태에서 계산, #208)")
     answer_replayed: bool = False
 
 
@@ -73,7 +75,7 @@ def view(backend, run_id, *, status="ready", action=None, reason=None):
     # Do not expose execution lease tokens or internal host state to a browser.
     return SupervisorView(status=status, action=action, reason=reason, state=run.state,
                           questions=run.coordination.questions, documents=documents, review_bundle=run.review_bundle,
-                          assumptions=run.coordination.assumptions)
+                          assumptions=run.coordination.assumptions, todos=run_todos(backend, run))
 
 
 @router.get("", response_model=SupervisorView)

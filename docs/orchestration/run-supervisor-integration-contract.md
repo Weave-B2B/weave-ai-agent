@@ -77,6 +77,9 @@ Backend는 새 실행 계약을 쓰기 시작한 Run에 구 `start`·결과 커�
 | 경로 | 동작 |
 |---|---|
 | `GET /supervisor` | 상태·질문·최신 고객 초안·검토 묶음 조회. 실행 토큰은 노출하지 않음 |
+
+`todos` (#208, 모든 supervisor 응답): 답장 전까지 남은 할 일. 저장하지 않고 현재 결과로 계산 (`app/orchestration/todos.py`).
+`{todo_id, kind, title, item_ids, owner: ai|pm|client, status: done|pending|blocked}`. kind: `assess_scope`·`answer_confirmation`·`estimate`·`link_quote`·`pm_reply`(진행 현황·일정·가격 문의·비기능 확인, 질문 ID `reply-{item_id}` 해결 시 완료)·`answer_question`·`attach_quote`·`draft_reply`. stale 결과는 완료로 보지 않음
 | `POST /supervisor/execute` | 질문·최종 검토·보류·한도까지 자동 진행 |
 | `POST /supervisor/step` | 현재 상태에서 다음 행동 한 번 선택·실행 |
 | `POST /supervisor/answers` | 인증된 행위자로 답변 저장 |
