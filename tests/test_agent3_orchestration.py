@@ -649,7 +649,7 @@ def test_provisional_pricing_blocks_approval_only_when_policy_gate_is_on(tools, 
     from app.agents.agent3 import orchestration
     view = documents(tools, tools.estimate_impact(provisional))
     monkeypatch.setattr(orchestration.settings, "calc_require_confirmed_policy", True)
-    with pytest.raises(ValueError, match="calculation policy"):
+    with pytest.raises(ValueError, match="cost of separate items"):
         tools.review(view["session_id"], review(view))
     monkeypatch.setattr(orchestration.settings, "calc_require_confirmed_policy", False)
     assert tools.review(view["session_id"], review(view))["approval"]

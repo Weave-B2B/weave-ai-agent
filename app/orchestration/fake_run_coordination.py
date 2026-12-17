@@ -179,8 +179,8 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
             from app.orchestration.question_identity import validate_preserved_questions
             if not validate_preserved_questions(old, new):
                 raise InvalidStateTransition("Existing questions/answers must be preserved", run_id=run.run_id)
-            added = [q for q in new.questions if q.question_id not in {q.question_id for q in old.questions}]
-            if len(new.questions) > 4 or any(q.status != "open" or q.answer is not None for q in added):
+            from app.orchestration.run_coordination import questions_within_limits
+            if not questions_within_limits(old.questions, new.questions):
                 raise InvalidStateTransition("At most four new, unanswered questions per request version", run_id=run.run_id)
             if any(q.blocking and q.status == "open" for q in new.questions):
                 if run.executions:
