@@ -5,7 +5,9 @@
   SQS_INDEX_REQUEST_URL / SQS_ANALYSIS_REQUEST_URL   받을 요청 큐
   SQS_INDEX_RESULT_URL / SQS_ANALYSIS_RESULT_URL     보낼 결과 큐
   WORKER_QUEUES=index,analysis        받을 큐 (색인·분석 워커를 나눠 배포할 때 하나만)
-  WORKER_CONCURRENCY=2                동시에 처리할 메시지 수
+  WORKER_CONCURRENCY=4                전체 처리 상한
+  WORKER_INDEX_CONCURRENCY=1          색인 전용 슬롯
+  WORKER_ANALYSIS_CONCURRENCY=3       분석 전용 슬롯
   SQS_ENDPOINT=http://localhost:4566  로컬 LocalStack. 배포는 비운다 (Pod IAM 역할)
 SIGTERM(배포 교체)을 받으면 새 메시지를 받지 않고, 처리 중인 메시지는 끝낸 뒤 종료한다.
 """
@@ -33,7 +35,18 @@ def queues_from(cfg) -> dict:
         queues[_required(cfg.sqs_index_request_url, "SQS_INDEX_REQUEST_URL")] = jobs.index_job
     if "analysis" in wanted:
         queues[_required(cfg.sqs_analysis_request_url, "SQS_ANALYSIS_REQUEST_URL")] = jobs.analysis_job
+    if len(queues) != len(wanted):
+        raise ValueError("색인·분석 요청 큐 URL은 서로 달라야 합니다.")
     return queues
+
+
+def queue_concurrency_from(cfg) -> dict[str, int]:
+    queues = queues_from(cfg)
+    limits = {url: (cfg.worker_index_concurrency if parser is jobs.index_job
+                    else cfg.worker_analysis_concurrency) for url, parser in queues.items()}
+    if any(limit < 1 for limit in limits.values()) or sum(limits.values()) > cfg.worker_concurrency:
+        raise ValueError("선택한 큐별 동시 처리 수는 양수이며 합계가 WORKER_CONCURRENCY 이하여야 합니다.")
+    return limits
 
 
 def _required(value: str, name: str) -> str:
@@ -46,6 +59,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         queues = queues_from(settings)
+        queue_concurrency = queue_concurrency_from(settings)
     except ValueError as e:
         log.error("워커 설정 오류: %s", e)
         return 2
@@ -64,7 +78,9 @@ def main() -> int:
         settings.project_context_enabled,
         resolved_role_models(settings),
     )
+    log.info("큐별 전용 슬롯: %s (전체 상한=%d)", queue_concurrency, settings.worker_concurrency)
     worker = Worker(build_sqs_client(settings), queues, concurrency=settings.worker_concurrency,
+                    queue_concurrency=queue_concurrency,
                     visibility_sec=settings.worker_visibility_sec, max_receive_count=settings.worker_max_receive_count)
 
     def shutdown(signum, _frame):
