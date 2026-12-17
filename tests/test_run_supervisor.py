@@ -1704,3 +1704,28 @@ def test_quote_target_unknown_holds_instead_of_duplicate_question_error(setup):
     ]), draft).step("run-1")
     assert resumed["status"] == "waiting"
     assert "모름" in resumed["reason"]
+
+
+def test_gate_deferred_items_only_wait_saves_hold_so_recovery_stops(setup, monkeypatch):
+    # #205: 막힌 항목만 남아 대기로 끝날 때 보류 사유를 저장하지 않으면 실행이 RUNNING으로 남아
+    # 백엔드 복구 작업이 30초마다 같은 대기를 다시 요청한다.
+    from app.core.config import settings
+    from app.orchestration.run_coordination import Assumption, SaveCoordination
+    monkeypatch.setattr(settings, "supervisor_clarification_gate_enabled", True)
+    state = setup[0]
+    runtime(setup).step("run-1")                                     # Agent 1 항목 추출
+    run = state.get_coordinated_run("run-1")
+    a1 = state.get_result("run-1", run.state.agents["agent1"].current_result_id).result_payload
+    item_ids = [i["item_id"] for i in a1["items"]]
+    coord = run.coordination.model_copy(deep=True)
+    coord.assumptions.append(Assumption(slot="gate:DEFER:item:write_permission", item_ids=item_ids, stage="agent3",
+                                        kind="unasked", text="공용 연결의 쓰기 권한과 실행 주체"))
+    state.save_coordination(SaveCoordination(run_id="run-1", expected_state_revision=run.state.state_revision,
+                                             operation_id="seed-defer", state=coord))
+
+    held = runtime(setup).step("run-1")
+    saved = state.get_coordinated_run("run-1")
+    assert held["status"] == "waiting"
+    assert saved.coordination.hold_reason == held["reason"]
+    assert "공용 연결의 쓰기 권한과 실행 주체" in held["reason"]
+    assert not setup[2].calls                                          # 감독 모델을 부르지 않는다
