@@ -45,7 +45,7 @@ Agent1Input
 item_type(무엇에 관한 항목인지)과 intent(고객이 원하는 행위)는 서로 독립이다 (#183, v5).
 
 - item_type: `function`(기능·화면·데이터·품질), `deadline`(일정), `constraint`(진행·결과물·회신 조건), `dependency`(고객·외부 선행 사항)
-- intent: `change_request`, `confirmation`, `defect`, `issue_report`, `status_check`, `estimate_request`, `estimate_only`, `inform`(알림)
+- intent: `change_request`, `confirmation`, `defect`, `issue_report`, `status_check`, `estimate_request`, `estimate_only`, `inform`(알림), `schedule`(회의·미팅 일정 조율, deadline 항목, 회신 필요·범위 판정 대상 아님, #208 v6)
 - 범위 판정 대상: `item_type=function` 이면서 intent가 `change_request`·`confirmation`·`defect`·`issue_report` (`schema.is_scope_target`)
 - 옛 값 `question`(item_type)·`constraint`(intent)는 입력으로만 받는다.
 - 출력 호환: `AGENT1_LEGACY_ITEM_TYPES=true`(기본)이면 기능 확인·견적·알림 항목은 `question`, 일정·조건·의존 항목 intent는 `constraint`로 내보낸다. 백엔드가 intent를 저장하면 `false`로 바꾼다.
@@ -72,7 +72,8 @@ Agent 1 프롬프트는 파일로 별도 관리된다.
 - [a1-draft-v0.txt](../../app/agents/agent1/prompts/a1-draft-v0.txt): 기존 기본 프롬프트 보존용
 - [a1-draft-v1.txt](../../app/agents/agent1/prompts/a1-draft-v1.txt): 기능 강화 프롬프트
 - [a1-draft-v2.txt](../../app/agents/agent1/prompts/a1-draft-v2.txt): v1 + 분석 결과물 형식 지시(공수 산정·협의 문서 작성 요청)를 기능 요청이 아닌 constraint로 보존하는 규칙(14번)
-- [a1-draft-v5.txt](../../app/agents/agent1/prompts/a1-draft-v5.txt): v4 + item_type·intent 두 축 정의. 확인 항목은 대상 유형 유지(기능 확인 = function/confirmation), 견적은 function/estimate_request, 결과물 형식은 constraint/inform, 제공 주체 확인은 dependency/confirmation. 기본값
+- [a1-draft-v5.txt](../../app/agents/agent1/prompts/a1-draft-v5.txt): v4 + item_type·intent 두 축 정의. 확인 항목은 대상 유형 유지(기능 확인 = function/confirmation), 견적은 function/estimate_request, 결과물 형식은 constraint/inform, 제공 주체 확인은 dependency/confirmation
+- [a1-draft-v6.txt](../../app/agents/agent1/prompts/a1-draft-v6.txt): v5 + `schedule` intent(회의 일정 조율 → deadline/schedule, 산출물 일정은 제외), 회신 필요한 일정 조율은 items=[]로 두지 않음 (#208). 기본값
 - [a1-draft-v3.txt](../../app/agents/agent1/prompts/a1-draft-v3.txt): v2 + 항목 text `[상위 기능] — [세부 대상·조건]` 명사구 통일, 같은 대상 통합, 유지 요청은 confirmation, 고객 미결 쟁점(제공 주체·포함 여부)만 확인 항목, quotes 원문 복사 강화. 비교 실험: [prompt-experiment-v2-v3.md](prompt-experiment-v2-v3.md)
 
 개별 호출과 오케스트레이션(RunSupervisorRuntime)은 같은 Agent 1과 같은 프롬프트를 쓴다. 경로별 프롬프트 덧붙이기는 하지 않는다.

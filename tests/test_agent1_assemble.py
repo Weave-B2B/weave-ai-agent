@@ -665,3 +665,35 @@ def test_agent1_v5_prompt_keeps_policy_a_for_price_inquiries_about_changes() -> 
     assert "승인·진행 요청이 아니어도 그 변경 대상을 function/change_request로" in v5
     assert "변경의 가격 문의에는 쓰지 않는다" in v5
     assert "constraint 항목(intent=inform)" in v5
+
+
+def test_agent1_v6_prompt_adds_schedule_intent_for_meeting_coordination() -> None:
+    """#208: 회신이 필요한 회의 일정 조율은 deadline/schedule 항목, 산출물 일정은 schedule이 아니다."""
+    from app.agents.agent1.prompts import DEFAULT_PROMPT_VERSION, load_prompt
+    v6 = load_prompt("a1-draft-v6")
+    assert DEFAULT_PROMPT_VERSION == "a1-draft-v6"
+    assert "  - schedule: 회의·미팅·방문·보고·검수 일정" in v6
+    assert "산출물 일정은 schedule이 아니다" in v6
+    assert "회신이 필요한 회의·미팅 일정 조율은 요청이다" in v6
+    assert "요청이 아닌 메일(인사·일정 공유)은 items=[]" not in v6
+
+
+def test_schedule_item_keeps_text_and_drops_change_kind() -> None:
+    source = "월말 보고 회의를 수요일 10시에 하려는데 참석 가능하신지 회신 부탁드립니다."
+    draft = Agent1Draft(items=[DraftItem(item_type="deadline", intent="schedule",
+                                         text="월말 보고 회의 — 수요일 10시 참석 가능 여부",
+                                         quotes=[source], change_kind="feature_add")])
+    out, report = assemble(_input(source), draft, feature_search=None)
+    item = out.items[0]
+    assert (item.item_type, item.intent) == ("deadline", "schedule")
+    assert item.text == "월말 보고 회의 — 수요일 10시 참석 가능 여부"   # 월말 마감 계산으로 바꾸지 않음
+    assert item.change_kind is None and report.warnings
+
+
+def test_schedule_item_is_not_scope_target_or_confirmation() -> None:
+    from schema.schemas import is_scope_target
+    source = "다음 주 회의 일정 확인해 주세요."
+    draft = Agent1Draft(items=[_item("정기 회의 — 다음 주 일정 확인", source, item_type="deadline", intent="schedule")])
+    out, _ = assemble(_input(source), draft, feature_search=None)
+    assert out.items[0].intent == "schedule"   # 확인 표현이 있어도 confirmation으로 바꾸지 않음
+    assert not is_scope_target(out.items[0])

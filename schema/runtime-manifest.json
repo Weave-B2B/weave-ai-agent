@@ -1,8 +1,8 @@
 {
-  "recorded_at": "2026-12-16",
+  "recorded_at": "2026-12-17",
   "schema_path": "schema/schemas.py",
   "schema_version": "0.3.0",
-  "schema_sha256": "ef6d27407292da2a3a89c437c5c935c649adf38099b0720241cbfe5ca4e94f03",
+  "schema_sha256": "0795fce52ab2e2981ffe6757140fe5814368ceedf642ecd40884ade52de9974f",
   "source_commit": "aff0a109f08a94e949f48f11c94e96a9ced34040",
   "dataset_baseline": {
     "manifest_path": "eval/dataset/manifest.json",
@@ -61,6 +61,10 @@
     {
       "commit": "fix/#183-agent1-intent",
       "summary": "Intent에 inform 추가, Agent1 초안용 DraftItemType·DraftIntent(question·constraint 제외)와 범위 판정 대상 규칙 is_scope_target 추가 (기존 값은 입력 호환으로 유지)"
+    },
+    {
+      "commit": "feat/#208",
+      "summary": "Intent·DraftIntent에 schedule 추가 (회의·미팅 일정 조율, 회신 필요·범위 판정 대상 아님, 기존 값 변경 없음)"
     }
   ]
 }

@@ -41,11 +41,12 @@
 ### 🗒 체크리스트
 
 **전제**
-- [ ] 🔥 항목 intent(+change_kind) `request_item` 저장, msa `ScopeAnalysisInputBuilder` 하드코딩 제거
+- [x] 항목 intent `request_item` 저장 — msa에서 이미 완료 (`RequestItem.intent`, `ScopeAnalysisInputBuilder`가 저장 값 사용)
 
 **ai-agent**
-- [ ] 🔥 `mail_intent`: `SCHEDULE` 추가(OTHER에서 회의·일정 안내 분리), 프롬프트 기준을 "답장·처리가 필요한가"로 변경
-- [ ] 🔥 Agent1: `schedule` intent 추가 (`schema/schemas.py` Intent·DraftIntent, 프롬프트 새 버전)
+- [x] 🔥 `mail_intent`: `SCHEDULE` 추가(OTHER에서 회의·일정 안내 분리), 프롬프트 기준을 "답장·처리가 필요한가"로 변경
+- [x] 🔥 Agent1: `schedule` intent 추가 (`schema/schemas.py` Intent·DraftIntent, 프롬프트 `a1-draft-v6` 기본값)
+- [ ] 🔥 schedule 항목을 Agent2·Agent3 constraints에서 제외 (지금은 deadline이라 조건으로 넘어감, todos 작업 때 함께)
 - [ ] 🔥 `build_todos(state)` 작성 (orchestration), supervisor `step()`의 대상 계산을 이 함수로 교체
 - [ ] 🔥 실행 상태 조회 응답에 `todos` 포함 (`run-supervisor-integration-contract.md` 갱신)
 - [ ] 🔥 status_check·schedule 항목 → PM 답변 요청(needs) 생성
@@ -54,12 +55,17 @@
 
 **msa (change-service)**
 - [ ] 🔥 `applyIntake`: INQUIRY·SCHEDULE은 DISMISSED 하지 않음
+- [ ] 🔥 `ItemIntents.PATTERN`에 `schedule` 추가 (없으면 항목 저장 검증 실패)
 - [ ] 🔥 CR 목록·통계의 "변경요청" 집계는 intake_intent·항목 intent로 필터
 - [ ] 발송 API(`ChangeRequestMailService.sendReply`)는 재사용. 발송 전 todos 미완료 시 거부(PM 제외 표시 예외)
 
 **frontend**
 - [ ] 🔥 할일 목록 표시 (완료/남음/PM 제외)
 - [ ] 🔥 메일 버튼 조건: agent3 COMPLETED → todos 완료 또는 PM 제외
+- [ ] `INTAKE_NOUN`에 SCHEDULE 라벨, 항목 intent 라벨에 schedule 추가
+
+**infra**
+- [ ] `AGENT1_PROMPT_VERSION`을 `a1-draft-v6`로 (compose.local·compose.local-msa·k8s dev config.env가 v5 고정)
 
 ### 결정 사항
 - 답장은 하나로 합침
