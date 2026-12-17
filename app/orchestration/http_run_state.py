@@ -29,11 +29,14 @@ class RunRequestRejected(RunStateError):
 
 
 class RunCalculationConfirmationRequired(RunRequestRejected):
-    """Final review requires a confirmed calculation policy and expenses."""
+    """Final review requires the cost of separate items to be entered."""
     code = "ESTIMATE_CALCULATION_CONFIRMATION_REQUIRED"
 
 
-_LEGACY_CALCULATION_CONFIRMATION_MESSAGE = "계산 입력 오류: 계산 정책과 경비를 확정한 후 승인해주세요."
+# Older backends sent this rejection as GLOBAL_INVALID_INPUT; both wordings are recognised
+# while the backend message moves from "calculation policy and expenses" to "unentered cost".
+_LEGACY_CALCULATION_CONFIRMATION_MESSAGES = frozenset({
+    "계산 입력 오류: 별도 항목의 원가를 입력한 후 승인해주세요.", "계산 입력 오류: 계산 정책과 경비를 확정한 후 승인해주세요."})
 
 
 class HttpRunStateClient:
@@ -178,7 +181,7 @@ def _map_error(resp: httpx.Response, run_id: Optional[str]) -> RunStateError:
         return RunAccessDenied(message or f"Backend 접근 거부 {status}", run_id=run_id)
     if status == 400 and (
         code == RunCalculationConfirmationRequired.code
-        or (code == "GLOBAL_INVALID_INPUT" and message == _LEGACY_CALCULATION_CONFIRMATION_MESSAGE)
+        or (code == "GLOBAL_INVALID_INPUT" and message in _LEGACY_CALCULATION_CONFIRMATION_MESSAGES)
     ):
         return RunCalculationConfirmationRequired(message, run_id=run_id)
     if status in (400, 413, 422):

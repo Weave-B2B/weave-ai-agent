@@ -111,5 +111,5 @@ class FixtureCalcClient:
         if body.get("current", True) and p["policy_hash"] != self.policy_hash():
             raise ToolInputError("계산 정책이 변경되었습니다. 재계산해주세요.")
         if (body.get("require_confirmed") or "cost:NOT_ENTERED" in p.get("provisional_reasons", [])) and p.get("provisional", True):
-            raise ToolInputError("계산 정책과 경비를 확정한 후 승인해주세요.")
+            raise ToolInputError("별도 항목의 원가를 입력한 후 승인해주세요.")
         return {"valid": True, "snapshot_id": p["snapshot_id"]}
