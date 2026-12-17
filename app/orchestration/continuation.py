@@ -17,7 +17,9 @@ from pydantic.alias_generators import to_camel
 
 from app.agents.base import AgentFailure
 from app.core.event_log import emit_event, error_payload, event_context
-from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
+from app.orchestration.run_state import (
+    InvalidStateTransition, ResultNotFound, RunCancelled, RunInputNotFound, RunNotFound, StateRevisionConflict,
+)
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +89,15 @@ def continue_run(req: OrchestrationRequest, *, defer_running: bool = False) -> s
         except RunCancelled as exc:
             # 변경 요청이 휴지통으로 옮겨져 Backend가 실행을 멈췄다. 이어 갈 일이 없으므로 조용히 끝낸다
             log.info("변경 요청이 삭제되어 실행을 끝냄 run=%s", req.run_id)
+            emit_event("job", {"phase": "continuation", "outcome": "cancelled", **error_payload(exc)})
+            return "cancelled"
+        except (RunInputNotFound, ResultNotFound):
+            raise
+        except RunNotFound as exc:
+            if getattr(exc, "code", None) != "RUN_NOT_FOUND":
+                raise
+            # 변경 요청이 완전히 삭제되었거나 존재하지 않는 Run이다. 재시도나 DLQ 없이 조용히 끝낸다
+            log.info("존재하지 않거나 완전히 삭제된 Run이라 실행을 끝냄 run=%s", req.run_id)
             emit_event("job", {"phase": "continuation", "outcome": "cancelled", **error_payload(exc)})
             return "cancelled"
         except InvalidStateTransition as exc:
