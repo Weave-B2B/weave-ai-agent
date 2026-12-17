@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from typing import Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -28,6 +29,14 @@ class MailIntentInput(_Camel):
     body: str = Field(min_length=1)
     sender: str = ""
     thread_summary: Optional[str] = None  # 같은 스레드 이전 메일 요약 (회신 재분류용)
+
+
+class CompanyMailInput(MailIntentInput):
+    """Resolved by change-service from authenticated membership and project ownership."""
+    model_config = ConfigDict(extra="forbid")
+    company_id: UUID
+    project_id: str
+    policy_mode: Literal["PROJECT", "ALLOW", "BLOCK"]
 
 
 class MailIntentJudgment(BaseModel):
@@ -83,3 +92,8 @@ def classify(inp: MailIntentInput, llm, *, min_confidence: float, max_body_chars
     j = result.parsed
     return MailIntentOutput(intent=j.intent, confidence=j.confidence, reason=j.reason.strip(),
                             review_required=j.confidence < min_confidence, model=result.label)
+
+
+class CompanyMailOutput(MailIntentOutput):
+    # Never expose this copy on the legacy route or in the model's judgment schema.
+    masked_body: Optional[str] = Field(default=None, repr=False)

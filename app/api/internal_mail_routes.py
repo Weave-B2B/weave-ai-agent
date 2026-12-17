@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from app.agents.base import AgentFailure
 from app.agents.mail_dlp import MailHold
-from app.agents.mail_intent import MailIntentInput, MailIntentOutput, classify
+from app.agents.mail_intent import CompanyMailInput, CompanyMailOutput, MailIntentInput, MailIntentOutput, classify
 from app.api.internal_analysis_routes import _require_token
 from app.core.config import settings
 from app.integrations.mail_ner import NerUnavailable
@@ -56,6 +56,21 @@ def classify_mail(inp: MailIntentInput, x_internal_token: Optional[str] = Header
             raise HTTPException(503, "MAIL_CLASSIFICATION_CONFIG_ERROR") from None
         except (AgentFailure, ValidationError):
             raise HTTPException(502, "MAIL_CLASSIFICATION_UNAVAILABLE") from None
+    return _protected(inp)
+
+
+@router.post("/mail-intents/company-policy", response_model=CompanyMailOutput, response_model_by_alias=True)
+def classify_company_mail(inp: CompanyMailInput, x_internal_token: Optional[str] = Header(None)):
+    _require_token(x_internal_token)
+    # Never route a tenant permission through the legacy unprotected demo path.
+    if inp.policy_mode == "BLOCK" or not settings.dlp_enabled:
+        reason = "COMPANY_POLICY_BLOCKED" if inp.policy_mode == "BLOCK" else "DLP_REQUIRED"
+        return CompanyMailOutput(intent="OTHER", confidence=0, reason=reason,
+                                review_required=True, model="mail-dlp", masking_status="HELD")
+    return _protected(inp)
+
+
+def _protected(inp: MailIntentInput) -> MailIntentOutput:
     try:
         return classify_protected(inp, settings)
     except MailHold as exc:
@@ -66,5 +81,5 @@ def classify_mail(inp: MailIntentInput, x_internal_token: Optional[str] = Header
         reason = "MAIL_CLASSIFICATION_UNAVAILABLE"
     masking_status = ("UNKNOWN" if reason in {"OUTPUT_INVALID", "MAIL_CLASSIFICATION_UNAVAILABLE"}
                       else "HELD")
-    return MailIntentOutput(intent="OTHER", confidence=0, reason=reason,
+    return CompanyMailOutput(intent="OTHER", confidence=0, reason=reason,
                             review_required=True, model="mail-dlp", masking_status=masking_status)
