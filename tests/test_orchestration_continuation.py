@@ -7,9 +7,13 @@ from fastapi.testclient import TestClient
 
 from app.agents.base import AgentFailure
 from schema.schemas import AgentError
+from app.core import event_log
 from app.core.config import settings
 from app.orchestration import continuation, services
-from app.orchestration.run_state import InvalidStateTransition, RunCancelled, StateRevisionConflict
+from app.orchestration.run_state import (
+    InvalidStateTransition, ResultNotFound, RunCancelled, RunInputNotFound, RunNotFound, StatePersistenceError,
+    StateRevisionConflict,
+)
 from app.worker import jobs
 from app.worker.runner import Unprocessable, Worker
 
@@ -52,11 +56,104 @@ def test_continue_run_runs_until_wait_point_as_the_actor(runtime):
 @pytest.mark.parametrize("error,status", [
     (InvalidStateTransition("done", run_id="run-1"), "invalid_state"),
     (RunCancelled("deleted", run_id="run-1"), "cancelled"),
+    (RunNotFound("run not found", run_id="run-1"), "cancelled"),
 ])
 def test_repeat_safe_failures_end_without_retry(runtime, error, status):
     runtime["runtime"] = FakeRuntime(error=error)
     assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == status
+    assert runtime["runtime"].calls == [("run-1", 7)]
     assert runtime["closed"] == 1
+
+
+def test_run_not_found_logs_reason_and_deletes_sqs_message_without_dlq(runtime, caplog, monkeypatch):
+    monkeypatch.setattr(settings, "event_log_enabled", False)
+    runtime["runtime"] = FakeRuntime(error=RunNotFound("Run을 찾을 수 없습니다: run-1", run_id="run-1"))
+
+    class Sqs:
+        def __init__(self):
+            self.deleted = []
+            self.visibility = []
+
+        def delete_message(self, QueueUrl, ReceiptHandle):
+            self.deleted.append(ReceiptHandle)
+
+        def change_message_visibility(self, **kw):
+            self.visibility.append(kw)
+
+    client = Sqs()
+    worker = Worker(client, {Q: jobs.analysis_job}, concurrency=1, visibility_sec=60, max_receive_count=3)
+    with caplog.at_level("INFO", logger="app.orchestration.continuation"), event_log.capture_events() as events:
+        worker.handle(Q, {"ReceiptHandle": "r-not-found", "Body": json.dumps(BODY),
+                          "Attributes": {"ApproximateReceiveCount": "1"}})
+
+    assert client.deleted == ["r-not-found"]
+    assert client.visibility == []
+    assert runtime["runtime"].calls == [("run-1", 7)]
+    assert runtime["closed"] == 1
+    assert any("삭제된 Run" in r.getMessage() and "run-1" in r.getMessage() for r in caplog.records)
+    job_events = [e for e in events if e["type"] == "job" and e["data"].get("phase") == "continuation"]
+    assert len(job_events) == 1
+    assert job_events[0]["data"]["outcome"] == "cancelled"
+    assert job_events[0]["data"]["code"] == "RUN_NOT_FOUND"
+    assert job_events[0]["data"]["raw_error_type"] == "RunNotFound"
+
+
+def test_run_not_found_after_revision_conflict_ends_quietly(runtime):
+    class RevisionThenDeletedRuntime(FakeRuntime):
+        def run(self, run_id, *, expected_revision=None):
+            self.calls.append((run_id, expected_revision))
+            if expected_revision is not None:
+                raise StateRevisionConflict("moved", run_id=run_id, expected_revision=expected_revision, actual_revision=8)
+            raise RunNotFound("deleted", run_id=run_id)
+
+    runtime["runtime"] = RevisionThenDeletedRuntime()
+    assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "cancelled"
+    assert runtime["runtime"].calls == [("run-1", 7), ("run-1", None)]
+    assert runtime["closed"] == 1
+
+
+@pytest.mark.parametrize("error", [
+    RunInputNotFound("Run 입력을 찾을 수 없습니다.", run_id="run-1"),
+    ResultNotFound("결과를 찾을 수 없습니다.", run_id="run-1"),
+    StatePersistenceError("Backend 오류 503", run_id="run-1"),
+    TimeoutError("backend timeout"),
+])
+def test_data_not_found_subclasses_and_transient_errors_still_propagate_for_retry(runtime, error):
+    runtime["runtime"] = FakeRuntime(error=error)
+    with pytest.raises(type(error)):
+        continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY))
+    assert runtime["closed"] == 1
+
+
+@pytest.mark.parametrize("error", [
+    RunInputNotFound("Run 입력을 찾을 수 없습니다.", run_id="run-1"),
+    ResultNotFound("결과를 찾을 수 없습니다.", run_id="run-1"),
+])
+def test_data_not_found_subclasses_are_not_deleted_by_worker(runtime, error):
+    runtime["runtime"] = FakeRuntime(error=error)
+
+    class Sqs:
+        def __init__(self):
+            self.deleted = []
+            self.visibility = []
+
+        def delete_message(self, QueueUrl, ReceiptHandle):
+            self.deleted.append(ReceiptHandle)
+
+        def change_message_visibility(self, **kw):
+            self.visibility.append(kw)
+
+    client = Sqs()
+    worker = Worker(client, {Q: jobs.analysis_job}, concurrency=1, visibility_sec=60, max_receive_count=3)
+    worker.handle(Q, {"ReceiptHandle": "r-data-err", "Body": json.dumps(BODY),
+                      "Attributes": {"ApproximateReceiveCount": "1"}})
+    assert client.deleted == []
+    assert len(client.visibility) == 1
+    assert client.visibility[0]["VisibilityTimeout"] == 30
+
+    worker.handle(Q, {"ReceiptHandle": "r-data-err-3", "Body": json.dumps(BODY),
+                      "Attributes": {"ApproximateReceiveCount": "3"}})
+    assert client.deleted == []
 
 
 def test_agent_failure_is_not_retried_by_the_queue(runtime):
