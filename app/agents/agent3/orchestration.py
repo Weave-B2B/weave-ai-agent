@@ -23,7 +23,7 @@ from app.agents.agent3.prompts import effort_standard
 from app.kb.loader import rate_cards
 from app.agents.agent3.workflow import (
     _Request, _hash, _rate_hash, DraftNarrative, WorkflowConflict, EMAIL_TONE_INSTRUCTION,
-    FAKE_EMAIL, narrative_violation,
+    FAKE_EMAIL, INTERNAL_FINANCE_PATTERN, narrative_violation,
 )
 from app.agents.base import AgentFailure
 from app.core.config import settings
@@ -755,7 +755,7 @@ class Agent3Orchestration:
         parts.append("\n※ 위 내용은 고객 협의 전 잠정 검토안입니다. 추가 작업·금액·일정은 양측의 정식 변경합의 전까지 확정되지 않으며, 본 메일 초안은 합의·서명·발송 기록이 아닙니다.")
         return "\n".join(parts)
 
-    _INTERNAL_FINANCE = re.compile(r"원가|마진|내부\s*단가|RC-SYNTH", re.I)
+    _INTERNAL_FINANCE = INTERNAL_FINANCE_PATTERN
     _TRUSTED_LINE = re.compile(r"^\s*(?:· 검토 요지:|검토 사유:|근거 )")
 
     @staticmethod
@@ -780,14 +780,18 @@ class Agent3Orchestration:
         Returns the cleaned body and the source part of each dropped line, never its text.
         """
         upstream = [e.quote for a in s["input"].a2_result.assessments for e in a.evidence if e.verified]
-        upstream += [a.rationale.strip() for a in s["input"].a2_result.assessments]
+        for a in s["input"].a2_result.assessments:
+            rationale = a.rationale.strip()
+            if rationale:
+                upstream.append(rationale)
+                upstream.append(" ".join(re.split(r"(?<=[.!?])\s+", rationale)[:2]))
         upstream = sorted(filter(None, upstream), key=len, reverse=True)
+        masked = body
+        for text in upstream:
+            masked = masked.replace(text, "\n" * text.count("\n"))
         sources = cls._finance_sources(s)
         kept, dropped = [], []
-        for line in body.split("\n"):
-            checked = line
-            for text in upstream:
-                checked = checked.replace(text, "")
+        for line, checked in zip(body.split("\n"), masked.split("\n")):
             if cls._TRUSTED_LINE.match(line) or not cls._INTERNAL_FINANCE.search(checked):
                 kept.append(line)
                 continue
@@ -872,8 +876,7 @@ class Agent3Orchestration:
             if req.kind not in s["documents"]:
                 raise ValueError("generate the document before editing")
             narrative = req.narrative.strip()
-            if narrative.count("[[APPROVED_FACTS]]") != 1 or re.search(
-                r"[\d０-９₩$%]|확정|보장|합의됐|합의되었|발송했|계약 체결|원가|마진", narrative):
+            if narrative_violation(narrative):
                 raise ValueError("keep one facts marker; edit numeric facts through calculation tools")
             documents = copy.deepcopy(s["documents"])
             document = documents[req.kind]

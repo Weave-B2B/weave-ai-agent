@@ -54,3 +54,47 @@ def test_internal_cost_assumption_no_longer_fails_document_generation(a3_payload
 def test_clean_documents_have_no_drop_record(tools, provisional):
     view = documents(tools, tools.estimate_impact(provisional))
     assert "internal_cost_lines_dropped" not in view["documents"]["email"]
+
+
+def test_korean_compound_substrings_and_multiline_rationale_are_kept(tools, provisional):
+    from app.agents.agent3.workflow import FACTS_MARKER, narrative_violation
+    state = _state()
+    state["input"].a2_result.assessments[0].rationale = "첫째 줄\n내부 원가 조건 있음. 둘째 문장. 셋째 문장."
+    body = (
+        "- 회원가입 화면 구현: 2 MD (가정: 기존 지원가능 모듈 활용, 직원관리 포함)\n"
+        "- 1,000원가량 차이\n"
+        "  · 검토 요지: 첫째 줄\n내부 원가 조건 있음. 둘째 문장."
+    )
+    cleaned, dropped = Agent3Orchestration._redact_internal_finance(state, body)
+    assert cleaned == body and dropped == []
+    assert narrative_violation(f"안녕하세요.\n\n{FACTS_MARKER}\n\n회원가입 및 지원가능 여부를 확인해 드리겠습니다.") is None
+
+    provisional.items[0].text = "회원가입 화면에 소셜 로그인을 추가해 주세요."
+    provisional.a2_result.assessments[0].rationale = "첫째 줄\n내부 원가 조건 있음. 둘째 문장. 셋째 문장."
+    view = documents(tools, tools.estimate_impact(provisional))
+    assert "회원가입 화면에 소셜 로그인을 추가해 주세요." in view["documents"]["email"]["body"]
+    assert "internal_cost_lines_dropped" not in view["documents"]["email"]
+
+
+def test_compound_internal_cost_and_margin_leaks_are_still_dropped():
+    body = "- 내부원가: 900,000원\n- 총원가 산정 기준\n- 개발: 1 MD (가정: 마진율 20%)\n- 판매 제안가: 1,000원"
+    cleaned, dropped = Agent3Orchestration._redact_internal_finance(_state(), body)
+    assert cleaned == "- 판매 제안가: 1,000원"
+    assert dropped == ["other", "other", "other"]
+
+
+def test_edit_document_allows_negated_commitment_wording(tools, provisional):
+    from app.agents.agent3.orchestration import EditDocument
+    from app.agents.agent3.workflow import FACTS_MARKER
+    view = documents(tools, tools.estimate_impact(provisional))
+    edited = tools.edit_document(
+        view["session_id"],
+        EditDocument(
+            state_revision=view["state_revision"],
+            kind="email",
+            narrative=f"안녕하세요.\n\n{FACTS_MARKER}\n\n추가 작업은 아직 확정되지 않았습니다.",
+            editor_ref="pm-1",
+            reason="문구 보완",
+        ),
+    )
+    assert "아직 확정되지 않았습니다" in edited["documents"]["email"]["body"]

@@ -89,7 +89,14 @@ FAKE_EMAIL = {"narrative": (
 _SAFE_COMMITMENT = re.compile(
     r"미확정|확정(?:되지|하지|할\s*수\s*없|된\s*것은\s*아[니닙]|은\s*아[니닙]|이\s*아[니닙]|\s*전|되기\s*전|\s*이전|되기\s*이전)"
     r"|보장(?:되지|하지|할\s*수\s*없|된\s*것은\s*아[니닙]|은\s*아[니닙]|이\s*아[니닙])")
-_BANNED_NARRATIVE = re.compile(r"[\d０-９₩$%]|확정|보장|합의됐|합의되었|발송했|계약 체결|원가|마진")
+# Match cost/margin terms only at word boundaries or after known financial prefixes so
+# ordinary Korean words like "회원가입", "지원가능", or "1000원가량" do not false-positive.
+_COST_TERM = (
+    r"(?:(?<![가-힣0-9])|(?:내부|총|실제|예상|추정|고정|변동|직접|간접|제조|표준|단위|개발|운영|인건비|프로젝트)\s*)원가"
+    r"|(?:(?<![가-힣0-9])|(?:내부|총|순|고|저|영업|예상|추정|목표)\s*)마진"
+)
+INTERNAL_FINANCE_PATTERN = re.compile(rf"{_COST_TERM}|내부\s*단가|RC-SYNTH", re.I)
+_BANNED_NARRATIVE = re.compile(rf"[\d０-９₩$%]|확정|보장|합의됐|합의되었|발송했|계약 체결|{_COST_TERM}")
 
 
 def narrative_violation(narrative: str) -> str | None:
@@ -324,7 +331,7 @@ class Agent3Workflow:
             base = _build_draft(s.inp, out, approval["review_id"])
             # Send only the approved sale-facing data. Cost and internal margin are excluded.
             facts = _customer_facts(s.inp, out)
-            if re.search(r"원가|마진|내부\s*단가|RC-SYNTH", facts, re.IGNORECASE):
+            if INTERNAL_FINANCE_PATTERN.search(facts):
                 raise ValueError("고객 전달 내용에 내부 원가 또는 기준표 정보가 포함되어 있습니다. 산정 내용을 확인해 주세요.")
             # The exact numeric facts are inserted by the server, never paraphrased by the model.
             redact_numbers = lambda value: re.sub(r"[0-9０-９]+(?:[.,][0-9０-９]+)*", "[수치 별도 표기]", value)
