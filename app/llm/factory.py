@@ -23,6 +23,47 @@ class LlmConfigError(ValueError):
     """Raised when a selected provider is missing required configuration."""
 
 
+ROLE_MODEL_FIELDS = {
+    "agent1": "agent1_model",
+    "agent2": "agent2_model",
+    "agent3": "agent3_model",
+    "supervisor": "supervisor_model",
+    "clarifier_gate": "clarifier_gate_model",
+    "clarifier_writer": "clarifier_writer_model",
+    "clarifier_search": "clarifier_search_model",
+}
+
+
+def role_model_name(settings: Settings, role: str) -> str:
+    """Return the configured model ID for a role, falling back to the default model."""
+    field = ROLE_MODEL_FIELDS.get(role)
+    override = (getattr(settings, field, "") or "").strip() if field else ""
+    if override:
+        return override
+    if settings.llm_provider == "ollama":
+        return (settings.ollama_model or settings.llm_model or "").strip()
+    if settings.llm_provider == "fake":
+        return (settings.llm_model or "fake").strip()
+    return (settings.llm_model or "").strip()
+
+
+def resolved_role_models(settings: Settings) -> dict[str, str]:
+    """Return the active provider:model label per runtime role for startup/run diagnostics."""
+    return {role: f"{settings.llm_provider}:{role_model_name(settings, role)}" for role in ROLE_MODEL_FIELDS}
+
+
+def build_llm_for_role(settings: Settings, role: str) -> LlmClient:
+    """Build an LLM client with an optional per-role model override."""
+    field = ROLE_MODEL_FIELDS.get(role)
+    override = (getattr(settings, field, "") or "").strip() if field else ""
+    if not override:
+        from app.llm import client as llm_client
+        return llm_client.build_llm(settings)
+    if settings.llm_provider == "ollama":
+        return build_llm(settings.model_copy(update={"ollama_model": override}))
+    return build_llm(settings.model_copy(update={"llm_model": override}))
+
+
 def build_llm(settings: Settings) -> LlmClient:
     """Create the configured provider without silently switching providers."""
     provider = settings.llm_provider

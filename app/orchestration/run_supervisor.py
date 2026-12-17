@@ -4,6 +4,7 @@ No authoritative local session/cache: each step reads committed results. The
 legacy prototype Supervisor remains available until its UI is explicitly moved.
 """
 import logging
+import json
 import threading
 import time
 from uuid import uuid4
@@ -97,6 +98,9 @@ def as_draft(before, after):
 
     대상이 정해진 항목은 영향 산정·문서 초안까지 간다. PM 답변은 재분석 때 반영한다.
     """
+    if settings.supervisor_clarification_gate_enabled:
+        # Gate has already applied server safety constraints and granular blocks.
+        return after.model_copy(deep=True)
     known = {q.question_id for q in before.questions}
     coord = after.model_copy(deep=True)
     # A merged material confirmation can require rerunning an earlier blocking stage.
@@ -123,6 +127,12 @@ def scope_answers(answers, questions):
     범위 판단을 다시 하게 만들지 않는다. 영향 산정의 공수 조건·인력 등급 질문 답변도 범위 판단에는 쓰지 않는다."""
     draft_ids = {q.question_id for q in questions
                  if not q.blocking or (q.slot or q.field).startswith((FIELD_PREFIX, RATE_GRADE_PREFIX))}
+    for q in questions:
+        if q.bindings:
+            draft_ids.discard(q.question_id)
+            for b in q.bindings:
+                if 'agent2' not in b.policy.affected_stages:
+                    draft_ids.add(b.question_id)
     return [a for a in answers if a.question_id not in draft_ids]
 
 
@@ -140,7 +150,7 @@ def answers_with_questions(answers, questions):
     에이전트는 답변을 question_id와 답 문구로만 받으므로, 무엇을 물어 무엇이 답해졌는지 알 수 없어
     같은 정보를 다르게 다시 묻게 된다. 저장된 답변은 그대로 두고 에이전트 입력에만 붙인다.
     """
-    by_id = {q.question_id: q for q in questions}
+    by_id = {qid: q for q in questions for qid in [q.question_id, *(b.question_id for b in q.bindings)]}
     result = []
     # History is retained in storage; only the latest answer per question is model input.
     latest = {a.question_id: a for a in answers}
@@ -152,21 +162,28 @@ def answers_with_questions(answers, questions):
         lines = [f"질문: {q.text}"]
         if q.choices:
             lines.append("선택지: " + " / ".join(q.choices))
+        targets = {i for b in q.bindings if required_target(b.stage, b.slot) for i in b.item_ids}
         if required_target(q.stage, q.slot or q.field):
-            lines.extend(f"대상 확인 항목: {item_id}" for item_id in q.item_ids)
+            targets.update(q.item_ids)
+        lines.extend(f"대상 확인 항목: {item_id}" for item_id in sorted(targets))
         lines.append(f"답: {answer.text}")
         evidence = q.choice_evidence.get(answer.text) or []
         if evidence:
             lines.append("답의 근거: " + ", ".join(e.title or e.ref for e in evidence))
         if q.disposition == "unknown" or " ".join(answer.text.split()).casefold() in UNKNOWN_ANSWERS:
             lines.append("(답변자가 모른다고 답했습니다. 이 정보는 미확정입니다.)")
-        result.append(answer.model_copy(update={"text": "\n".join(lines)}))
+        destinations = list(dict.fromkeys([q.question_id, *(b.question_id for b in q.bindings)]))
+        for qid in destinations:
+            result.append(answer.model_copy(update={"question_id": qid, "text": "\n".join(lines)}))
     return result
 
 class RunSupervisorRuntime:
-    def __init__(self, state, agents, llm, draft_llm):
+    def __init__(self, state, agents, llm, draft_llm, *, gate_llm=None, writer_llm=None, search_llm=None):
         # Agent 1은 개별 호출과 같은 인스턴스·프롬프트를 그대로 쓴다(프롬프트 차이는 버전 파일로만 관리).
         self.state, self.agents, self.llm, self.draft_llm = state, agents, llm, draft_llm
+        self.gate_llm = gate_llm or llm
+        self.writer_llm = writer_llm or llm
+        self.search_llm = search_llm or llm
         self.runner = CoordinatedAgentRunner(state)
 
     def _request(self, cls, run, **kw):
@@ -319,7 +336,61 @@ class RunSupervisorRuntime:
 
         def evidence_context():
             current = run_request()
-            return {"message_text": current.message_text, "doc_titles": baseline_doc_titles(current.context.baseline_id)}
+            context = {"message_text": current.message_text, "doc_titles": baseline_doc_titles(current.context.baseline_id)}
+            if not settings.supervisor_clarification_gate_enabled:
+                return context
+            # Stable domain data only: result IDs/timestamps/call counters must not
+            # create new evidence and reset the repeat guard.
+            fields = {"agent1": ("items", "gaps"), "agent2": ("assessments", "gaps"),
+                      "agent3": ("estimates", "needs", "gaps", "impact_workbook", "pricing", "work_activity")}
+            analyzable_item_ids = sorted(
+                i.item_id for i in (a1.items if a1 else [])
+                if i.item_type not in ("constraint", "deadline", "dependency") and i.intent != "estimate_request"
+            )
+            context.update(analysis_goal="pre_approval_quote", defer_item_questions=defer_targets,
+                analyzable_item_ids=analyzable_item_ids,
+                baseline_id=current.context.baseline_id, verified_sources=[],
+                subject=current.subject, pm_notes=current.pm_notes,
+                thread=[m.model_dump(mode="json") for m in current.thread_context],
+                recorded_assumptions=[a.model_dump(mode="json") for a in run.coordination.assumptions if a.kind in {"resolved", "unknown"}])
+            for role, keys in fields.items():
+                value = outputs.get(role)
+                if value:
+                    context[role] = value.model_dump(mode="json", include=set(keys))
+                    if role == "agent3":
+                        context["information_candidates"] = (value.meta.debug or {}).get("information_candidates", [])
+                        workbook = value.impact_workbook
+                        if workbook:
+                            from app.orchestration.clarification_gate import _hash
+                            context["verified_sources"].append({"ref": "workbook:" + _hash(workbook), "source": "activity",
+                                "system": "workbook", "title": "업로드된 운영 자료(WBS·인력 투입 계획)",
+                                "text": json.dumps(workbook, ensure_ascii=False, default=str), "verified": True})
+                        activity = value.work_activity
+                        if activity:
+                            for issue in activity.issues:
+                                context["verified_sources"].append({"ref": issue.key, "source": "activity", "system": "jira",
+                                    "text": f"{issue.title} · {issue.status} · {issue.description or ''}", "verified": True})
+                            for pr in activity.pull_requests:
+                                context["verified_sources"].append({"ref": pr.ref, "source": "activity", "system": "github",
+                                    "text": f"{pr.title} · {pr.state} · {pr.body or ''}", "verified": True})
+                            for commit in activity.commits:
+                                context["verified_sources"].append({"ref": commit.ref, "source": "activity", "system": "github",
+                                    "text": commit.message, "verified": True})
+                            if activity.unavailable_reason:
+                                context["activity_lookup"] = {"status": "error", "reason": activity.unavailable_reason}
+            for assessment in (outputs["agent2"].assessments if outputs.get("agent2") else []):
+                for evidence in assessment.evidence:
+                    if evidence.verified is True:
+                        context["verified_sources"].append({"ref": f"{evidence.doc_id}:{evidence.section_id}",
+                            "source": "contract", "text": evidence.quote, "verified": True})
+            if settings.project_context_enabled:
+                from app.orchestration.project_context import build_project_context, context_for, related_to_request
+                snapshot = build_project_context(current.context.project_id, current.context.baseline_id)
+                requested = [i.model_dump(mode="json") for i in (outputs["agent1"].items if outputs.get("agent1") else [])]
+                context["project_context"] = context_for(snapshot, requested_items=requested,
+                    activity=[s for s in context["verified_sources"] if s["source"] == "activity"],
+                    related=related_to_request(snapshot, requested))
+            return context
 
         def search(query):
             from app.tools.doc_tools import search_docs
@@ -337,7 +408,14 @@ class RunSupervisorRuntime:
         if (not defer_targets and run.state.agents["agent1"].status == "COMPLETED"
                 and not run.state.agents["agent1"].stale):
             gaps.extend(target_gaps(a1))
-        coord = Clarifier(self.llm, search=search, activity=activity).reconcile(
+        coord = Clarifier(
+            self.llm,
+            search=search,
+            activity=activity,
+            gate_llm=self.gate_llm,
+            writer_llm=self.writer_llm,
+            search_llm=self.search_llm,
+        ).reconcile(
             run.coordination.model_copy(deep=True), gaps,
             item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         if settings.supervisor_draft_mode:
@@ -348,8 +426,6 @@ class RunSupervisorRuntime:
             if coord.hold_reason in ("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요.",
                                      "추가 공수에 영향을 주는 조건을 확인한 뒤 AI 재분석을 진행해 주세요."):
                 coord.hold_reason = None
-        if coord == run.coordination:
-            return run
         fresh = self.state.get_coordinated_run(run.state.run_id)
         if fresh.state.state_revision != run.state.state_revision:
             # 질문 작성 모델 호출은 호출 횟수를 기록하며 revision을 올린다. 그 외 변경이 있으면 충돌로 본다.
@@ -357,8 +433,14 @@ class RunSupervisorRuntime:
                                    r.coordination.assumptions, r.coordination.quote_links, r.coordination.hold_reason]
             if signature(fresh) != signature(run):
                 raise StateRevisionConflict("질문 정리 중 실행 상태가 변경되었습니다.", run_id=run.state.run_id)
+        if coord == run.coordination:
+            # 모델을 불렀지만 바뀐 내용이 없으면 호출 기록이 반영된 최신 상태를 돌려준다.
+            # 호출 전 상태를 돌려주면 다음 저장이 낡은 revision으로 충돌한다 (CL-DEV-017 policy_only).
+            return fresh
+        if fresh.state.state_revision != run.state.state_revision:
             merged = fresh.coordination.model_copy(deep=True)
             merged.questions, merged.assumptions, merged.hold_reason = coord.questions, coord.assumptions, coord.hold_reason
+            merged.research_attempts = coord.research_attempts
             run, coord = fresh, merged
         return self._save(run, coord)
 
@@ -441,25 +523,42 @@ class RunSupervisorRuntime:
         blocked = blocked_target_ids(a1)
         # "Unknown" does not identify the deferred target and must not invalidate
         # the independent scope/estimate already completed for clear items.
-        unknown_targets = {q.question_id for q in run.coordination.questions
-                           if required_target(q.stage, q.slot or q.field) and
+        unknown_targets = {qid for q in run.coordination.questions
+                           if (required_target(q.stage, q.slot or q.field)
+                               or any(required_target(b.stage, b.slot) for b in q.bindings)) and
                            (q.disposition == "unknown" or
-                            " ".join((q.answer or "").split()).casefold() in UNKNOWN_ANSWERS)}
+                            " ".join((q.answer or "").split()).casefold() in UNKNOWN_ANSWERS)
+                           for qid in [q.question_id, *(b.question_id for b in q.bindings)]}
         if blocked and unknown_targets:
             inp = inp.model_copy(update={"answers": [a for a in inp.answers if a.question_id not in unknown_targets]})
         safe_a1 = analyzable_output(a1)
+        if settings.supervisor_clarification_gate_enabled:
+            from app.orchestration.clarification_gate import blocked_items
+            blocked |= blocked_items(run.coordination)
+            safe_a1 = safe_a1.model_copy(update={"items": [i for i in safe_a1.items if i.item_id not in blocked]}, deep=True)
         items = [i for i in safe_a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
         constraints = [i for i in safe_a1.items if i not in items]
 
         def wait_for_targets():
             waiting = (self._clarify(run, outputs) if settings.supervisor_clarifier_enabled
                        else self._questions(run, outputs))
+            from app.orchestration.clarification_gate import blocked_items
+            still_blocked = blocked_target_ids(a1) | (blocked_items(waiting.coordination)
+                if settings.supervisor_clarification_gate_enabled else set())
+            if (settings.supervisor_clarification_gate_enabled and not still_blocked
+                    and waiting.state.status == 'RUNNING' and not waiting.coordination.hold_reason
+                    and not any(q.blocking and q.status == 'open' for q in waiting.coordination.questions)):
+                # Final clarification can resolve/defer differently from the earlier
+                # pass. Do not leave a run waiting on the now-obsolete blocked set.
+                return {'status': 'ready', 'action': None, 'run': waiting,
+                        'reason': '확인 상태가 해소되어 가능한 분석을 계속합니다.'}
             return {"status": "waiting_input" if waiting.state.status == "WAITING_INPUT" else "waiting",
                     "reason": waiting.coordination.hold_reason or
                               "어떤 화면·기능인지 알려주시면 이 항목을 분석할게요. 확인 전에는 산정에 포함하지 않아요.",
                     "run": waiting}
 
-        if blocked and not items:
+        remaining_work = [i for i in items if i.intent != "estimate_request"]
+        if blocked and not remaining_work:
             if run.state.agents["agent1"].stale:
                 return self._execute(run, "analyze_request", lambda: self._analyze(inp))
             return wait_for_targets()
@@ -501,6 +600,10 @@ class RunSupervisorRuntime:
         if a3_current and a3.documents and blocked:
             return wait_for_targets()
         if a3_current and a3.documents:
+            if settings.supervisor_clarification_gate_enabled:
+                from app.orchestration.clarification_gate import finalization_pending, FINAL_HOLD
+                if finalization_pending(run.coordination):
+                    return _hold_draft(FINAL_HOLD)
             grade_pending = has_unresolved_effort_questions(a3, RATE_GRADE_PREFIX)
             if grade_pending or has_unresolved_effort_questions(a3):
                 return _hold_draft("투입 인력 등급을 확인한 뒤 AI 재분석을 진행해 주세요." if grade_pending else
@@ -543,6 +646,7 @@ class RunSupervisorRuntime:
         targets = {i.item_id for i in items if i.intent == "change_request" or
                    (i.intent == "confirmation" and (i.conditional_followup or i.item_id in conditional_ids))}
         targets.update(i for linked in run.coordination.quote_links.values() for i in linked)
+        targets -= blocked
         allowed = {"hold"}
         if not a1_current:
             allowed.add("analyze_request")
@@ -556,6 +660,23 @@ class RunSupervisorRuntime:
                     allowed.add("estimate_impact") if targets else allowed.add("draft_documents")
                 elif settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs):
                     allowed.add("draft_documents")
+        if settings.clarification_policy_v2_enabled:
+            from app.orchestration.clarification_gate import _hash as policy_hash
+            # A committed result with identical inputs is not new investigation.
+            # Persist the exact semantic state when selecting a worker; suppress
+            # only repeats, not a result made stale by new answers or baseline.
+            action_state = {"input": inp.model_dump(mode="json"), "rate": original.rate_card_id,
+                "calculation_revision": original.calculation_context_revision,
+                "scope": a2.model_dump(mode="json", exclude={"meta"}) if a2 else None,
+                "impact": a3.model_dump(mode="json", exclude={"meta", "documents", "source"}) if a3 else None,
+                "judgments": run.coordination.pm_judgments, "links": run.coordination.quote_links}
+            action_keys = {action: "action-" + policy_hash([action, action_state])
+                           for action in allowed if action != "hold"}
+            allowed -= {action for action, key in action_keys.items() if run.coordination.research_attempts.get(key)}
+            if allowed == {"hold"}:
+                coord = run.coordination.model_copy(deep=True)
+                coord.hold_reason = "새 정보나 실행 가능한 상태 변화가 없어 재호출을 보류합니다."
+                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
         if not a2 and not scope_ids:
             return self._execute(run, "assess_scope", lambda: Agent2RunOutput(
                 context=inp.context, status="READY_FOR_REVIEW", assessments=[]))
@@ -590,8 +711,11 @@ class RunSupervisorRuntime:
                 choice = Decision(action="estimate_impact", args={"item_ids": sorted(targets)},
                     reason="범위 검토 및 견적 연결이 완료되어 영향 산정을 진행합니다.")
             elif allowed == {"hold", "draft_documents"}:
-                choice = Decision(action="draft_documents", args={"item_ids": sorted(ids), "kind": "bundle" if a3 and a3.estimates else "scope_reply"},
-                    reason="산정이 완료되어 고객 전달 문서 초안을 작성합니다.")
+                from app.orchestration.decision import agent3_document_kind
+                kind = agent3_document_kind(a3, policy=settings.clarification_policy_v2_enabled)
+                choice = Decision(action="draft_documents", args={"item_ids": sorted(ids), "kind": kind},
+                    reason="산정이 완료되어 고객 전달 문서 초안을 작성합니다." if kind == "bundle"
+                    else "산정 불가·미확정 범위와 사유를 알리는 초안을 작성합니다.")
             else:
                 emit_event(
                     "decision",
@@ -627,6 +751,10 @@ class RunSupervisorRuntime:
         if signature(fresh) != signature(run):
             raise StateRevisionConflict("총괄 판단 중 실행 상태가 변경되었습니다.", run_id=run_id)
         run, coord = fresh, fresh.coordination.model_copy(deep=True)
+        if settings.clarification_policy_v2_enabled and choice.action in action_keys:
+            coord.research_attempts[action_keys[choice.action]] = 1
+            run = self._save(run, coord)
+            coord = run.coordination.model_copy(deep=True)
         if choice.action == "hold":
             coord.hold_reason = choice.reason
             return {"status": "waiting", "reason": choice.reason, "run": self._save(run, coord)}
@@ -742,8 +870,10 @@ class RunSupervisorRuntime:
         return ensure_target_questions(inp, output)
 
     def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None,
-                      conditional_item_ids=()):
+                      conditional_item_ids=(), blocked_ids=()):
         a1 = analyzable_output(a1)
+        if blocked_ids:
+            a1 = a1.model_copy(update={"items": [i for i in a1.items if i.item_id not in set(blocked_ids)]}, deep=True)
         items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
         constraints = [i for i in a1.items if i not in items]
         ids = {i.item_id for i in items}
@@ -789,14 +919,19 @@ class RunSupervisorRuntime:
         return ActivityProbe(self.llm, WorkActivityTools(source)).run(targets)
 
     def _impact(self, run, inp, rate, a1, a2, old, items, constraints, choice):
-        if set(choice.args.get("item_ids", [])) & blocked_target_ids(a1):
+        blocked = blocked_target_ids(a1)
+        if settings.supervisor_clarification_gate_enabled:
+            from app.orchestration.clarification_gate import blocked_items
+            blocked |= blocked_items(run.coordination)
+        if set(choice.args.get("item_ids", [])) & blocked:
             raise InvalidStateTransition("대상이 확인되지 않은 항목은 산정할 수 없습니다.", run_id=run.state.run_id)
         tools = Agent3Orchestration(self.agents.agent3, draft_llm=self.draft_llm)
         run_inputs = self.state.get_inputs(run.state.run_id)
         current = self._agent3_input(inp, a1, a2, rate, run.coordination.quote_links,
                                      run.state.agents["agent1"].current_result_id, run_inputs.calculation_context,
                                      pm_judgments=run.coordination.pm_judgments,
-                                     conditional_item_ids=run.coordination.conditional_item_ids)
+                                     conditional_item_ids=run.coordination.conditional_item_ids,
+                                     blocked_ids=blocked)
         # 진행 자료는 처음 산정 때 고정한 스냅샷을 재산정에서도 그대로 쓴다 (조회는 D단계 조사 단계에서 채운다)
         current.work_activity = old.work_activity if old else None
         if current.work_activity is None and choice.action == "estimate_impact":
@@ -849,8 +984,9 @@ class RunSupervisorRuntime:
             if not view:
                 # 재사용할 산정이 없으면(복원 실패 포함) 현재 입력으로 다시 산정한 뒤 문서를 만든다
                 view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
+            from app.orchestration.decision import agent3_document_kind
             view = tools.draft_documents(view["session_id"], DraftDocuments(state_revision=view["state_revision"],
-                kind="bundle" if view["impact"]["estimates"] else "scope_reply"))
+                kind=agent3_document_kind(view["impact"], policy=settings.clarification_policy_v2_enabled)))
         raw = dict(view["impact"])
         raw["needs"], raw["documents"] = view["needs"], view["documents"]
         if any(n["blocking"] for n in view["needs"]):
@@ -886,6 +1022,10 @@ class RunSupervisorRuntime:
 
     @staticmethod
     def _validate_review_pricing(output):
+        if settings.clarification_policy_v2_enabled:
+            from app.orchestration.decision import quote_readiness
+            if quote_readiness(output)["state"] in {"partial", "not_estimable"}:
+                raise InvalidStateTransition("산정 불가 항목이 남아 있어 견적을 확정할 수 없습니다.")
         try:
             validate_output_pricing(output, require_confirmed=settings.calc_require_confirmed_policy)
         except (ToolInputError, BackendCalcError) as err:
@@ -893,6 +1033,10 @@ class RunSupervisorRuntime:
 
     def review(self, request: FinalReviewDecision):
         run = self.state.get_coordinated_run(request.run_id)
+        if request.decision == "approve" and settings.supervisor_clarification_gate_enabled:
+            from app.orchestration.clarification_gate import finalization_pending
+            if finalization_pending(run.coordination):
+                raise InvalidStateTransition("미확정 항목·단가·계약 판단을 먼저 확인해 주세요.", run_id=request.run_id)
         output = self._result(run, "agent3", Agent3RunOutput)
         if request.decision == "approve" and blocked_target_ids(self._result(run, "agent1", Agent1Output)):
             raise InvalidStateTransition("대상이 확인되지 않은 항목이 남아 있습니다.", run_id=request.run_id)

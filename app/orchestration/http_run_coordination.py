@@ -7,13 +7,15 @@ from app.orchestration.run_coordination import CoordinatedRun, ExecutionReceipt,
 
 FEATURE_HEADER = "X-Run-Coordination-Features"
 ANSWER_SUPPLEMENT = "answer-supplement-v1"
+CLARIFICATION_POLICY = "clarification-policy-v1"
+QUESTION_BINDINGS = "question-bindings-v1"
 
 
 class HttpCoordinatedRunStateClient(HttpRunStateClient):
     def __init__(self, *args, coordination_enabled=False, **kwargs):
         super().__init__(*args, **kwargs)
         self._coordination_enabled = coordination_enabled
-        self._headers[FEATURE_HEADER] = ANSWER_SUPPLEMENT
+        self._headers[FEATURE_HEADER] = ANSWER_SUPPLEMENT + "," + CLARIFICATION_POLICY + "," + QUESTION_BINDINGS
 
     def _enabled(self):
         if not self._coordination_enabled:
@@ -51,6 +53,15 @@ class HttpCoordinatedRunStateClient(HttpRunStateClient):
         return self._coordinated_write(req, "executions/unchanged")
 
     def save_coordination(self, req):
+        bindings = any(q.bindings for q in req.state.questions)
+        policy = any(q.policy for q in req.state.questions) or any(a.policy for a in req.state.assumptions)
+        if bindings or policy:
+            self.get_coordinated_run(req.run_id)
+            features = {v.strip() for v in self._response_headers.get(FEATURE_HEADER, "").split(",")}
+            if bindings and QUESTION_BINDINGS not in features:
+                raise RunRequestRejected("Backend does not support lossless question bindings", run_id=req.run_id)
+            if policy and CLARIFICATION_POLICY not in features:
+                raise RunRequestRejected("Backend does not support granular clarification policy", run_id=req.run_id)
         return self._coordinated_write(req, "coordination")
 
     def answer_question(self, req):

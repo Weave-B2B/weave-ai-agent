@@ -51,6 +51,19 @@ def main() -> int:
         return 2
     if settings.result_transport != "sqs":
         log.warning("RESULT_TRANSPORT=%s — 결과를 결과 큐가 아니라 백엔드 내부 API로 보낸다", settings.result_transport)
+    from app.agents.agent1.prompts import PROMPT_VERSION
+    from app.llm.factory import resolved_role_models
+    log.info(
+        "AI Worker 설정: agent_mode=%s a1_prompt=%s legacy_types=%s clarifier=%s gate=%s policy_v2=%s project_context=%s models=%s",
+        settings.agent_mode,
+        PROMPT_VERSION,
+        settings.agent1_legacy_item_types,
+        settings.supervisor_clarifier_enabled,
+        settings.supervisor_clarification_gate_enabled,
+        settings.clarification_policy_v2_enabled,
+        settings.project_context_enabled,
+        resolved_role_models(settings),
+    )
     worker = Worker(build_sqs_client(settings), queues, concurrency=settings.worker_concurrency,
                     visibility_sec=settings.worker_visibility_sec, max_receive_count=settings.worker_max_receive_count)
 

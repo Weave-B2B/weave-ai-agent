@@ -176,10 +176,9 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
             if new.answers != old.answers:
                 raise InvalidStateTransition("Answers must use the atomic answer endpoint", run_id=run.run_id)
             by_id = {q.question_id: q for q in new.questions}
-            for previous in old.questions:
-                current = by_id.get(previous.question_id)
-                if current != previous:
-                    raise InvalidStateTransition("Existing questions/answers must be preserved", run_id=run.run_id)
+            from app.orchestration.question_identity import validate_preserved_questions
+            if not validate_preserved_questions(old, new):
+                raise InvalidStateTransition("Existing questions/answers must be preserved", run_id=run.run_id)
             added = [q for q in new.questions if q.question_id not in {q.question_id for q in old.questions}]
             if len(new.questions) > 4 or any(q.status != "open" or q.answer is not None for q in added):
                 raise InvalidStateTransition("At most four new, unanswered questions per request version", run_id=run.run_id)
@@ -201,7 +200,8 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
 
     def answer_question(self, req: AnswerQuestion):
         def apply(run):
-            q = next((q for q in run.coordination.questions if q.question_id == req.question_id), None)
+            q = next((q for q in run.coordination.questions if q.question_id == req.question_id
+                      or any(b.question_id == req.question_id for b in q.bindings)), None)
             from app.orchestration.run_coordination import (QuestionAnswerEvent, owns_unknown_hold, reconcile_unknown_hold)
             if not q or (not (q.status == "resolved" and q.disposition == "unknown") if req.supplement else q.status != "open"):
                 raise InvalidStateTransition("Question is not open for answers", run_id=run.run_id)
@@ -248,7 +248,15 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
             if q.blocking:
                 run.review_bundle = None
             # An answer may affect the analysis: keep history, invalidate existing outputs.
-            if not unknown and q.blocking:
+            if not unknown and q.policy:
+                for stage in q.policy.affected_stages:
+                    if run.agents[stage].current_result_id:
+                        run.agents[stage] = run.agents[stage].model_copy(update={"stale": True})
+                if not any(p.blocking and p.status == "open" for p in run.coordination.questions):
+                    run.status, run.pending, run.review_bundle = "RUNNING", None, None
+                run.coordination.segment_steps = 0
+                run.coordination.segment_llm_calls = 0
+            elif not unknown and q.blocking:
                 from app.agents.gaps import required_estimation_slot
                 affected = (("agent1", "agent2", "agent3") if q.stage == "agent1" else
                             ("agent3",) if required_estimation_slot(q.stage, q.slot or q.field) else
@@ -260,6 +268,10 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
         return self._write(req, apply)
 
     def _bundle(self, run):
+        from app.orchestration.clarification_gate import finalization_pending
+        if finalization_pending(run.coordination) or any(q.policy and q.policy.block_level != "none"
+                and (q.status != "resolved" or q.disposition == "unknown") for q in run.coordination.questions):
+            raise InvalidStateTransition("Unconfirmed clarification prevents final review", run_id=run.run_id)
         if run.executions or any(a.status != "COMPLETED" or a.stale for a in run.agents.values()):
             raise InvalidStateTransition("Final review requires current completed results", run_id=run.run_id)
         if any(q.blocking and q.status != "resolved" for q in run.coordination.questions):

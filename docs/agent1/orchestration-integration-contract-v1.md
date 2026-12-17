@@ -11,7 +11,8 @@
 
 ## 견적 의도 차이
 
-- `estimate_only`: 변경 요청 없이 이미 지정된 항목이나 기존 범위의 가격만 묻는 의도이다. 자동으로 `estimate_request`로 변환하지 않는다.
+- `estimate_only`: 변경 요청 없이 이미 계약된 기능이나 기존 범위의 가격만 묻는 의도이다. 자동으로 `estimate_request`로 변환하지 않는다.
+- 기능을 새로 넣거나 바꾸거나 없애면 드는 비용·영향을 묻는 문의는 승인 전이어도 `function`/`change_request`로 둔다. "개발 승인 아님", "비용 검토만" 같은 조건은 별도 `constraint` 항목으로 보존한다(2026-12-16 결정, CL-DEV-006). 이 규칙은 원격 dev #183 기준 a1-draft-v5의 12-2에 합쳤다(변경 대상 change_request + 견적 항목 estimate_request + 조건 constraint/inform).
 - `estimate_request`: 변경 대상 항목과 연결되는 별도의 명시적 견적 요청이다. 하나 이상의 대상 항목 ID에 연결하며 중복 산정을 만들지 않는다.
 - 의미가 확정되지 않은 경우에는 `estimate_request` 문의를 유지하거나 `NEEDS_INPUT`을 반환한다. 한 의도를 다른 의도로 추정해서 바꾸지 않는다.
 

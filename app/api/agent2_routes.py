@@ -25,8 +25,8 @@ router = APIRouter(prefix="/agent2", tags=["Agent2"])
 def get_agent2():
     if settings.agent_mode == "llm":
         from app.agents.registry import build_agent2
-        from app.llm.client import build_llm
-        return build_agent2(build_llm(settings))
+        from app.llm.factory import build_llm_for_role
+        return build_agent2(build_llm_for_role(settings, "agent2"))
     from app.agents.fixture import FixtureAgent2, load_chain
     return FixtureAgent2(load_chain())
 

@@ -57,9 +57,25 @@ def _warn_local_env_drift() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Validate selected LLM configuration before starting LLM mode."""
+    from app.agents.agent1.prompts import PROMPT_VERSION
+    from app.llm.factory import build_llm_for_role, resolved_role_models
+
     _warn_local_env_drift()
     if settings.agent_mode == "llm":
         build_llm(settings)
+        for role in ("agent1", "agent2", "agent3", "supervisor", "clarifier_gate", "clarifier_writer", "clarifier_search"):
+            build_llm_for_role(settings, role)
+    _log.info(
+        "AI Runtime 설정: agent_mode=%s a1_prompt=%s legacy_types=%s clarifier=%s gate=%s policy_v2=%s project_context=%s models=%s",
+        settings.agent_mode,
+        PROMPT_VERSION,
+        settings.agent1_legacy_item_types,
+        settings.supervisor_clarifier_enabled,
+        settings.supervisor_clarification_gate_enabled,
+        settings.clarification_policy_v2_enabled,
+        settings.project_context_enabled,
+        resolved_role_models(settings),
+    )
     yield
 
 

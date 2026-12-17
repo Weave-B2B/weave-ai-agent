@@ -1,0 +1,18 @@
+{
+  "version": "0.1.0",
+  "cases": 2,
+  "human_approved": 0,
+  "files_sha256": {
+    "fixtures.jsonl": "178d5a55423252b43fac4b2b384c6ff408797a3b7c6a3d76198a61f0c3ee19cd",
+    "calculation_responses.json": "c6ce660420a9a1556096d955fa25e6980a2410dd9d0014c45495d3c39cf81add"
+  },
+  "sources_sha256": {
+    "app/agents/agent3/prompts/a3-wbs-v4.txt": "57fe2e968e40167a7d87343af800a0ef35667f6b125cce14c09fc380a5f42291",
+    "data/fixtures/backend_calculations.json": "3a077453d878982ce8b0c49ad2e95aab2799086c1ed2703277ec4b7443d4486e",
+    "eval/clarifier/regression.py": "c2661a3fe6dfde03880f56753ce64b71ff2b244b0179f20953dd9437f680ea8e",
+    "eval/clarifier/role_fixtures.py": "9efab2673d3dca26cb6c2bd04fa74fd543521d9b1352361840d58ebf5a1ab802",
+    "eval/dataset/clarifier/roles/project_snapshots.json": "2d7bbb2dc7408b665d95f34ed2f2bf0dc979af585488caa4d68dc21dbb3cae0d",
+    "eval/dataset/clarifier_regression/upstream.jsonl": "ac60956660ca5eac729f2d157b865a0b2aa72d2766600ef99dcf457183eca0d7",
+    "eval/dataset/clarifier_regression/weave_qa_baseline.json": "d99993d20b69ea210f96044dbbcd9375d6a0164de45ef1ef57dac6dd828e326c"
+  }
+}

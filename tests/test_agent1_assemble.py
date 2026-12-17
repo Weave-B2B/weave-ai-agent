@@ -655,3 +655,13 @@ def test_omitted_ambiguous_source_is_not_silently_accepted_as_complete():
                       feature_search=None)
     assert out.status == "NEEDS_INPUT" and out.questions[0].blocking
     assert out.questions[0].field == "target_identity" and out.questions[0].item_ids == []
+
+
+def test_agent1_v5_prompt_keeps_policy_a_for_price_inquiries_about_changes() -> None:
+    """2026-12-16 정책 A (CL-DEV-006): 변경의 가격·영향 문의는 승인 전이어도 change_request + 견적 항목,
+    승인 아님·비용 검토만은 constraint/inform, estimate_only는 기존 범위 가격 문의에만 쓴다."""
+    from app.agents.agent1.prompts import load_prompt
+    v5 = load_prompt("a1-draft-v5")
+    assert "승인·진행 요청이 아니어도 그 변경 대상을 function/change_request로" in v5
+    assert "변경의 가격 문의에는 쓰지 않는다" in v5
+    assert "constraint 항목(intent=inform)" in v5

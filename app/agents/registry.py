@@ -7,9 +7,13 @@ def build_agents() -> AgentSet:
         from app.agents.fixture import fixture_agents
         return fixture_agents()
     from app.agents.agent1.agent import LlmAgent1
-    from app.llm.client import build_llm
+    from app.llm.factory import build_llm_for_role
     from app.agents.agent3.agent import LlmAgent3
-    return AgentSet(LlmAgent1(build_llm(settings)), build_agent2(build_llm(settings)), LlmAgent3(build_llm(settings)))
+    return AgentSet(
+        LlmAgent1(build_llm_for_role(settings, "agent1")),
+        build_agent2(build_llm_for_role(settings, "agent2")),
+        LlmAgent3(build_llm_for_role(settings, "agent3")),
+    )
 
 
 def build_agent2(llm):

@@ -79,6 +79,11 @@ def build_request(data: dict, lines: list[tuple[str, object]], hours_per_md, tot
     calendar = data["calendar"]
     from app.tools.wbs_workbook import expand_staffing
     base, derived = expand_staffing(data)  # WBS 양식: 달별 투입률을 기본 시간 + 개인 예외일로 펼친다
+    if base:
+        # 투입률 표에 없는 인력의 근무시간을 다른 값으로 메우지 않는다: 일정은 계산하지 않고 사유로 남긴다.
+        missing = [p["name"] for p in data["people"] if p["name"] not in base]
+        if missing:
+            return None, [f"월별 투입률 표에 없는 인력이 있습니다: {', '.join(missing)}"]
     request = {
         "start_date": calendar["start_date"], "planned_end": calendar.get("planned_end"),
         "workdays": workdays(calendar["working_weekdays"]),

@@ -1,0 +1,69 @@
+{
+  "version": "0.1.0-candidate",
+  "status": "review_needed",
+  "cases": 20,
+  "blind_count": 0,
+  "human_approved_count": 0,
+  "retrieval_index_allowed": false,
+  "formal_scoring": false,
+  "paid_calls": 0,
+  "role_fixtures_ready": false,
+  "project_id": "2a7814f3-d271-467f-bad2-c5decf65f8f7",
+  "baseline": {
+    "baseline_id": "8a7ec4cc-1f85-4e76-a0af-cf8b746a003c",
+    "version_no": 2,
+    "as_of": "2026-12-08"
+  },
+  "blind_archive_path": "/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-v0.1.0-20261216/",
+  "blind_archive_contents_verified": false,
+  "related_family_groups": [
+    [
+      "CL-WV-CAND-03",
+      "CL-WV-CAND-04",
+      "CL-WV-CAND-07",
+      "CL-WV-CAND-08",
+      "CL-WV-CAND-20"
+    ],
+    [
+      "CL-WV-CAND-05",
+      "CL-WV-CAND-09"
+    ],
+    [
+      "CL-WV-CAND-06",
+      "CL-WV-CAND-12"
+    ],
+    [
+      "CL-WV-CAND-10",
+      "CL-WV-CAND-18"
+    ],
+    [
+      "CL-WV-CAND-13",
+      "CL-WV-CAND-17"
+    ],
+    [
+      "CL-WV-CAND-14",
+      "CL-WV-CAND-15"
+    ]
+  ],
+  "files_sha256": {
+    "requests.jsonl": "2899fbe808d1614651ebb9699679609f5e7240d42eebd12a0829c51db6f5aea2",
+    "gold.jsonl": "dda3cf6c5d9fc83ef8b8ed9b982c0382f72c1d31521ce4a23f6a2d0b054d16bf",
+    "agent1_inputs.jsonl": "4364fd329c95c13cf7d8de617fdcd15b031a077b6176e29329867aa69487d391",
+    "review.csv": "7a534bcfe17ad8626f6474b2f51ef29d7d6331dd5613cf18b545a558143210b2",
+    "screen_requests.md": "bf0d13f9d20d4e92c764999277926b7f2a4a74c2bf2eb85a4950149b43fbe512",
+    "prepare.py": "412c192ca12a828e9a94b77da977cf9db2c7ba582dac23003d6cad20380db967",
+    "README.md": "3db8972a1b17896698ba5c82c0fa54e00ceec987bd743b64681415307bfb5e37"
+  },
+  "sources_sha256": {
+    "eval/dataset/clarifier_regression/weave_qa_baseline.json": "d99993d20b69ea210f96044dbbcd9375d6a0164de45ef1ef57dac6dd828e326c",
+    "eval/dataset/clarifier/roles/project_snapshots.json": "2d7bbb2dc7408b665d95f34ed2f2bf0dc979af585488caa4d68dc21dbb3cae0d"
+  },
+  "limitations": [
+    "actual QA DB not reverified",
+    "independent family audit not complete",
+    "A1/A2 fixed outputs not built",
+    "role fixture provider not generalized",
+    "multiturn requires run state and answers adapter",
+    "search fault requires isolated adapter"
+  ]
+}

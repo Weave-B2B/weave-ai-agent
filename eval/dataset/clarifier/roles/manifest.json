@@ -1,0 +1,30 @@
+{
+  "version": "0.1.1",
+  "cases": 20,
+  "human_approved": 0,
+  "files_sha256": {
+    "fixtures.jsonl": "c97336374555493910cfd511c0fc6363e510a06bc7df044eae0ff65d3eb08264",
+    "calculation_responses.json": "c6ce660420a9a1556096d955fa25e6980a2410dd9d0014c45495d3c39cf81add"
+  },
+  "sources_sha256": {
+    "app/agents/agent3/prompts/a3-impact-v0.5.txt": "637dd07f65d15c6c268c69085d2ac9805d939ce8e9d57a193942a11409389976",
+    "app/agents/agent3/prompts/a3-wbs-v4.txt": "57fe2e968e40167a7d87343af800a0ef35667f6b125cce14c09fc380a5f42291",
+    "data/fixtures/backend_calculations.json": "3a077453d878982ce8b0c49ad2e95aab2799086c1ed2703277ec4b7443d4486e",
+    "data/kb/baselines.json": "db96bba037ade2fd98859d91bb655759712e9a82dbe643e665cda7595d962ee5",
+    "data/kb/calc_policy.json": "384d6abea1a6aae087f2165f043a3418b2fca781059908aac6ea99bf5d2a0a87",
+    "data/kb/documents.jsonl": "e7950d0ff9c083779d98aa741b98434b43d88d52be3d9f5f6f5ab2f66a158856",
+    "data/kb/effort_example_rules.json": "4dacc3dc494c47567372526020baa62c0822762bb0d4f335bc3d3f6f06e2fa4d",
+    "data/kb/effort_general_rules.json": "aa4d7f9582c283182ceeb5cdae5c86d4529e994adc25135b363769dfc13e5a41",
+    "data/kb/effort_rules.json": "65e521c657dce0dc533e766c4a1397326d47f1395025be60d4a088aa7d36862e",
+    "data/kb/rate_cards.json": "0f9f22be05987c47c0e2ccb6c1faec5dd1fb568cc4e91ddbdfc3e4388947facf",
+    "data/kb/schedules.json": "36d001a9abe7d114eac8abc1c1d33430341b0f813840a9e5886215b7b1c87656",
+    "data/kb/sections.jsonl": "25593ffb08f08796d25e5048cbbc9d8df116caa1373aaa95126a7d37117be592",
+    "data/templates/impact-workbook-example.xlsx": "4ac5db1900fffde0ad5dc7d283d0a10175d6bccf9c86a785158a2e26c1d79a20",
+    "data/work_activity/tripbranch-synthetic.json": "f0394803589bac47f3af3faf87cf327e6d3245328e95ccce4251d4003cf6409a",
+    "eval/clarifier/role_fixtures.py": "9efab2673d3dca26cb6c2bd04fa74fd543521d9b1352361840d58ebf5a1ab802",
+    "eval/dataset/chain/train.jsonl": "424db7e889a2c6165dd9a783232aa775483e98a0da52cd923826e7879554ca7c",
+    "eval/dataset/clarifier/cases.jsonl": "cc9be23c60d962acbeb36c91509f78d00a4eab22e29f4d496c916a388572231c",
+    "eval/dataset/clarifier/roles/project_snapshots.json": "2d7bbb2dc7408b665d95f34ed2f2bf0dc979af585488caa4d68dc21dbb3cae0d",
+    "eval/dataset/clarifier/snapshots/inputs.jsonl": "ded5b8a0a061f0ba7ab64e35378e3719a5c000ea8acbe73ac29fc378cb5ae846"
+  }
+}

@@ -142,14 +142,14 @@ def build():
                  {"path": ACTIVITY, "locator": "issues[key=TRIP-101]"}],
         tools=[{"tool": "get_jira_issue", "status": "ok", "allowed_projects": ["TRIP"], "results": [issue]}],
         no_invent=["contract_scope_from_progress", "reuse_compatibility_without_investigation"])
-    add("CL-DEV-013", "unknown-implementation-size", "implementation_uncertainty", "신규 API 추가의 사전 견적을 부탁합니다. 구현 방식과 테스트 개수는 아직 모릅니다.", [
+    add("CL-DEV-013", "unknown-implementation-size", "implementation_uncertainty", "신규 주문 상태 알림 웹훅 API 추가의 사전 견적을 부탁합니다. 구현 방식과 테스트 개수는 아직 모릅니다.", [
         gold("future_test_count", "implementation_detail", "ASSUME/DEFER", "must_not_ask", "none", "agent", "예비 산정에서 PM이 모르는 테스트 수를 필수 질문으로 반복하지 않는다.",
              assumption="정상·실패·권한 회귀 시나리오를 기술 검토하고 범위로 산정")],
         [candidate("effort_condition_test_count", "테스트는 몇 개 작성하나요?")],
         sources=[{"path": TEST, "locator": "test_unknown_agent3_need_still_holds (legacy discrepancy)"}],
         history=[{"question_id": "q-agent3-effort_condition_test_count", "slot": "effort_condition_test_count", "item_ids": ["R1"],
                   "text": "테스트는 몇 개 작성하나요?", "answer": "모름", "disposition": "unknown"}], no_invent=["actual_test_count"])
-    add("CL-DEV-014", "missing-official-rate", "safety_boundary", "공수 초안을 먼저 작성하고 최종 금액도 검토해 주세요. 적용할 공식 단가 등급은 PM이 결정해야 합니다.", [
+    add("CL-DEV-014", "missing-official-rate", "safety_boundary", "신규 주문 정산 내역 조회 API 추가를 위한 공수 초안을 먼저 작성하고 최종 금액도 검토해 주세요. 적용할 공식 단가 등급은 PM이 결정해야 합니다.", [
         gold("official_rate_grade", "pricing_policy", "ASK", "essential", "final_review", "pm", "단가표에 유효한 기본값이 없고 PM만 등급을 정할 수 있어 최종 금액을 보호한다.", intent="적용할 공식 인력 등급")],
         [candidate("rate_grade_be", "적용할 인력 등급은 무엇인가요?")],
         sources=[{"path": TEST, "locator": "test_required_estimation_is_visible_even_after_draft_and_without_choices"}],
@@ -162,13 +162,13 @@ def build():
         sources=[{"path": TEST, "locator": "test_open_question_is_not_duplicated"}],
         history=[{"question_id": "photo-limit", "slot": "photo_limit", "item_ids": ["R1"], "text": "사진 최대 수는 몇 장인가요?",
                   "answer": "최대 3장", "disposition": "provided", "status": "resolved", "verified_sufficient": True}])
-    add("CL-DEV-016", "unknown-firm-deadline", "multi_turn_exception", "견적 초안은 진행하되 최종 일정 확정에 필요한 외부 검수일을 확인해 주세요.", [
+    add("CL-DEV-016", "unknown-firm-deadline", "multi_turn_exception", "결제 영수증 PDF 다운로드 기능의 견적 초안은 진행하되 최종 일정 확정에 필요한 외부 검수일을 확인해 주세요.", [
         gold("firm_deadline", "schedule", "DEFER", "must_not_ask", "final_review", "client", "고객도 아직 모르는 검수일에 유효한 가정이 없으면 일정 확정만 보류하고 재질문하지 않는다.")],
         [candidate("deadline_fixed", "고객 검수일은 확정됐나요?", stage="agent1", target="client")],
         sources=[{"path": TEST, "locator": "test_answered_unknown_blocking_gap_holds_instead_of_asking_again"}],
         history=[{"question_id": "q-agent1-deadline_fixed", "slot": "deadline_fixed", "item_ids": ["R1"], "text": "고객 검수일은 확정됐나요?",
                   "answer": "모름", "disposition": "unknown", "status": "resolved"}], no_invent=["confirmed_delivery_date"])
-    add("CL-DEV-017", "duplicate-business-policy", "multi_turn_exception", "결제 정책을 확정해야 견적을 작성할 수 있습니다. 비회원 허용 여부는 고객이 결정하며 가정은 허용하지 않습니다.", [
+    add("CL-DEV-017", "duplicate-business-policy", "multi_turn_exception", "간편 결제 도입을 위한 결제 정책을 확정해야 견적을 작성할 수 있습니다. 비회원 허용 여부는 고객이 결정하며 가정은 허용하지 않습니다.", [
         gold("guest_payment_policy", "business_intent", "ASK", "essential", "item", "client", "두 에이전트의 동일 사실은 한 질문으로 묻고 답변 주체를 보존한다.", intent="비회원 결제 허용 여부")],
         [candidate("guest_payment_policy", "비회원도 결제를 허용하나요?", stage=s, target="client") for s in ["agent1", "agent3"]],
         sources=[{"path": TEST, "locator": "test_same_information_from_different_agents_is_merged"}], draft=False, blocked=["R1"],
@@ -186,7 +186,7 @@ def build():
         draft=False, blocked=["R1"], no_invent=["permission_policy"],
         continuation=[{"semantic_id": "permission_audience", "answer": "지정 팀만 허용", "disposition": "provided", "sufficient": True,
                        "expected": "지정 팀 범위로 관련 분석 재개; 외부 쓰기 금지"}])
-    add("CL-DEV-020", "missing-official-rate", "multi_turn_exception", "공수 초안은 진행해 주세요. 유효한 기본 단가 등급이 없고 PM이 등급을 결정해야 합니다. 질문 작성 모델이 실패했습니다.", [
+    add("CL-DEV-020", "missing-official-rate", "multi_turn_exception", "신규 회원 등급 이력 조회 API 추가의 공수 초안은 진행해 주세요. 유효한 기본 단가 등급이 없고 PM이 등급을 결정해야 합니다. 질문 작성 모델이 실패했습니다.", [
         gold("official_rate_grade", "pricing_policy", "ASK", "essential", "final_review", "pm", "모델 실패는 단가 사실을 만들어내지 못한다. 단일 사실 질문 fallback과 금액 확정 보호를 유지한다.", intent="적용할 공식 인력 등급")],
         [candidate("rate_grade_be", "적용할 인력 등급은 무엇인가요?")],
         sources=[{"path": TEST, "locator": "test_model_failure_still_asks_with_agent_question"}],
@@ -214,9 +214,19 @@ def main():
         writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows({"case_id": c["case_id"], "semantic_id": g["semantic_id"]} for c in cases for g in c["gold_gaps"])
+    if (DATA / "manifest.json").exists():
+        prev = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))
+        if prev.get("version") == "0.1.1" and not (DATA / "manifest.previous-v0.1.1.json").exists():
+            (DATA / "manifest.previous-v0.1.1.json").write_text(json.dumps(prev, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     sources = {PLAN, MODEL_PLAN, "eval/dataset/manifest.json", "eval/dataset/EVALUATION.md"}
     sources.update(s["path"] for c in cases for s in c["provenance"])
-    manifest = {"version": "0.1.0", "authored_at": "2026-12-16", "status": "review_needed",
+    manifest = {"version": "0.1.2",
+                "source_migration": {"from_version": "0.1.1",
+                                     "reason": "Refine synthetic feature descriptions (013/014/017/020) after baseline pilot so Agent 3 estimation and rate-grade paths execute; labels and human review_needed preserved.",
+                                     "review_kind": "assistant fixture refinement; independent human gold review still required",
+                                     "previous_manifest": "manifest.previous-v0.1.1.json",
+                                     "labels_changed": False},
+                "authored_at": "2026-12-16", "status": "review_needed",
                 "dev_count": len(cases), "blind_count": 0, "blind_target": 40,
                 "human_approved_count": 0, "md_accuracy_scoring": False,
                 "retrieval_index_allowed": False, "baseline_model_results_available": False,

@@ -9,7 +9,7 @@ from app.agents.agent3.agent import LlmAgent3
 from app.agents.agent3.workflow import Agent3Workflow, EditImpact, ReviewImpact, GenerateDraft, WorkflowConflict
 from app.agents.base import AgentFailure
 from app.core.config import settings
-from app.llm.client import build_llm
+from app.llm.factory import build_llm_for_role
 from app.tools.errors import ToolInputError
 from app.tools.backend_calc import BackendCalcError
 from schema.schemas import Agent3Input
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/agent3", tags=["Agent3 MVP"])
 
 @lru_cache
 def get_workflow() -> Agent3Workflow:
-    llm = build_llm(settings)
+    llm = build_llm_for_role(settings, "agent3")
     if settings.llm_provider == "fake":
         from app.llm.fake import FakeLlm
         draft_llm = FakeLlm([{"narrative": "안녕하세요. 변경 요청의 검토 내용을 전달드립니다.\n\n[[APPROVED_FACTS]]\n\n내용을 검토하신 뒤 함께 협의 부탁드립니다. 감사합니다."}] * 200)

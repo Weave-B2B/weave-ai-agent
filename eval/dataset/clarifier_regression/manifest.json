@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "status": "review_needed",
+  "purpose": "real-request regression (not Dev20, not Blind)",
+  "cases": [
+    "CL-REG-GH01",
+    "CL-REG-SL01"
+  ],
+  "human_approved_count": 0,
+  "files_sha256": {
+    "cases.jsonl": "03363f354de2912420945ed558378b77c3ba0cd14511f7d725e09a815f3b5ac6",
+    "snapshots/inputs.jsonl": "d4f36d65e1289cf61106750bd082703923a9977649c719410b13ad67c9587a2b"
+  }
+}
