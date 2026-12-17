@@ -145,9 +145,19 @@ def test_unknown_target_is_the_only_run_level_block():
     assert apply_policy(decision(g, "ASK", gap_type="request_identity"), merged, sources=[], all_item_ids=["A", "B"]).block_level == "item"
 
 
-def test_ask_suppression_keeps_safety_pending():
+def test_ask_suppression_keeps_safety_pending_and_still_asks_the_required_fact():
+    # After the first draft optional questions become assumptions, but a required fact
+    # (official grade) is still asked: otherwise the final-review hold has no release (§4-3).
     coord = reconcile(Client(), [gap("rate_grade_be")], ask_new=False)
-    assert not coord.questions and finalization_pending(coord)
+    assert len(coord.questions) == 1 and not coord.questions[0].blocking
+    assert finalization_pending(coord)
+
+
+def test_ask_suppression_turns_optional_question_into_assumption():
+    client = Client("ASK", gap_type="business_intent", answer_owner="pm", answerability="high",
+                    materiality="medium", assumption_feasible=False, assumption=None)
+    coord = reconcile(client, [gap("notify_channel")], ask_new=False)
+    assert not coord.questions and not finalization_pending(coord)
 
 
 def test_policy_separates_effort_sensitivity_from_rate_protection(monkeypatch):
