@@ -144,7 +144,7 @@ def _customer_pricing_lines(out) -> list[str]:
     lines.append(f"- 공급가액: {pricing.supply_amount:,}원 (VAT 별도)")
     lines.append(f"- 부가세: {pricing.vat_amount:,}원 / 합계: {pricing.total_with_vat:,}원 (VAT 포함)")
     if pricing.provisional:
-        lines.append("- 위 금액은 계산 기준 확정 전의 잠정 금액입니다.")
+        lines.append("- 위 금액은 확정 전의 잠정 금액입니다.")
     planned = schedule_customer_lines(out.plan_detail)
     if planned:
         return lines + planned
@@ -155,6 +155,18 @@ def _customer_pricing_lines(out) -> list[str]:
         lines.append("- 작업 소요 영업일(" + basis + "): " + ", ".join(f"{role} {count}일" for role, count in days.items()))
         lines.append("- 착수일·완료일과 일정 영향은 인력 배정과 계획 확인 후 협의합니다. 소요 영업일은 완료 기간이 아닙니다.")
     return lines
+
+
+def settled_status(out):
+    """Status after needs were settled by the Gate: only reported needs may be relaxed.
+    Blocking open questions and (policy v2) not_estimable rows keep NEEDS_INPUT."""
+    if out.status != "NEEDS_INPUT":
+        return out.status
+    if (any(q.blocking and q.status in ("open", "answered") for q in out.questions)
+            or any(n.blocking for n in getattr(out, "needs", []))
+            or (settings.clarification_policy_v2_enabled and any(e.status == "not_estimable" for e in out.estimates))):
+        return out.status
+    return "IMPACT_DRAFT_READY" if out.estimates else "NOT_REQUIRED"
 
 
 def _finalize_partial(out, rate_id, previous=None):
@@ -293,9 +305,13 @@ def _combine(estimates: list[Estimate]) -> list[Estimate]:
 
 
 class Agent3Orchestration:
-    def __init__(self, agent, *, draft_llm=None):
+    def __init__(self, agent, *, draft_llm=None, need_policy=None):
         self.agent = agent
         self.draft_llm = draft_llm or agent.llm
+        # Trusted host hook: (need dicts, impact, a2_result) -> (needs, audit). With the
+        # Clarification Gate enabled it applies the Gate decision to reported needs, so an
+        # Agent report is never a second blocking authority (document kind, phase, status).
+        self.need_policy = need_policy
         self._sessions = {}
         self._current = {}
         self._lock = RLock()
@@ -303,7 +319,7 @@ class Agent3Orchestration:
     def fork(self):
         """Isolated tool transaction; the adapter publishes it only after host CAS."""
         with self._lock:
-            fork = Agent3Orchestration(self.agent, draft_llm=self.draft_llm)
+            fork = Agent3Orchestration(self.agent, draft_llm=self.draft_llm, need_policy=self.need_policy)
             fork._sessions = copy.deepcopy(self._sessions)
             fork._current = dict(self._current)
             return fork
@@ -419,8 +435,22 @@ class Agent3Orchestration:
             self._current[key] = sid
             return self.get(sid)
 
+    def _settle(self, s):
+        """Apply the host need policy to the session impact and deferred needs (idempotent)."""
+        if not self.need_policy:
+            return
+        impact, a2 = s["impact"], s["input"].a2_result
+        needs, audit = self.need_policy([n.model_dump() for n in impact.needs], impact, a2)
+        deferred, deferred_audit = self.need_policy(list(s["deferred"]), impact, a2)
+        if audit:
+            impact.needs = [Agent3Need.model_validate(n) for n in needs]
+            impact.status = settled_status(impact)
+        s["deferred"] = [Agent3Need.model_validate(n).model_dump() for n in deferred]
+        s["need_audit"] = s.get("need_audit", []) + [row for row in audit + deferred_audit if row not in s.get("need_audit", [])]
+
     def _load(self, sid, revision=None, *, standards=True):
         s = self._sessions[sid]
+        self._settle(s)
         ctx = s["input"].context
         if self._current[(ctx.project_id, ctx.case_id)] != sid:
             raise WorkflowConflict("a newer orchestration session exists")
@@ -476,6 +506,7 @@ class Agent3Orchestration:
     def get(self, sid):
         with self._lock:
             s = self._sessions[sid]
+            self._settle(s)
             ctx = s["input"].context
             current = self._current[(ctx.project_id, ctx.case_id)] == sid
             standards_current = s["rate_hash"] == _rate_hash(s["input"].rate_card_id)
@@ -494,6 +525,9 @@ class Agent3Orchestration:
                         "item_ids": q.item_ids, "topic": q.text, "target": q.target,
                         "source": "agent3", "question_id": q.question_id})
             needs = [Agent3Need.model_validate(n).model_dump() for n in needs]
+            if self.need_policy:
+                needs, derived_audit = self.need_policy(needs, s["impact"], s["input"].a2_result)
+                s["need_audit"] = s.get("need_audit", []) + [r for r in derived_audit if r not in s.get("need_audit", [])]
             ready = bool(s["documents"]) and not any(n["blocking"] for n in needs)
             ready = ready and all(e.totals is not None for e in s["impact"].estimates)
             if s["impact"].estimates:
@@ -514,6 +548,7 @@ class Agent3Orchestration:
                 "context_current": context_current,
                 "standards_current": standards_current,
                 "processed_item_ids": s.get("processed_item_ids", []),
+                "need_audit": s.get("need_audit", []),
                 "work_rows": [{"work_id": f"{n}:{m}", **line.model_dump()} for n, e in enumerate(s["impact"].estimates) for m, line in enumerate(e.lines)]}
             return json.loads(json.dumps(view, ensure_ascii=False))
 
@@ -932,7 +967,7 @@ class Agent3Orchestration:
                 if s["impact"].estimates and pricing is None:
                     raise ValueError("recalculate the estimate with calc-v1 before approval")
                 if pricing is not None and pricing.provisional and settings.calc_require_confirmed_policy:
-                    raise ValueError("confirm the calculation policy and expenses before approval")
+                    raise ValueError("enter the cost of separate items before approval")
                 view = self.get(sid)
                 if not view["can_final_review"]:
                     raise ValueError("resolve all blocking items and generate documents before approval")
@@ -947,7 +982,7 @@ class Agent3Orchestration:
                     # 계산식 v1 결과가 없는 과거(/1) 결과는 승인 전에 재계산해야 한다.
                     raise ValueError("recalculate the estimate with calc-v1 before approval")
                 if pricing is not None and pricing.provisional and settings.calc_require_confirmed_policy:
-                    raise ValueError("confirm the calculation policy and expenses before approval: "
+                    raise ValueError("enter the cost of separate items before approval: "
                                      + ", ".join(pricing.provisional_reasons))
             elif not req.reason.strip():
                 raise ValueError("hold or rejection needs a reason")
