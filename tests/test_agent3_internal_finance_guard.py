@@ -1,33 +1,56 @@
-"""Contract wording quoted from the customer's baseline must not trip the internal-finance guard."""
+"""Customer documents: contract wording is kept, internal-cost lines are dropped instead of failing the run."""
+import copy
 from types import SimpleNamespace as NS
 
 from test_agent3_agent import a3_input, a3_payload  # noqa: F401
 from test_agent3_orchestration import documents, provisional, tools  # noqa: F401
+from app.agents.agent3.agent import LlmAgent3
 from app.agents.agent3.orchestration import Agent3Orchestration
+from app.agents.agent3.workflow import FAKE_EMAIL
+from app.llm.fake import FakeLlm
 
 QUOTE = "외부 쓰기·내부 원가 등은 별도 허용 범위를 확인한다."
 RATIONALE = "원계약 94,680,000원가 유지되고 이번 요청은 기존 범위 밖입니다."
 
 
-def _state():
+def _state(assumption="", question=""):
     evidence = [NS(quote=QUOTE, verified=True), NS(quote="미검증 원가 인용", verified=False)]
-    return {"input": NS(a2_result=NS(assessments=[NS(evidence=evidence, rationale=RATIONALE)]))}
+    line = NS(task="로그인 화면 구현", assumption=assumption)
+    return {"input": NS(a2_result=NS(assessments=[NS(evidence=evidence, rationale=RATIONALE)]),
+                        customer_questions=[question] if question else [], items=[], constraints=[]),
+            "impact": NS(estimates=[NS(lines=[line])], questions=[], needs=[]), "deferred": []}
 
 
-def test_verified_contract_quote_and_rationale_are_not_internal_finance():
+def test_verified_contract_quote_and_rationale_are_kept():
     body = f"- 로그인 화면: 기존 범위 밖\n  검토 사유: {RATIONALE}\n  근거 FSP-WV-001 v1.0 F07: {QUOTE}\n- 판매 제안가: 1,000원"
-    email = "1. 요청 사항\n  · 검토 요지: 원계약 94,680,000원가 유지되고\n  · 확인 근거: FSP-WV-001 F07"
-    assert not Agent3Orchestration._leaks_internal_finance(_state(), body, email)
+    email = "  · 검토 요지: 원계약 94,680,000원가 유지되고\n  · 확인 근거: FSP-WV-001 F07"
+    for text in (body, email):
+        cleaned, dropped = Agent3Orchestration._redact_internal_finance(_state(), text)
+        assert cleaned == text and dropped == []
 
 
-def test_server_built_cost_text_is_still_blocked():
-    assert Agent3Orchestration._leaks_internal_finance(_state(), "- 내부 원가: 900,000원")
-    assert Agent3Orchestration._leaks_internal_finance(_state(), "- 개발: 1 MD (가정: 마진 포함)")
-    # An unverified quote is not trusted baseline wording.
-    assert Agent3Orchestration._leaks_internal_finance(_state(), "근거없음 미검증 원가 인용")
+def test_internal_cost_lines_are_dropped_and_named_by_part():
+    state = _state(assumption="내부 원가는 제외하고 산정", question="마진 기준을 알려 주실 수 있나요?")
+    body = ("- 로그인 화면 구현: 1 MD (가정: 내부 원가는 제외하고 산정)\n- 판매 제안가: 1,000원\n"
+            "- 마진 기준을 알려 주실 수 있나요?\n- 근거없음 미검증 원가 인용\n- RC-SYNTH 단가표")
+    cleaned, dropped = Agent3Orchestration._redact_internal_finance(state, body)
+    assert cleaned == "- 판매 제안가: 1,000원"
+    assert dropped == ["assumption", "question", "other", "other"]
 
 
-def test_rationale_mentioning_internal_cost_still_produces_documents(tools, provisional):
-    provisional.a2_result.assessments[0].rationale = "계약서는 내부 원가는 권한자만 조회한다고 정합니다. 요청은 기존 범위입니다."
+def test_internal_cost_assumption_no_longer_fails_document_generation(a3_payload, provisional):
+    payload = copy.deepcopy(a3_payload)
+    payload["estimates"][0]["lines"][0]["assumption"] = "내부 원가 기준 재사용"
+    tools = Agent3Orchestration(LlmAgent3(FakeLlm([copy.deepcopy(payload) for _ in range(5)])),
+                                draft_llm=FakeLlm([copy.deepcopy(FAKE_EMAIL) for _ in range(5)]))
     view = documents(tools, tools.estimate_impact(provisional))
-    assert {"email", "agreement"} <= set(view["documents"])
+    for kind in ("email", "agreement"):
+        doc = view["documents"][kind]
+        assert "원가" not in doc["body"]
+        assert doc["internal_cost_lines_dropped"]["assumption"] >= 1
+    assert "5,150,000원" in view["documents"]["email"]["body"]
+
+
+def test_clean_documents_have_no_drop_record(tools, provisional):
+    view = documents(tools, tools.estimate_impact(provisional))
+    assert "internal_cost_lines_dropped" not in view["documents"]["email"]

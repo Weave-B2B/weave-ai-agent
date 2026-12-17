@@ -6,6 +6,7 @@ The orchestrator owns the returned session/revision and calls these tools as nee
 import json
 import copy
 import re
+import logging
 from threading import RLock
 from typing import Literal
 from uuid import uuid4
@@ -35,6 +36,8 @@ from app.tools.impact_workbook import assert_workbook_current
 from app.tools.schedule_plan import calculate_plan, customer_lines as schedule_customer_lines
 from app.tools.errors import ToolInputError
 from app.orchestration.preflight import preflight_provisional, provisional_selection, guarded_provisional_scope
+
+logger = logging.getLogger(__name__)
 
 
 class ToolRevision(_Request):
@@ -752,21 +755,58 @@ class Agent3Orchestration:
         parts.append("\n※ 위 내용은 고객 협의 전 잠정 검토안입니다. 추가 작업·금액·일정은 양측의 정식 변경합의 전까지 확정되지 않으며, 본 메일 초안은 합의·서명·발송 기록이 아닙니다.")
         return "\n".join(parts)
 
+    _INTERNAL_FINANCE = re.compile(r"원가|마진|내부\s*단가|RC-SYNTH", re.I)
+    _TRUSTED_LINE = re.compile(r"^\s*(?:· 검토 요지:|검토 사유:|근거 )")
+
     @staticmethod
-    def _leaks_internal_finance(s, *bodies):
-        """Check server-built text only. Verified contract quotes and Agent2 rationale are the
-        customer's own baseline wording (e.g. "내부 원가 등은 별도 허용 범위를 확인한다", "94,680,000원가 유지"),
-        not internal cost data, so they are removed before the check."""
+    def _finance_sources(s):
+        """Server-built text grouped by where it came from, to name the part of a dropped line."""
+        inp, out = s["input"], s["impact"]
+        lines = [line for estimate in out.estimates for line in estimate.lines]
+        questions = list(inp.customer_questions) + [q.text for q in out.questions]
+        questions += [n.get("topic", "") for n in s["deferred"]] + [n.topic for n in out.needs]
+        return [("task", [line.task for line in lines]),
+                ("assumption", [customer_assumption(line.assumption) for line in lines]),
+                ("question", questions),
+                ("item", [item.text for item in inp.items]),
+                ("constraint", [item.text for item in inp.constraints])]
+
+    @classmethod
+    def _redact_internal_finance(cls, s, body):
+        """Drop server-built lines that mention internal cost wording instead of failing the run.
+
+        Verified contract quotes and Agent2 rationale are the customer's own baseline wording
+        (e.g. "내부 원가 등은 별도 허용 범위를 확인한다", "94,680,000원가 유지"), so they are kept.
+        Returns the cleaned body and the source part of each dropped line, never its text.
+        """
         upstream = [e.quote for a in s["input"].a2_result.assessments for e in a.evidence if e.verified]
         upstream += [a.rationale.strip() for a in s["input"].a2_result.assessments]
-        for body in bodies:
-            for text in sorted(filter(None, upstream), key=len, reverse=True):
-                body = body.replace(text, "")
-            # Rationale may be trimmed to its first sentences in the email, so drop that line too.
-            body = re.sub(r"(?m)^\s*(?:· 검토 요지:|검토 사유:|근거 ).*$", "", body)
-            if re.search(r"원가|마진|내부\s*단가|RC-SYNTH", body, re.I):
-                return True
-        return False
+        upstream = sorted(filter(None, upstream), key=len, reverse=True)
+        sources = cls._finance_sources(s)
+        kept, dropped = [], []
+        for line in body.split("\n"):
+            checked = line
+            for text in upstream:
+                checked = checked.replace(text, "")
+            if cls._TRUSTED_LINE.match(line) or not cls._INTERNAL_FINANCE.search(checked):
+                kept.append(line)
+                continue
+            part = next((name for name, texts in sources
+                         if any(t and cls._INTERNAL_FINANCE.search(t) and t in line for t in texts)), "other")
+            dropped.append(part)
+        return "\n".join(kept), dropped
+
+    def _customer_facts(self, s, kind):
+        """Agreement and email facts with internal-cost lines removed, plus a count per source part."""
+        facts, dropped = self._redact_internal_finance(s, self._facts(s))
+        email_facts = ""
+        if kind != "agreement":
+            email_facts, email_dropped = self._redact_internal_finance(s, self._email_facts(s))
+            dropped += email_dropped
+        counts = {part: dropped.count(part) for part in dict.fromkeys(dropped)}
+        if counts:
+            logger.warning("agent3 customer documents dropped internal-cost lines: %s", counts)
+        return facts, email_facts, counts
 
     def _draft_narrative(self, *, system, user, attempts=2):
         """Ask for connective prose, retry once with the rejection reason, then fall back to a fixed safe template."""
@@ -791,11 +831,8 @@ class Agent3Orchestration:
                 raise ValueError("agreement requires an impact result")
             if req.kind == "scope_reply" and s["impact"].estimates:
                 raise ValueError("mixed requests need an email or document bundle")
-            facts = self._facts(s)  # Keep the full change-agreement content unchanged.
-            email_facts = self._email_facts(s) if req.kind != "agreement" else ""
+            facts, email_facts, redactions = self._customer_facts(s, req.kind)
             has_estimate = any(estimate.totals is not None for estimate in s["impact"].estimates)
-            if self._leaks_internal_finance(s, facts, email_facts):
-                raise ValueError("customer document contains internal financial information")
             revision = s["state_revision"]
         # Model writes only connective prose. Server inserts all evidence and numbers.
         prose, model_label = "", "server-template"
@@ -815,6 +852,8 @@ class Agent3Orchestration:
             provenance = {"result_id": new_result_id("agent3-document", s["input"].context.case_id),
                 "impact_result_id": s["impact"].meta.result_id, "a2_result_id": s["input"].a2_result.meta.result_id,
                 "status": "customer_unagreed_draft", "model": model_label}
+            if redactions:
+                provenance["internal_cost_lines_dropped"] = redactions
             if req.kind in ("bundle", "email", "scope_reply"):
                 documents["email"] = {**provenance, "subject": "변경 요청 검토 및 협의 안내", "body": prose.replace("[[APPROVED_FACTS]]", email_facts)}
             if req.kind == "agreement" or (req.kind == "bundle" and s["impact"].estimates):
@@ -838,7 +877,8 @@ class Agent3Orchestration:
                 raise ValueError("keep one facts marker; edit numeric facts through calculation tools")
             documents = copy.deepcopy(s["documents"])
             document = documents[req.kind]
-            document_facts = self._email_facts(s) if req.kind == "email" else self._facts(s)
+            facts, email_facts, _ = self._customer_facts(s, "bundle")
+            document_facts = email_facts if req.kind == "email" else facts
             document.update(body=narrative.replace("[[APPROVED_FACTS]]", document_facts),
                 result_id=new_result_id("agent3-document-edit", s["input"].context.case_id),
                 model="pm-edited", editor_ref=req.editor_ref.strip(), edited_at=now_iso())
