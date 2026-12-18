@@ -1081,7 +1081,11 @@ class RunSupervisorRuntime:
                     view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
         else:
             if view and previous != current:
-                raise InvalidStateTransition("Re-estimate changed inputs before drafting")
+                # 산정 뒤 입력이 바뀌었다(예: 확인 게이트가 산정한 대상 항목을 고객 확인 대기로 막음).
+                # 저장된 산정은 현재 입력과 맞지 않으므로 쓰지 않고 현재 입력으로 다시 산정한 뒤 문서를 만든다
+                log.warning("산정 뒤 입력이 바뀌어 다시 산정: run=%s targets %s -> %s", run.state.run_id,
+                            previous.target_item_ids, current.target_item_ids)
+                view = None
             if not view:
                 # 재사용할 산정이 없으면(복원 실패 포함) 현재 입력으로 다시 산정한 뒤 문서를 만든다
                 view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)

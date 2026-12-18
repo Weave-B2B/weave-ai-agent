@@ -1823,3 +1823,33 @@ def test_reply_only_request_skips_analysis_and_builds_reply_from_pm_answer(setup
     shown = view(state, "run-1", status="waiting")
     assert "- 중간보고 회의 — 수요일 10시 참석 여부: 참석 가능합니다" in shown.documents["email"]["body"]
     assert [t.status for t in shown.todos] == ["done", "done"]
+
+
+def test_drafting_reestimates_when_gate_blocks_an_estimated_target(setup, monkeypatch):
+    """7b8ad4ed 재현: 산정 뒤 확인 게이트가 산정 대상을 막으면 저장된 산정을 버리고 다시 산정한 뒤 초안을 만든다."""
+    from app.core.config import settings
+    from app.orchestration.decision import Decision
+    from app.orchestration.run_agent3_payload import Agent2RunOutput, Agent3RunOutput
+    from app.orchestration.run_coordination import Assumption
+    from schema.schemas import Agent1Output
+    state, workers, _, _ = setup
+    rt = runtime(setup)
+    results = [rt.step("run-1") for _ in range(4)]
+    assert results[-1]["action"] == "estimate_impact"
+    run = state.get_coordinated_run("run-1")
+    estimated = state.get_result("run-1", run.state.agents["agent3"].current_result_id).result_payload
+    assert any("CR-A-001-1" in e["item_ids"] for e in estimated["estimates"])
+
+    monkeypatch.setattr(settings, "supervisor_clarification_gate_enabled", True)
+    coord = run.coordination.model_copy(deep=True)
+    coord.assumptions = [Assumption(slot="gate:DEFER:item:scope", item_ids=["CR-A-001-1"], stage="agent3",
+                                    kind="unasked", text="적용 범위 고객 확인 대기")]
+    run = run.model_copy(update={"coordination": coord})
+    _, inp = rt._inputs(run)
+    a1, a2, a3 = (rt._result(run, s, m) for s, m in (
+        ("agent1", Agent1Output), ("agent2", Agent2RunOutput), ("agent3", Agent3RunOutput)))
+    items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency") and i.item_id != "CR-A-001-1"]
+    out = rt._impact(run, inp, "RC-SYNTH-2026H2-v1", a1, a2, a3, items, [],
+                     Decision(action="draft_documents", args={"item_ids": [], "kind": "scope_response"}, reason="초안"))
+    assert out.documents  # 예전에는 InvalidStateTransition("Re-estimate changed inputs before drafting")
+    assert not any("CR-A-001-1" in e.item_ids for e in out.estimates)
