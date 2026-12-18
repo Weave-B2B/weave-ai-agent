@@ -86,6 +86,20 @@ class HttpCoordinatedRunStateClient(HttpRunStateClient):
     def resume_run(self, req):
         return self._coordinated_write(req, "resume")
 
+    # Run 단위 작업 점유 (worker_lease.hold_run). 다른 작업이 점유 중이면 acquired=false
+    def acquire_worker_lease(self, run_id, token, operation_id, ttl_seconds):
+        self._enabled()
+        return bool(self._call("POST", f"/internal/v1/runs/{run_id}/worker-lease", run_id=run_id, json={
+            "holder_token": token, "operation_id": operation_id, "ttl_seconds": ttl_seconds})["acquired"])
+
+    def renew_worker_lease(self, run_id, token, ttl_seconds):
+        return bool(self._call("POST", f"/internal/v1/runs/{run_id}/worker-lease/renew", run_id=run_id, json={
+            "holder_token": token, "ttl_seconds": ttl_seconds})["acquired"])
+
+    def release_worker_lease(self, run_id, token):
+        self._call("POST", f"/internal/v1/runs/{run_id}/worker-lease/release", run_id=run_id,
+                   json={"holder_token": token})
+
     def _coordinated_write(self, req, path):
         self._enabled()
         return self._write(req, path)

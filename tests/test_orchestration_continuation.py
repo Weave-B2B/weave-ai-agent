@@ -234,3 +234,74 @@ def test_agent_failure_log_keeps_message_and_stage(runtime, caplog):
         continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY))
     record = next(r for r in caplog.records if "에이전트 실패로 멈춤" in r.getMessage())
     assert "agent3" in record.getMessage() and "exactly once" in record.getMessage() and record.exc_info
+
+
+class LeaseBackend:
+    """Run 단위 작업 점유를 흉내 낸다. holder가 있으면 다른 토큰은 잡지 못한다."""
+    def __init__(self, holder=None, error=None):
+        self.holder, self.error, self.calls = holder, error, []
+
+    def acquire_worker_lease(self, run_id, token, operation_id, ttl):
+        self.calls.append(("acquire", operation_id))
+        if self.error:
+            raise self.error
+        if self.holder and self.holder != token:
+            return False
+        self.holder = token
+        return True
+
+    def renew_worker_lease(self, run_id, token, ttl):
+        self.calls.append(("renew", None))
+        return self.holder == token
+
+    def release_worker_lease(self, run_id, token):
+        self.calls.append(("release", None))
+        if self.holder == token:
+            self.holder = None
+
+
+def _with_backend(monkeypatch, runtime, backend):
+    def build(actor):
+        try:
+            yield SimpleNamespace(runtime=runtime["runtime"], backend=backend)
+        finally:
+            runtime["closed"] += 1
+    monkeypatch.setattr(services, "build_run_supervisor_services", build)
+
+
+def test_job_holds_run_lease_and_releases_it(runtime, monkeypatch):
+    backend = LeaseBackend()
+    _with_backend(monkeypatch, runtime, backend)
+    assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "waiting_input"
+    assert backend.calls[0] == ("acquire", "op-1") and backend.calls[-1] == ("release", None)
+    assert backend.holder is None and runtime["runtime"].calls == [("run-1", 7)]
+
+
+def test_second_job_skips_while_another_job_runs_the_run(runtime, monkeypatch):
+    """복구 재발행 등으로 같은 Run 요청이 겹치면 실행하지 않고, 워커는 잠시 뒤 다시 시도한다."""
+    backend = LeaseBackend(holder="other-job")
+    _with_backend(monkeypatch, runtime, backend)
+    assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "skipped"
+    assert runtime["runtime"].calls == [] and backend.holder == "other-job"
+    job = jobs.orchestration_job(BODY)
+    from app.worker.runner import RetryLater
+    with pytest.raises(RetryLater):
+        job.run()
+
+
+def test_lease_is_renewed_while_the_job_runs(monkeypatch):
+    import time
+    from app.orchestration.worker_lease import hold_run
+    backend = LeaseBackend()
+    with hold_run(backend, "run-1", "op-1", ttl=120, renew_every=0.01) as held:
+        assert held
+        time.sleep(0.05)
+    assert ("renew", None) in backend.calls and backend.holder is None
+
+
+def test_backend_without_lease_api_runs_without_lease(runtime, monkeypatch):
+    from app.orchestration.run_state import RunStateError
+    backend = LeaseBackend(error=RunStateError("Backend 응답 오류 404"))
+    _with_backend(monkeypatch, runtime, backend)
+    assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "waiting_input"
+    assert runtime["runtime"].calls == [("run-1", 7)]
