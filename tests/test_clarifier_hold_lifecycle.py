@@ -523,3 +523,92 @@ def test_e2e_flags_off_keeps_the_legacy_blocking_contract(monkeypatch):
     outcome = _drive(state, workers, decisions, Gate())
     assert outcome["status"] in ("waiting", "waiting_input")
     assert [n["blocking"] for n in _a3(state)["needs"]] == [True]
+
+
+def test_e2e_information_needs_and_legacy_needs_together_reach_final_review(monkeypatch):
+    from test_agent2_orchestrator_adapter import CountingAgent
+    from test_run_supervisor import ActionsOnlyLlm
+    from app.agents.agent3.agent import LlmAgent3
+    from app.agents.base import AgentSet
+    from app.agents.fixture import FixtureAgent1, load_chain
+    from app.llm.fake import FakeLlm
+    from app.orchestration.fake_run_coordination import FakeCoordinatedRunStateClient
+    from app.orchestration.run_state import RunInputs
+    from schema.schemas import Agent1Input
+    _flags(monkeypatch)
+    chain = load_chain()
+    state = FakeCoordinatedRunStateClient()
+    state.create_run("run-1", RunInputs(agent1_input=Agent1Input.model_validate(chain["CR-A-001"]["agent1_input"]),
+                                        rate_card_id="RC-SYNTH-2026H2-v1"))
+    payload = {
+        "estimates": [{"item_numbers": [1], "status": "draft", "lines": copy.deepcopy(LINES)}],
+        "questions": [],
+        "information_needs": [{
+            "item_numbers": [1], "slot": "list_export_reuse", "missing": "기존 검색·필터 재사용 여부",
+            "information_type": "existing_system_state", "uncertainty": "재사용 가능 시 공수 절감",
+            "affected_outputs": ["effort"], "answer_owner": "technical_owner",
+            "retrievability": "none", "assumption": "재사용 전제로 산정", "scenarios": [], "evidence_refs": [],
+        }],
+        "needs": [{"kind": "client_input", "item_numbers": [1], "topic": "기존 검색·필터 재사용 가능 여부 확인"}],
+    }
+    workers = AgentSet(FixtureAgent1(chain), CountingAgent("CR-A-001"), LlmAgent3(FakeLlm([copy.deepcopy(payload)] * 8)))
+    outcome = _drive(state, workers, ActionsOnlyLlm(list(FLOW) * 3), Gate())
+    assert outcome["status"] == "waiting_final_review", outcome.get("reason")
+    a3 = _a3(state)
+    assert a3["status"] == "IMPACT_DRAFT_READY"
+    assert all(not n["blocking"] for n in a3["needs"])
+
+
+def test_e2e_more_evidence_blocks_premature_draft_documents_and_keeps_legitimate_block(monkeypatch):
+    from test_agent2_orchestrator_adapter import CountingAgent
+    from test_run_supervisor import ActionsOnlyLlm
+    from app.agents.agent3.agent import LlmAgent3
+    from app.agents.base import AgentSet
+    from app.agents.fixture import FixtureAgent1, load_chain
+    from app.llm.fake import FakeLlm
+    from app.orchestration.fake_run_coordination import FakeCoordinatedRunStateClient
+    from app.orchestration.run_state import RunInputs
+    from app.orchestration.run_supervisor import RunSupervisorRuntime
+    from schema.schemas import Agent1Input
+    _flags(monkeypatch)
+    chain = load_chain()
+    state = FakeCoordinatedRunStateClient()
+    state.create_run("run-1", RunInputs(agent1_input=Agent1Input.model_validate(chain["CR-A-001"]["agent1_input"]),
+                                        rate_card_id="RC-SYNTH-2026H2-v1"))
+    payload = {
+        "estimates": [{"item_numbers": [1], "status": "draft", "lines": copy.deepcopy(LINES)}],
+        "questions": [],
+        "needs": [{"kind": "more_evidence", "item_numbers": [1], "topic": "사진 저장소 제외 조항 근거 확인"}],
+    }
+    scope = CountingAgent("CR-A-001")
+    workers = AgentSet(FixtureAgent1(chain), scope, LlmAgent3(FakeLlm([copy.deepcopy(payload)] * 8)))
+    # Model tries to pick draft_documents right after estimate_impact even though more_evidence hasn't retried Agent 2.
+    # Because draft_documents is omitted from allowed while eligible retry exists, it must fail validation if picked,
+    # proving premature draft_documents cannot bypass assess_scope.
+    allowed_trace = []
+    class TracingDecisions(ActionsOnlyLlm):
+        def _call(self, *, system, user, schema, tool_name, max_tokens, temperature):
+            import json as _json
+            allowed_trace.append(_json.loads(user).get("allowed_actions", []))
+            return super()._call(system=system, user=user, schema=schema, tool_name=tool_name,
+                                 max_tokens=max_tokens, temperature=temperature)
+
+    decisions = TracingDecisions([
+        FLOW[0], FLOW[1], FLOW[2],
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"], "focus": "사진 저장소 제외 조항 근거 확인"}, "reason": "재조사"},
+        FLOW[3],
+    ] * 2)
+    gate = Gate({"scope_missing": ASK_ITEM})
+    from app.agents.agent3.workflow import FAKE_EMAIL
+    outcome = None
+    for _ in range(12):
+        outcome = RunSupervisorRuntime(state, workers, decisions, FakeLlm([copy.deepcopy(FAKE_EMAIL)] * 4),
+                                       gate_llm=gate, writer_llm=gate).step("run-1")
+        if outcome["status"] != "ready":
+            break
+    # Right after estimate_impact (4th decision), allowed_actions must offer assess_scope and NOT draft_documents.
+    assert "assess_scope" in allowed_trace[3] and "draft_documents" not in allowed_trace[3]
+    assert len(scope.calls) == 2
+    assert outcome["status"] == "waiting" and outcome["reason"] == FINAL_HOLD
+    assert any(release_paths(outcome["run"].coordination, a) == ["pm_scope_judgment"]
+               for a in outcome["run"].coordination.assumptions)
