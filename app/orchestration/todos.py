@@ -61,8 +61,12 @@ def estimate_target_ids(items, coordination) -> set[str]:
     return targets
 
 
-def build_todos(state, coordination, a1, a2=None, a3=None, *, blocked: set[str] = frozenset()) -> list[Todo]:
-    """Run 상태(state·coordination)와 현재 Agent 결과로 할 일 목록을 만든다. a1이 없으면 빈 목록."""
+def build_todos(state, coordination, a1, a2=None, a3=None, *, blocked: set[str] = frozenset(),
+                documents: dict | None = None) -> list[Todo]:
+    """Run 상태(state·coordination)와 현재 Agent 결과로 할 일 목록을 만든다. a1이 없으면 빈 목록.
+
+    documents: 회신 사항까지 합친 고객 문서 (reply_draft.compose_documents). 없으면 Agent 3 문서를 쓴다.
+    """
     if a1 is None:
         return []
     a2 = a2 if a2 is not None and _fresh(state, "agent2") else None
@@ -105,19 +109,34 @@ def build_todos(state, coordination, a1, a2=None, a3=None, *, blocked: set[str] 
         add("answer_question", q.text, q.item_ids, done=q.status == "resolved", owner=q.target,
             todo_id=f"answer_question:{q.question_id}")
 
-    documents = a3.documents if a3 else {}
+    if documents is None:
+        documents = a3.documents if a3 else {}
     if targets - blocked:
         add("attach_quote", "견적서 작성·첨부", sorted(targets - blocked), done="agreement" in documents,
             todo_id="attach_quote")
     if todos:
-        add("draft_reply", "답장 초안 작성", [], done="email" in documents or "scope_reply" in documents,
+        # 회신 사항에 아직 PM 회신이 없는 항목이 있으면 초안이 완성되지 않았다
+        email = documents.get("email") or documents.get("scope_reply")
+        email = email if isinstance(email, dict) else (email.model_dump() if email is not None else None)
+        add("draft_reply", "답장 초안 작성", [], done=bool(email) and not email.get("reply_missing_item_ids"),
             todo_id="draft_reply")
     return todos
 
 
 def run_todos(backend, run) -> list[Todo]:
-    """조회 응답용: 저장된 현재 결과를 읽어 할 일을 계산한다. 결과를 읽지 못하면 빈 목록 (조회는 막지 않는다)."""
+    """저장된 현재 결과를 읽어 할 일을 계산한다."""
+    return run_reply_view(backend, run, None)[1]
+
+
+def run_reply_view(backend, run, documents) -> tuple[dict | None, list[Todo]]:
+    """조회 응답용: 고객 문서에 회신 사항을 합치고 할 일을 계산한다.
+
+    documents가 None이면 Agent 3 결과의 문서를 쓴다(최신이 아니면 빈 문서).
+    결과를 읽지 못하면 문서는 그대로·할 일은 빈 목록이다 (조회는 막지 않는다).
+    """
     import logging
+
+    from app.orchestration.reply_draft import compose_documents
 
     from app.agents.target_guard import blocked_target_ids
     from app.orchestration.run_agent3_payload import Agent2RunOutput, Agent3RunOutput
@@ -131,9 +150,14 @@ def run_todos(backend, run) -> list[Todo]:
         return model.model_validate({k: v for k, v in payload.items() if k in model.model_fields})
 
     try:
-        a1 = result("agent1", Agent1Output)
-        return build_todos(run.state, run.coordination, a1, result("agent2", Agent2RunOutput),
-                           result("agent3", Agent3RunOutput), blocked=blocked_target_ids(a1))
-    except Exception:  # noqa: BLE001 — 할 일은 보조 정보다
-        logging.getLogger(__name__).warning("todos 계산 실패 run_id=%s", run.state.run_id, exc_info=True)
-        return []
+        a1, a3 = result("agent1", Agent1Output), result("agent3", Agent3RunOutput)
+        if documents is None:
+            fresh = a3 is not None and _fresh(run.state, "agent3")
+            documents = {k: d.model_dump(mode="json") for k, d in a3.documents.items()} if fresh else {}
+        composed = compose_documents(documents, a1, run.coordination)
+        todos = build_todos(run.state, run.coordination, a1, result("agent2", Agent2RunOutput), a3,
+                            blocked=blocked_target_ids(a1), documents=composed)
+        return composed, todos
+    except Exception:  # noqa: BLE001 — 회신 합성·할 일은 보조 정보다
+        logging.getLogger(__name__).warning("답장 합성·todos 계산 실패 run_id=%s", run.state.run_id, exc_info=True)
+        return documents, []

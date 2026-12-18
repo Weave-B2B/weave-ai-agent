@@ -12,7 +12,7 @@ from app.orchestration.run_coordination import (
     ResumeRun,
 )
 from app.orchestration.run_state import RunStateSnapshot
-from app.orchestration.todos import Todo, run_todos
+from app.orchestration.todos import Todo, run_reply_view
 from app.orchestration.services import RunSupervisorServices, build_run_supervisor_services
 
 router = APIRouter(prefix="/api/v2/runs/{run_id}/supervisor", tags=["Run supervisor"],
@@ -72,10 +72,12 @@ def view(backend, run_id, *, status="ready", action=None, reason=None):
         reason = run.coordination.hold_reason
     if result.current_result_id and not result.stale:
         documents = backend.get_result(run_id, result.current_result_id).result_payload.get("documents", {})
+    # 고객 답장에 PM 회신(reply-) 사항을 합친다. 회신 항목만 있으면 회신 사항만으로 답장을 만든다 (#208)
+    documents, todos = run_reply_view(backend, run, documents)
     # Do not expose execution lease tokens or internal host state to a browser.
     return SupervisorView(status=status, action=action, reason=reason, state=run.state,
-                          questions=run.coordination.questions, documents=documents, review_bundle=run.review_bundle,
-                          assumptions=run.coordination.assumptions, todos=run_todos(backend, run))
+                          questions=run.coordination.questions, documents=documents or {}, review_bundle=run.review_bundle,
+                          assumptions=run.coordination.assumptions, todos=todos)
 
 
 @router.get("", response_model=SupervisorView)

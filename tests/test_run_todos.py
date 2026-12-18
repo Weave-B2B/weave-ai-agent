@@ -36,7 +36,7 @@ def test_mixed_mail_lists_every_reply_part_before_analysis():
 
 def test_done_follows_results_and_unanswered_confirmation_goes_to_pm():
     a2 = NS(assessments=[NS(item_id="C-1", confirmation_answer=None), NS(item_id="C-2", confirmation_answer=None)])
-    a3 = NS(estimates=[NS(status="draft", item_ids=["C-1"])], documents={"email": {}, "agreement": {}})
+    a3 = NS(estimates=[NS(status="draft", item_ids=["C-1"])], documents={"email": {"body": "b"}, "agreement": {"body": "a"}})
     reply = NS(question_id="reply-C-3", status="resolved", text="", item_ids=["C-3"], target="pm")
     todos = _by_id(build_todos(_state(), _coord([reply]), MIXED, a2, a3))
     assert todos["assess_scope:C-1"].status == todos["estimate:C-1"].status == "done"
@@ -46,7 +46,7 @@ def test_done_follows_results_and_unanswered_confirmation_goes_to_pm():
 
 
 def test_stale_results_do_not_count_and_blocked_items_are_marked():
-    a3 = NS(estimates=[NS(status="draft", item_ids=["C-1"])], documents={"email": {}})
+    a3 = NS(estimates=[NS(status="draft", item_ids=["C-1"])], documents={"email": {"body": "b"}})
     todos = _by_id(build_todos(_state(agent3=True), _coord(), MIXED, None, a3, blocked={"C-2"}))
     assert todos["estimate:C-1"].status == "pending" and todos["draft_reply"].status == "pending"
     assert todos["answer_confirmation:C-2"].status == "blocked"
@@ -65,3 +65,12 @@ def test_non_scope_confirmation_and_empty_input():
     assert [t.todo_id for t in build_todos(_state(), _coord(), a1)] == ["pm_reply:C-1", "draft_reply"]
     assert build_todos(_state(), _coord(), None) == []
     assert build_todos(_state(), _coord(), NS(items=[_item(1, "inform", "constraint")])) == []
+
+
+def test_draft_reply_waits_for_pm_replies_in_composed_email():
+    a1 = NS(items=[_item(1, "status_check")])
+    composed = {"email": {"body": "b", "reply_missing_item_ids": ["C-1"]}}
+    todos = _by_id(build_todos(_state(), _coord(), a1, documents=composed))
+    assert todos["draft_reply"].status == "pending"
+    composed["email"]["reply_missing_item_ids"] = []
+    assert _by_id(build_todos(_state(), _coord(), a1, documents=composed))["draft_reply"].status == "done"
