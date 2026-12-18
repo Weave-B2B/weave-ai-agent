@@ -62,7 +62,7 @@
 - [x] 🔥 `ItemIntents.PATTERN`에 `schedule` 추가
 - [x] 🔥 supervisor 응답 `todos`를 `OrchestrationView`로 전달
 - [ ] 🔥 CR 목록·통계의 "변경요청" 집계는 intake_intent·항목 intent로 필터
-- [ ] 발송 API(`ChangeRequestMailService.sendReply`)는 재사용. 발송 전 todos 미완료 시 거부(PM 제외 표시 예외)
+- [x] 발송 전 todos 미완료 시 거부 (`MAIL_TODOS_PENDING` 409). PM이 뺀 할 일은 `SendRequest.skippedTodoIds`로 제외, todos 조회 실패 시 막지 않음
 
 **frontend (feat/#160)**
 - [ ] 🔥 할일 목록 표시 (완료/남음/PM 제외)
