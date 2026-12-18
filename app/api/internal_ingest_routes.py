@@ -18,6 +18,7 @@ from pydantic.alias_generators import to_camel
 
 from app.api.internal_analysis_routes import REPORT_BACKOFF_SEC, REPORT_RETRIES, _require_token
 from app.core.config import settings
+from app.agents.mail_dlp import MailHold
 from app.indexing.backend import IngestReportError, build_client
 from app.indexing.messages import IndexRequest, IndexResult
 from app.indexing.pipeline import extraction_version_for
@@ -73,16 +74,22 @@ def run_ingest(req: IndexRequest) -> None:
         embedder = build_embedder(settings)
         if embedder is None:
             raise RuntimeError("EMBED_PROVIDER=none — 임베딩 모델이 없음")
+        from app.embed.protection import scoped
+        embedder = scoped(embedder, str(req.project_id))
         store = open_pg_store(settings, embedder)
         _ensure_schema(store)
         objects = S3Store(settings.s3_endpoint or None, settings.s3_region,
                           settings.s3_access_key_id or None, settings.s3_secret_access_key or None)
         result = index_document(req, objects, embedder, store, settings.s3_source_bucket, settings.s3_result_bucket)
+    except MailHold:
+        result = IndexResult(status="FAILED", request_id=req.request_id, document_version_id=req.document_version_id,
+                             failed_stage="EMBED", error_code="EMBEDDING_POLICY_REVIEW", retryable=False,
+                             error_message="임베딩 정책 확인 필요", extraction_version=extraction_version_for(req))
     except Exception as exc:                # 설정·연결 문제는 파이프라인 밖에서 난다. 처리 중으로 멈춰 있지 않게 FAILED로 알린다
-        log.exception("색인 준비 실패 document_version_id=%s", req.document_version_id)
+        log.warning("색인 준비 실패 유형=%s", type(exc).__name__)
         result = IndexResult(status="FAILED", request_id=req.request_id, document_version_id=req.document_version_id,
                              failed_stage="EMBED", error_code="INDEXING_UNAVAILABLE", retryable=True,
-                             error_message=f"{type(exc).__name__}: {exc}"[:500], extraction_version=extraction_version_for(req))
+                             error_message=type(exc).__name__, extraction_version=extraction_version_for(req))
     _report(req.document_version_id, result)
 
 

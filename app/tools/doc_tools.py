@@ -108,8 +108,8 @@ def _lexical(query: str, pool: list[dict]) -> list[tuple[float, dict]]:
     return scored
 
 
-@lru_cache(maxsize=1)
-def vector_backend():
+@lru_cache(maxsize=8)
+def vector_backend(project=None, revision=None):
     """(embedder, store) 또는 None. 설정·색인이 없으면 None → 어휘 검색만. 모델이 다르면 IndexMismatch."""
     from app.core.config import settings
     from app.embed import build_embedder
@@ -119,15 +119,20 @@ def vector_backend():
     emb = build_embedder(settings)
     if emb is None:
         return None
+    path = settings.embed_index_path
+    if settings.dlp_embedding_enabled:
+        from app.embed.protection import scoped
+        emb = scoped(emb, project)
+        path = path.with_name(path.name + "." + revision)
     if settings.vector_store == "pgvector":
         from app.kb.vector_store import open_pg_store
         store = open_pg_store(settings, emb)
         store.check(emb)
         return emb, store
-    if not settings.embed_index_path.exists():
+    if not path.exists():
         log.warning("임베딩 색인 없음 (%s) — 어휘 검색만 사용. python -m app.kb.build_index", settings.embed_index_path)
         return None
-    store = LocalVectorStore(settings.embed_index_path)
+    store = LocalVectorStore(path)
     store.check(emb)
     return emb, store
 
@@ -141,6 +146,8 @@ def _query_vector(query: str) -> tuple[float, ...]:
 
 def retrieval_label() -> str:
     from app.core.config import settings
+    if settings.dlp_embedding_enabled:
+        return settings.retrieval_mode + ":protected"
     vb = vector_backend()
     return f"{settings.retrieval_mode}:{vb[1].model_id}" if vb else "lexical-bigram-v0"
 
@@ -156,13 +163,24 @@ def search_docs(query: str, baseline_id: str, top_k: int = 5, filters: dict | No
         allowed = {d for d in allowed if documents()[d]["doc_type"] in filters["doc_types"]}
     pool = [s for (d, _), s in sections().items() if d in allowed]
     lex = _lexical(query, pool)
-    vb = vector_backend()
+    if settings.dlp_embedding_enabled and settings.retrieval_mode != "lexical":
+        from app.embed.protection import revision
+        project = b.get("project_id")
+        if not pool:
+            return []
+        if any(s.get("project_id") != project for s in pool):
+            raise ToolInputError("Mixed project candidates")
+        vb = vector_backend(project, revision(project))
+    else:
+        vb = None if settings.retrieval_mode == "lexical" else vector_backend()
     if vb is None:
         ranked = [(sc, s, "lexical") for sc, s in lex]
     else:
         _, store = vb
         by_chunk = {s["chunk_id"]: s for s in pool}
-        vec = [(sc, by_chunk[cid]) for cid, sc in store.search(list(_query_vector(query)), set(by_chunk), top_k=max(top_k * 4, 20))]
+        vector = (vb[0].embed_query([query])[0] if settings.dlp_embedding_enabled
+                  else list(_query_vector(query)))
+        vec = [(sc, by_chunk[cid]) for cid, sc in store.search(vector, set(by_chunk), top_k=max(top_k * 4, 20))]
         if settings.retrieval_mode == "vector":
             ranked = [(sc, s, "vector") for sc, s in vec]
         else:

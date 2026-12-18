@@ -467,3 +467,38 @@ def test_explicit_question_hold_owner_mismatch_does_not_use_legacy_fallback():
     coord = CoordinationState(questions=[q], hold_reason=unknown_hold_reason(q, legacy=True),
                               question_hold=QuestionHold(reason="다른 보류", question_ids=[q.question_id]))
     assert not owns_unknown_hold(coord)
+
+
+def test_only_replacement_metadata_roundtrips(flow, monkeypatch):
+    from app.core.config import settings
+    from app.agents.mail_dlp import mask_mail
+    from app.agents.masking_report import digest
+    monkeypatch.setattr(settings, "dlp_agent1_enabled", True)
+    output = Agent1Output.model_validate(load_chain()["CR-A-001"]["agent1_gold"])
+    runner = CoordinatedAgentRunner(flow.client)
+    text = "검색 문의 test@example.test"
+
+    def worker():
+        mask_mail("", text, [], lambda _: [], 6000, analysis=True)
+        return output
+
+    first = runner.execute("run", "agent1", worker)
+    result = flow.client.get_result("run", first.result_id).result_payload
+    report = result["meta"]["debug"]["masking"]
+    assert report == {"status": "MASKED", "counts": {"EMAIL": 1},
+                      "examples": [{"digest": digest(text), "marks": [[6, len(text), "EMAIL"]]}]}
+    assert text not in str(report)
+    assert runner.execute("run", "agent1", worker).result_id == first.result_id
+
+
+def test_protection_hold_no_user_text(flow, monkeypatch):
+    from app.core.config import settings
+    from app.agents.outbound_text import guard
+    from app.agents.base import AgentFailure
+    monkeypatch.setattr(settings, "dlp_agent1_enabled", True)
+    with pytest.raises(AgentFailure):
+        CoordinatedAgentRunner(flow.client).execute("run", "agent1", lambda: guard("unapproved", "agent1"))
+    rid = next(x["result_id"] for x in flow.client.history("run") if x["event"] == "result_committed")
+    payload = flow.client.get_result("run", rid).result_payload
+    assert payload["meta"]["debug"]["masking"] == {"status": "HELD"}
+    assert "unapproved" not in str(payload)

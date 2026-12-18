@@ -1,0 +1,104 @@
+[
+  {
+    "case": "name-before-evidence",
+    "original": "홍길동 과장에게 문의해 주세요. 보고서 다운로드 기능을 추가해 주세요.",
+    "normalized": "홍길동 과장에게 문의해 주세요. 보고서 다운로드 기능을 추가해 주세요.",
+    "nerSpans": [
+      [
+        0,
+        3,
+        "PERSON"
+      ]
+    ],
+    "masked": "[PERSON] 과장에게 문의해 주세요. 보고서 다운로드 기능을 추가해 주세요.",
+    "modelQuote": "보고서 다운로드 기능을 추가해 주세요.",
+    "expectedOriginalRange": [
+      18,
+      39
+    ],
+    "ambiguous": false
+  },
+  {
+    "case": "inside-evidence",
+    "original": "문의 사항\r\n홍길동 담당자에게 전달해 주세요.",
+    "normalized": "문의 사항\n홍길동 담당자에게 전달해 주세요.",
+    "nerSpans": [
+      [
+        6,
+        9,
+        "PERSON"
+      ]
+    ],
+    "masked": "문의 사항\n[PERSON] 담당자에게 전달해 주세요.",
+    "modelQuote": "[PERSON] 담당자에게 전달해 주세요.",
+    "expectedOriginalRange": [
+      7,
+      25
+    ],
+    "ambiguous": false
+  },
+  {
+    "case": "unicode-crlf",
+    "original": "📄 홍길동\r\n납기 변경 요청",
+    "normalized": "📄 홍길동\n납기 변경 요청",
+    "nerSpans": [
+      [
+        2,
+        5,
+        "PERSON"
+      ]
+    ],
+    "masked": "📄 [PERSON]\n납기 변경 요청",
+    "modelQuote": "납기 변경",
+    "expectedOriginalRange": [
+      13,
+      25
+    ],
+    "ambiguous": false
+  },
+  {
+    "case": "same-name-twice",
+    "original": "홍길동 검토 후 홍길동에게 전달",
+    "normalized": "홍길동 검토 후 홍길동에게 전달",
+    "nerSpans": [
+      [
+        0,
+        3,
+        "PERSON"
+      ],
+      [
+        9,
+        12,
+        "PERSON"
+      ]
+    ],
+    "masked": "[PERSON] 검토 후 [PERSON]에게 전달",
+    "modelQuote": "[PERSON]에게 전달",
+    "expectedOriginalRange": [
+      9,
+      17
+    ],
+    "ambiguous": false
+  },
+  {
+    "case": "ambiguous",
+    "original": "홍길동 검토 요청. 홍길동 검토 요청.",
+    "normalized": "홍길동 검토 요청. 홍길동 검토 요청.",
+    "nerSpans": [
+      [
+        0,
+        3,
+        "PERSON"
+      ],
+      [
+        11,
+        14,
+        "PERSON"
+      ]
+    ],
+    "masked": "[PERSON] 검토 요청. [PERSON] 검토 요청.",
+    "modelQuote": "[PERSON] 검토 요청",
+    "expectedOriginalRange": null,
+    "ambiguous": true
+  }
+]

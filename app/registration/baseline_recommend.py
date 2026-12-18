@@ -37,6 +37,7 @@ class Candidate(_Camel):
 
 
 class RecommendRequest(_Camel):
+    project_id: str | None = None
     project_name: str
     customer_name: str | None = None
     candidates: list[Candidate] = Field(default_factory=list, max_length=MAX_DOCS)
@@ -68,6 +69,7 @@ class AssessmentOut(_Camel):
 
 
 class RecommendResponse(_Camel):
+    masking: dict | None = None
     documents: list[AssessmentOut]
     summary: str
     model: str | None = None

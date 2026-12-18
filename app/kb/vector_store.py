@@ -14,6 +14,8 @@ from typing import Protocol
 import numpy as np
 
 from app.embed.base import Embedder
+from app.embed.protection import ScopedEmbedder, scoped, single_project
+from app.core.config import settings
 
 
 class IndexMismatch(RuntimeError):
@@ -77,6 +79,9 @@ class LocalVectorStore:
 
 def build_index(embedder: Embedder, sections: dict, path: Path, previous: Path | None = None) -> dict:
     """모든 섹션을 임베딩해 저장한다. 같은 모델·같은 텍스트인 청크는 이전 색인의 벡터를 재사용한다."""
+    if settings.dlp_embedding_enabled:
+        embedder = scoped(embedder, single_project(sections))
+        path = Path(str(path) + "." + embedder.model_id.split(":")[-1])
     reuse: dict[tuple[str, str], list[float]] = {}
     prev = Path(previous or path)
     if prev.exists():
@@ -85,9 +90,13 @@ def build_index(embedder: Embedder, sections: dict, path: Path, previous: Path |
             reuse = {(it["chunk_id"], it["text_hash"]): it["vector"] for it in old["items"]}
     secs = list(sections.values())
     texts = [chunk_text(s) for s in secs]
+    provider = embedder
+    if isinstance(embedder, ScopedEmbedder):
+        texts = embedder.prepare([(s["project_id"], t) for s, t in zip(secs, texts)])
+        provider = embedder.provider
     hashes = [text_hash(t) for t in texts]
     todo = [i for i, (s, h) in enumerate(zip(secs, hashes)) if (s["chunk_id"], h) not in reuse]
-    fresh = dict(zip(todo, embedder.embed([texts[i] for i in todo]))) if todo else {}
+    fresh = dict(zip(todo, provider.embed([texts[i] for i in todo]), strict=True)) if todo else {}
     items = [{"chunk_id": s["chunk_id"], "doc_id": s["doc_id"], "section_id": s["section_id"],
               "extraction_version": s["extraction_version"], "text_hash": h,
               "vector": [round(x, 6) for x in (fresh[i] if i in fresh else reuse[(s["chunk_id"], h)])]}
@@ -182,19 +191,38 @@ class PgVectorStore:
                     [(c, self.model_id, d, p, np.asarray(v, dtype=np.float32), h, x) for c, d, p, v, h, x in rows])
 
 
-def build_pg_index(embedder: Embedder, sections: dict, store: PgVectorStore, scope) -> dict:
+def build_pg_index(embedder: Embedder, sections: dict, store: PgVectorStore, scope, *, input_hashes=None, reports=None) -> dict:
     """섹션을 pgvector에 색인한다. 같은 ID·같은 내용은 재사용, 같은 ID·다른 내용은 IndexConflict (덮어쓰지 않음).
     scope(section) → (document_version_id, project_id) UUID 문자열."""
     secs = list(sections.values())
     texts = [chunk_text(s) for s in secs]
+    provider = embedder
+    if settings.dlp_embedding_enabled:
+        if not isinstance(embedder, ScopedEmbedder) or profile_id(embedder) != store.model_id:
+            raise IndexConflict("Protected profile required")
+        scoped(embedder, embedder.project)
+        from app.agents.masking_report import capture, digest
+        with capture() as report:
+            safe = embedder.prepare([(scope(s)[1], t) for s, t in zip(secs, texts)])
+        if reports is not None:
+            for s, text in zip(secs, texts):
+                key = digest(text.replace("\r\n", "\n").replace("\r", "\n"))
+                if key in report.fields:
+                    reports[s["chunk_id"]] = {"digest": key, "marks": report.fields[key]}
+        texts = safe
+        provider = embedder.provider
     want = {s["chunk_id"]: (*scope(s), text_hash(t), s["extraction_version"]) for s, t in zip(secs, texts)}
+    if input_hashes is not None:
+        input_hashes.update({cid: row[2] for cid, row in want.items()})
     have = store.existing(list(want))
     bad = [c for c, row in have.items() if row != want[c]]
     if bad:
         raise IndexConflict(f"{len(bad)}개 청크가 같은 ID·다른 내용 (예: {bad[0]}) — 추출 버전을 올려 새 ID로 색인할 것")
     todo = [i for i, s in enumerate(secs) if s["chunk_id"] not in have]
     if todo:
-        vectors = embedder.embed([texts[i] for i in todo])
+        vectors = provider.embed([texts[i] for i in todo])
+        if len(vectors) != len(todo):
+            raise IndexConflict("Embedding count mismatch")
         store.insert([(secs[i]["chunk_id"], *want[secs[i]["chunk_id"]][:2], v, *want[secs[i]["chunk_id"]][2:])
                       for i, v in zip(todo, vectors)])
     return {"chunks": len(secs), "embedded": len(todo), "reused": len(secs) - len(todo),

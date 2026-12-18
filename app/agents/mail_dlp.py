@@ -82,7 +82,22 @@ _COUNT = re.compile(r"(?<![\d.,])\d+(?:천만|백만|십만|억|천|만)[ \t]*(?
 _SCHEDULE = re.compile(r"(?<![\d.,])(?:0?[1-9]|1[0-2])월(?:[ \t]*(?:0?[1-9]|[12]\d|3[01])일)?")
 
 
-def _price_marks(value, counters):
+def _price_marks(value, counters, *, analysis=False):
+    if analysis:
+        # Ignore only well-formed calendar dates and durations in the price
+        # detector. Other detectors still see the entire original string.
+        from datetime import date
+
+        def calendar_fragment(match):
+            if "-" in match[0]:
+                try:
+                    date.fromisoformat(match[0])
+                except ValueError:
+                    return match[0]
+            return " " * len(match[0])
+
+        value = re.sub(r"(?<![0-9.,-])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,3}일)(?![0-9.,-])",
+                       calendar_fragment, value)
     for line in value.splitlines():
         normalized = unicodedata.normalize("NFKC", line)
         if _MONEY_HINT.search(normalized) and (
@@ -148,7 +163,7 @@ def _risk(text):
     return None
 
 
-def _redact(text, marks):
+def _redact(text, marks, *, boundaries=None, original=None):
     # All detectors work on the very same normalized string. Merge overlaps first.
     merged = []
     for a, b, kind in sorted(marks):
@@ -157,10 +172,19 @@ def _redact(text, marks):
             merged.append((start, max(b, end), kind if kind == prev else "PRIVATE"))
         else:
             merged.append((a, b, kind))
+    if original is not None:
+        from app.agents.masking_report import note
+        note(original, len(text), merged)
     pieces, pos = [], 0
     for a, b, kind in merged:
         pieces.extend((text[pos:a], "["+kind+"]"))
+        if boundaries is not None:
+            boundaries.extend(range(pos + 1, a + 1))
+            boundaries.extend([None] * (len(kind) + 1))
+            boundaries.append(b)
         pos = b
+    if boundaries is not None:
+        boundaries.extend(range(pos + 1, len(text) + 1))
     return "".join(pieces) + text[pos:]
 
 
@@ -196,12 +220,12 @@ def _request_context(body):
     return body
 
 
-def mask_mail(subject, body, terms, detect, max_chars):
+def mask_mail(subject, body, terms, detect, max_chars, *, body_boundaries=None, analysis=False):
     subject, body = _normalize(subject), _normalize(body)
     if len(subject) > 500 or len(body) > min(max_chars, 6000) or not body.strip():
         raise MailHold("INPUT_LIMIT")
     context = _request_context(body)
-    if not context.strip() or "\n" in subject or _TAIL.search(context) or _AMBIGUOUS.search(context.strip()) or re.search(
+    if not context.strip() or "\n" in subject or _TAIL.search(context) or (not analysis and _AMBIGUOUS.search(context.strip())) or re.search(
         r"(?im)^\s*(?:[-_=]{3,}|(?:감사합니다|best regards|regards)[.,! ]*\n\s*\S)", context
     ):
         raise MailHold("CONTEXT_REQUIRED")
@@ -218,7 +242,7 @@ def mask_mail(subject, body, terms, detect, max_chars):
             return value
         marks = [(*m.span(), kind) for pattern, kind in ((_EMAIL, "EMAIL"), (_PHONE, "PHONE"))
                  for m in pattern.finditer(value)]
-        marks.extend(_price_marks(value, counters))
+        marks.extend(_price_marks(value, counters, analysis=analysis))
         marks.extend((*match.span("address"), "ADDRESS") for match in _ADDRESS.finditer(value))
         # Cover the full affiliation and signature even if NER returns no spans.
         for pattern in (_NAMED_CONTACT, _SIGNATURE, _INTRO, _AFFILIATED_LINE):
@@ -230,13 +254,14 @@ def mask_mail(subject, body, terms, detect, max_chars):
                 if len(marks) > 4096:
                     raise MailHold("MARK_LIMIT")
         marks.extend(detect(value))
+        original = value
         if keep is not None:
             # Never slice a redaction span when removing a recognized signature.
             if any(start < keep < end for start, end, _ in marks):
                 raise MailHold("CONTEXT_REQUIRED")
             marks = [mark for mark in marks if mark[1] <= keep]
             value = value[:keep]
-        safe = _redact(value, marks)
+        safe = _redact(value, marks, original=original if analysis else None, boundaries=body_boundaries if keep is not None else None)
         folded = unicodedata.normalize("NFKC", safe).casefold()
         if "@" in folded or _PHONE.search(folded) or any(
             unicodedata.normalize("NFKC", term.strip()).casefold() in folded for term in terms

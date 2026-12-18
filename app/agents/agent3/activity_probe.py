@@ -230,21 +230,28 @@ class ActivityProbe:
             reason = f"일부 진행 자료 조회 제한: {'; '.join(dict.fromkeys(partial_warnings))}"
         return self.tools.snapshot(reason)
 
-    def run(self, targets: list[dict]) -> WorkActivitySnapshot:
+    def run(self, targets: list[dict], *, project_id=None) -> WorkActivitySnapshot:
+        from app.agents.outbound_text import guard
+        policy = guard(project_id, "agent3")
         if self.batch_size > 1:
-            return self._run_batch(targets)
+            return self._run_batch(targets, policy)
         history: list[dict] = []
         partial_warnings: list[str] = []
         for n in range(self.max_steps):
+            prompt = self._observation(targets, history, self.max_steps - n)
+            if policy:
+                prompt = policy.prompt(prompt)
             try:
                 step = self.llm.complete_structured(
                     system=PROBE_SYSTEM,
-                    user=self._observation(targets, history, self.max_steps - n),
+                    user=prompt,
                     schema=ProbeStep,
                     tool_name="choose_activity_lookup",
                 ).parsed
             except Exception:  # 모델 실패 — 읽은 데까지만 쓴다
                 return self.tools.snapshot(None if history else "조사 단계 모델 호출에 실패해 진행 자료 없이 산정합니다.")
+            if policy:
+                step = policy.restore(step)
             if step.action == "finish":
                 self._finish(step)
                 break
@@ -256,7 +263,7 @@ class ActivityProbe:
                 return self.tools.snapshot(f"진행 자료를 조회하지 못했습니다: {err.message}")
         return self._done(partial_warnings)
 
-    def _run_batch(self, targets: list[dict]) -> WorkActivitySnapshot:
+    def _run_batch(self, targets: list[dict], policy=None) -> WorkActivitySnapshot:
         """한 단계에 조회를 여러 개 고르게 해 모델 왕복을 줄인다. 실행은 기존과 같은 경로로 하나씩 순서대로 한다."""
         history: list[dict] = []
         partial_warnings: list[str] = []
@@ -264,17 +271,22 @@ class ActivityProbe:
         while n < self.batch_max_steps:
             steps_left = self.batch_max_steps - n
             calls_left = self.tools.budget - self.tools.calls
+            prompt = self._observation(targets, history, steps_left,
+                                           max_lookups=max(1, min(self.batch_size, calls_left)))
+            if policy:
+                prompt = policy.prompt(prompt)
             try:
                 step = self.llm.complete_structured(
                     system=PROBE_BATCH_SYSTEM,
-                    user=self._observation(targets, history, steps_left,
-                                           max_lookups=max(1, min(self.batch_size, calls_left))),
+                    user=prompt,
                     schema=ProbeBatch,
                     tool_name="choose_activity_lookups",
                 ).parsed
             except Exception:  # 모델 실패 — 읽은 데까지만 쓴다
                 return self.tools.snapshot(None if history else "조사 단계 모델 호출에 실패해 진행 자료 없이 산정합니다.")
             # 마지막 단계에서는 조회를 더 하지 않고, 그때 고른 관련 자료로 끝낸다
+            if policy:
+                step = policy.restore(step)
             if step.finish or not step.lookups or steps_left == 1:
                 self._finish(step)
                 break

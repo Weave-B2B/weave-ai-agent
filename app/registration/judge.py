@@ -57,6 +57,7 @@ class ArchiveDocument(BaseModel):
 
 
 class JudgeRequest(BaseModel):
+    project_id: str | None = None
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
     object_key: str = Field(min_length=1)
     bucket: str | None = None
@@ -81,6 +82,7 @@ class Judgement(BaseModel):
 
 
 class JudgeResponse(BaseModel):
+    masking: dict | None = None
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
     subtype: str
     subtype_confidence: str

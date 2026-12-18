@@ -42,12 +42,18 @@ class CoordinatedAgentRunner:
         owned = self.state.get_coordinated_run(run_id)
         lease = owned.executions[agent_type]
         result_id = uuid4().hex
+        from app.agents.masking_report import capture
+        from app.core.config import settings
+        enabled = getattr(settings, f"dlp_{agent_type}_enabled", True)
         try:
-            output = worker()
+            with capture(enabled) as report:
+                output = worker()
             if agent_type in ("agent1", "agent2"):
                 output = output.model_copy(deep=True)
                 output.meta.result_id = result_id
             payload = to_commit_payload(output)
+            if summary := report.summary():
+                payload["meta"]["debug"] = {"masking": summary}
         except Exception as error:
             from app.agents.base import AgentFailure
             from app.tools.impact_workbook import ImpactWorkbookChanged, ImpactWorkbookMissing
@@ -72,20 +78,23 @@ class CoordinatedAgentRunner:
                 diagnostic = failure_diagnostic(error)
             except Exception:
                 pass
+            failed = {"error": {"code": error_code, "stage": agent_type, "diagnostic": diagnostic}}
+            if report.held:
+                failed["meta"] = {"debug": {"masking": {"status": "HELD"}}}
             current = self.state.get_state(run_id)
             self._write(self.state.commit_result, FencedCommit(
                 run_id=run_id, agent_type=agent_type, expected_state_revision=current.state_revision,
                 operation_id=uuid4().hex, execution_token=acquired.execution_token,
                 execution_status="FAILED", requested_run_status="FAILED", result_id=uuid4().hex,
                 upstream_result_ids=lease.upstream_result_ids,
-                result_payload={"error": {"code": error_code, "stage": agent_type,
-                                          "diagnostic": diagnostic}}))
+                result_payload=failed))
             raise
         current = self.state.get_state(run_id)
         previous = initial.agents[agent_type]
         if previous.current_result_id and not previous.stale:
             prior = self.state.get_result(run_id, previous.current_result_id)
-            if (prior.upstream_result_ids == lease.upstream_result_ids
+            if (prior.result_payload.get("meta", {}).get("debug", {}).get("masking") == payload["meta"]["debug"].get("masking")
+                    and prior.upstream_result_ids == lease.upstream_result_ids
                     and payload_fingerprint(prior.result_payload) == payload_fingerprint(payload)):
                 return self._write(self.state.finish_unchanged, FinishUnchanged(
                     run_id=run_id, agent_type=agent_type, expected_state_revision=current.state_revision,
