@@ -46,10 +46,25 @@ def test_done_follows_results_and_unanswered_confirmation_goes_to_pm():
 
 
 def test_stale_results_do_not_count_and_blocked_items_are_marked():
+    """오래된 결과로 끝났던 할 일은 완료가 아니라 재확인 중이다 (끝나지 않은 할 일)."""
     a3 = NS(estimates=[NS(status="draft", item_ids=["C-1"])], documents={"email": {"body": "b"}})
     todos = _by_id(build_todos(_state(agent3=True), _coord(), MIXED, None, a3, blocked={"C-2"}))
-    assert todos["estimate:C-1"].status == "pending" and todos["draft_reply"].status == "pending"
+    assert todos["estimate:C-1"].status == "rechecking" and todos["draft_reply"].status == "rechecking"
     assert todos["answer_confirmation:C-2"].status == "blocked"
+    assert todos["attach_quote"].status == "pending"  # 이전에도 끝나지 않았던 할 일은 그대로 남음
+
+
+def test_answer_that_makes_scope_stale_rechecks_only_previously_done_todos():
+    """확인 질문 답변으로 A2·A3가 오래되면, 이전에 끝났던 할 일만 재확인으로 바뀌고 PM 회신 등은 그대로다."""
+    a2 = NS(assessments=[NS(item_id="C-1", confirmation_answer=None), NS(item_id="C-2", confirmation_answer="유지됩니다")])
+    a3 = NS(estimates=[NS(status="draft", item_ids=["C-1"])], documents={"email": {"body": "b"}})
+    reply = NS(question_id="reply-C-3", status="resolved", text="", item_ids=["C-3"], target="pm")
+    todos = _by_id(build_todos(_state(agent2=True, agent3=True), _coord([reply]), MIXED, a2, a3))
+    assert {k: todos[k].status for k in ("assess_scope:C-1", "answer_confirmation:C-2", "estimate:C-1", "draft_reply")} \
+        == dict.fromkeys(("assess_scope:C-1", "answer_confirmation:C-2", "estimate:C-1", "draft_reply"), "rechecking")
+    assert todos["pm_reply:C-3"].status == "done" and todos["pm_reply:C-4"].status == "pending"
+    fresh = _by_id(build_todos(_state(), _coord([reply]), MIXED, a2, a3))
+    assert fresh["assess_scope:C-1"].status == fresh["draft_reply"].status == "done"
 
 
 def test_quote_link_and_open_question():

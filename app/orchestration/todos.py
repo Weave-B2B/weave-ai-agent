@@ -22,7 +22,8 @@ class Todo(BaseModel):
     title: str
     item_ids: list[str] = Field(default_factory=list)
     owner: Literal["ai", "pm", "client"] = "ai"
-    status: Literal["done", "pending", "blocked"] = "pending"
+    # rechecking: 이전 결과로는 끝났지만 답변 등으로 결과가 오래되어 다시 확인 중 (끝나지 않은 할 일로 센다)
+    status: Literal["done", "pending", "blocked", "rechecking"] = "pending"
 
 
 def _fresh(state, stage):
@@ -62,15 +63,26 @@ def estimate_target_ids(items, coordination) -> set[str]:
 
 
 def build_todos(state, coordination, a1, a2=None, a3=None, *, blocked: set[str] = frozenset(),
-                documents: dict | None = None) -> list[Todo]:
+                documents: dict | None = None, stale_documents: dict | None = None) -> list[Todo]:
     """Run 상태(state·coordination)와 현재 Agent 결과로 할 일 목록을 만든다. a1이 없으면 빈 목록.
 
     documents: 회신 사항까지 합친 고객 문서 (reply_draft.compose_documents). 없으면 Agent 3 문서를 쓴다.
+    완료 여부는 최신 결과로만 판단한다. 답변 등으로 결과가 오래되어 완료가 풀린 할 일은 rechecking으로 구분한다
+    (stale_documents: 오래된 Agent 3 결과로 합친 문서, 없으면 그 결과의 문서).
     """
     if a1 is None:
         return []
-    a2 = a2 if a2 is not None and _fresh(state, "agent2") else None
-    a3 = a3 if a3 is not None and _fresh(state, "agent3") else None
+    fresh = [a2 if a2 is not None and _fresh(state, "agent2") else None,
+             a3 if a3 is not None and _fresh(state, "agent3") else None]
+    todos = _build(coordination, a1, *fresh, blocked=blocked, documents=documents)
+    if fresh == [a2, a3]:
+        return todos
+    before = {t.todo_id: t.status for t in _build(coordination, a1, a2, a3, blocked=blocked, documents=stale_documents)}
+    return [t.model_copy(update={"status": "rechecking"}) if t.status == "pending" and before.get(t.todo_id) == "done"
+            else t for t in todos]
+
+
+def _build(coordination, a1, a2, a3, *, blocked, documents) -> list[Todo]:
     assessments = {a.item_id: a for a in a2.assessments} if a2 else {}
     estimated = {i for e in a3.estimates if e.status == "draft" for i in e.item_ids} if a3 else set()
     not_estimable = {i for e in a3.estimates if e.status == "not_estimable" for i in e.item_ids} if a3 else set()
@@ -155,8 +167,11 @@ def run_reply_view(backend, run, documents) -> tuple[dict | None, list[Todo]]:
             fresh = a3 is not None and _fresh(run.state, "agent3")
             documents = {k: d.model_dump(mode="json") for k, d in a3.documents.items()} if fresh else {}
         composed = compose_documents(documents, a1, run.coordination)
+        stale = None
+        if a3 is not None and not _fresh(run.state, "agent3"):
+            stale = compose_documents({k: d.model_dump(mode="json") for k, d in a3.documents.items()}, a1, run.coordination)
         todos = build_todos(run.state, run.coordination, a1, result("agent2", Agent2RunOutput), a3,
-                            blocked=blocked_target_ids(a1), documents=composed)
+                            blocked=blocked_target_ids(a1), documents=composed, stale_documents=stale)
         return composed, todos
     except Exception:  # noqa: BLE001 — 회신 합성·할 일은 보조 정보다
         logging.getLogger(__name__).warning("답장 합성·todos 계산 실패 run_id=%s", run.state.run_id, exc_info=True)

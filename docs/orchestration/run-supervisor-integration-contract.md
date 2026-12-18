@@ -79,7 +79,7 @@ Backend는 새 실행 계약을 쓰기 시작한 Run에 구 `start`·결과 커�
 | `GET /supervisor` | 상태·질문·최신 고객 초안·검토 묶음 조회. 실행 토큰은 노출하지 않음 |
 
 `todos` (#208, 모든 supervisor 응답): 답장 전까지 남은 할 일. 저장하지 않고 현재 결과로 계산 (`app/orchestration/todos.py`).
-`{todo_id, kind, title, item_ids, owner: ai|pm|client, status: done|pending|blocked}`. kind: `assess_scope`·`answer_confirmation`·`estimate`·`link_quote`·`pm_reply`(진행 현황·일정·가격 문의·범위 판정 대상이 아닌 확인문의, 질문 ID `reply-{item_id}` 해결 시 완료)·`answer_question`·`attach_quote`·`draft_reply`. stale 결과는 완료로 보지 않음
+`{todo_id, kind, title, item_ids, owner: ai|pm|client, status: done|pending|blocked|rechecking}`. kind: `assess_scope`·`answer_confirmation`·`estimate`·`link_quote`·`pm_reply`(진행 현황·일정·가격 문의·범위 판정 대상이 아닌 확인문의, 질문 ID `reply-{item_id}` 해결 시 완료)·`answer_question`·`attach_quote`·`draft_reply`. stale 결과는 완료로 보지 않음: 오래된 결과로는 끝났던 할 일은 `rechecking`(재확인 중, 끝나지 않은 할 일로 셈)
 
 PM 회신 질문 (#208): Agent 1 결과가 나오면 `pm_reply` 항목마다 `reply-{item_id}` 질문을 한 번 게시한다. 비차단·정책 없음(`blocking=false`, `field=reply`, `target=pm`)이라 답해도 실행이 멈추거나 다시 돌지 않는다. 분석 질문 한도(AI `questions_within_limits`·Backend `questionsWithinLimits`)와 Agent 입력 answers에서 뺀다 (`run_coordination.analysis_questions`·`analysis_answers`)
 
