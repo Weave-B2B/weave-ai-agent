@@ -207,7 +207,8 @@ class LlmAgent3:
         if settings.clarification_policy_v2_enabled:
             from app.agents.agent3.information_needs import information_schema
             schema = information_schema(schema)
-            system += ("\nquestions는 빈 배열로 두고 information_needs에 부족 정보·정보 유형·불확실성·영향받는 결과·가정·시나리오를 전달하라. "
+            system += ("\nquestions는 빈 배열로 두고 부족한 정보는 client_input·missing_standard로 needs에 넣지 말고 information_needs에 전달하라. "
+                "needs에는 계약 근거 재조사가 필요한 more_evidence만 예외적으로 넣으라. "
                 "완성된 질문 문장이나 필수/차단 판단을 만들지 마라. 공수 민감도 condition은 시나리오의 차이를 설명할 뿐 필수 질문이 아니다.")
         prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
                                    wbs_evidence=evidence, grade_rates=grade_rates,
