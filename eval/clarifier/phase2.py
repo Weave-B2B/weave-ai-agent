@@ -160,7 +160,9 @@ def run_writer(payload, client):
     decisions = {d["gap_id"]: ClarificationDecision.model_validate(d) for d in payload["decisions"]}
     final = []
     for gap in merge_gaps([InfoGap.model_validate(g) for g in payload["typed_gaps"]]):
-        text, choices, evidence, issue = validated_question(drafts[gap.key], gap, decisions[gap.key], request["sources"])
+        confirmed = next(g for g in request['confirmed_ask'] if g['gap_id'] == gap.key)
+        item_text = dict(zip(gap.item_ids, confirmed['items']))
+        text, choices, evidence, issue = validated_question(drafts[gap.key], gap, decisions[gap.key], request["sources"], item_text)
         final.append({"gap_id": gap.key, "question": text, "choices": choices,
             "choice_evidence": {k: [e.model_dump(mode="json") for e in v] for k, v in evidence.items()}, "validation": issue})
     return {"questions": final, "raw_questions": value["questions"]}

@@ -491,7 +491,8 @@ def test_sole_analyzable_item_is_not_deferred_when_constraints_or_estimate_reque
         evidence_context=lambda: {"message_text": "요청", "defer_item_questions": True, "analyzable_item_ids": ["A"]},
     )
     assert len(coord.questions) == 1
-    assert coord.questions[0].reason.startswith("답변에 따라 분석 가능 범위가 달라집니다.")
+    assert coord.questions[0].reason == "고객에게 요청한 기능을 제공할 수 있는지 안내하기 위해 확인이 필요해요."
+    assert coord.questions[0].policy.affected_outputs == ['feasibility']
     assert not any(a.slot.startswith("gate:DEFER:item:") for a in coord.assumptions)
 
 

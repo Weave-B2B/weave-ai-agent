@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.agents.target_guard import required_target
 from app.orchestration.run_coordination import Assumption, PMQuestion, QuestionPolicy, UNKNOWN_ANSWERS
 from schema.schemas import EvidenceRef
+from app.orchestration.question_wording import PM_WRITING_GUIDANCE, feature_names, pm_reason, reference_assumption, unresolved_text
 
 Action = Literal["RESOLVE", "INVESTIGATE", "ASSUME", "IGNORE", "DEFER", "ASK"]
 Block = Literal["none", "item", "final_review", "run"]
@@ -89,6 +90,7 @@ class ConfirmedQuestion(BaseModel):
     choices: list[AskChoice] = Field(default_factory=list)
     reason: str | None = None
     answer_type: Literal["yes_no", "choice", "free"] = "free"
+    assumption_if_unknown: str | None = None
 
 
 class ConfirmedQuestions(BaseModel):
@@ -110,6 +112,9 @@ suggested_options가 질문 의도에 맞으면 우선 재사용하세요. 일�
 information_need의 의미를 유지하며 자연스럽고 짧은 의문문으로 쓰세요. 명사구를 글자 그대로 붙일 필요는 없습니다.
 내부 식별자·코드·추정 파일 수·테스트 수를 묻지 마세요. 문장을 늘려 다른 사실을 묻지 마세요.
 사실의 근거가 없거나 대안이 부적절하면 해당 선택지만 제외하고, 적절한 후보가 없을 때 직접 입력을 허용하세요."""
+WRITER_SYSTEM += PM_WRITING_GUIDANCE
+WRITER_SYSTEM += '\nassumption_if_unknown은 입력에 가정이 있을 때만 같은 뜻으로 다시 쓰고, 없으면 null로 두세요.'
+WRITER_VERSION = 'question-writer/pm-language-1'
 
 
 def question_priority(d):
@@ -129,10 +134,14 @@ def decision_policy(d, gap):
 
 
 def writer_payload(gaps, decisions, sources, item_text):
-    return {"confirmed_ask": [{"gap_id": g.key, "missing": g.lead.missing,
+    return {"writer_version": WRITER_VERSION, "audience": "비기술 직군의 프로젝트 매니저(PM)",
+        "confirmed_ask": [{"gap_id": g.key, "missing": g.lead.missing,
         "information_need": decisions[g.key].information_need or g.lead.missing,
         "items": [item_text.get(i, i) for i in g.item_ids],
         "answer_owner": decisions[g.key].answer_owner, "reason": decisions[g.key].reason,
+        "feature_names": feature_names(g, item_text),
+        "affected_outputs": decisions[g.key].affected_outputs,
+        "assumption_if_unknown": decisions[g.key].assumption,
         "choice_context": "customer_decision" if _customer_decision(decisions[g.key]) else "existing_fact",
         "suggested_options": g.suggested_options} for g in gaps], "sources": sources}
 
@@ -180,6 +189,7 @@ _GRAMMAR = {"어떤", "어느", "무엇", "무엇인가요", "누구", "누구�
             "정해주시겠어요", "선택해주세요", "있나요", "있습니까", "인가요", "될까요", "되나요", "하나요", "할까요",
             "수", "있도록", "하도록", "도록", "원하시나요", "원하나요", "또는", "이나", "혹은"}
 _ENDINGS = tuple(sorted(("하시겠어요", "할까요", "하나요", "한다", "했나요", "됐나요", "되었나요", "인가요", "일까요", "인가", "나요", "까요", "습니까", "가요",
+                         "되어있나요", "되어있습니까", "되어", "됐", "되었", "하려고", "할지", "할", "되어야", "면",
                          "하도록", "도록", "으로", "에서", "에게", "한테", "하고", "까지", "부터", "처럼", "에는", "으로는",
                          "하며", "하려는", "하는", "이나", "할", "한", "된", "은", "는", "이", "가", "을", "를", "의", "도", "기", "길", "에"), key=len, reverse=True))
 _PROCEDURAL_WORDS = {"적용", "거치", "진행", "정하", "선택", "사용", "처리", "필요", "관련", "경우", "전에", "시"}
@@ -192,6 +202,8 @@ def _words(text):
         if word in _GRAMMAR:
             continue
         for suffix in _ENDINGS:
+            if suffix == '면' and not word.endswith(('오면', '하면', '되면', '내면')):
+                continue  # Nouns such as 화면/표면 are not conditional verbs.
             if word.endswith(suffix) and len(word) - len(suffix) >= 2:
                 word = word[:-len(suffix)]
                 # Future/intentional Korean verb endings attach ㄹ to the stem:
@@ -250,6 +262,99 @@ def _allow_draft_choices(raw_text, need):
     return bool(core_anchors) and _same_words(core_anchors, written - _PROCEDURAL_WORDS)
 
 
+def _timing_signature(text):
+    markers = re.findall(r'(?:^|\s)(이전|이후|전|후)(?:에|까지)?(?=\s|[?.!,]|$)|\d{1,2}일\s*(이전|이후|까지|부터)', text)
+    names = {'이전': 'before', '전': 'before', '이후': 'after', '후': 'after', '까지': 'until', '부터': 'from'}
+    return {names[a or b] for a, b in markers}
+
+
+def _presentation_intent(text, need, gap, item_text=None, *, statement=False):
+    """Controlled presentation variation; never an open-ended semantic matcher."""
+    from app.orchestration.clarifier import is_question_sentence, is_single_fact, is_yes_no
+    if not text or len(text) > 180 or _INTERNAL_ID.search(text) or not is_single_fact(text):
+        return False
+    if not statement and not is_question_sentence(text):
+        return False
+    if statement and '?' in text:
+        return False
+    if bool(_NEGATION_MARKERS.search(text)) != bool(_NEGATION_MARKERS.search(need)):
+        return False
+    if _timing_signature(text) != _timing_signature(need):
+        return False
+    if not statement and is_yes_no(need) and not is_yes_no(text):
+        return False
+    # Permit an omitted year only for an unambiguous, otherwise identical date.
+    date = re.compile(r'(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일')
+    years = {}
+    for match in date.finditer(need):
+        if match[1]:
+            years.setdefault((int(match[2]), int(match[3])), set()).add(match[1])
+    def dates(value):
+        def replace(match):
+            expected = years.get((int(match[2]), int(match[3])))
+            if expected and len(expected) == 1 and (not match[1] or match[1] in expected):
+                return f'{int(match[2])}월 {int(match[3])}일'
+            return match[0]
+        return date.sub(replace, value)
+    def normalize(value):
+        value = dates(value)
+        value = re.sub(r'\b(?:이전|전|전에|전까지)\b', '이전', value)
+        # A feature name is supplied by the scoped item, not invented by Writer.
+        for name in sorted(feature_names(gap, item_text), key=len, reverse=True):
+            value = value.replace(name, '기능')
+        value = value.replace('테스트', '검증')
+        value = re.sub(r'해당\s*기능', '기능', value)
+        value = re.sub(r'에\s*적용할\s*', ' ', value)
+        # A descriptive modifier does not change who owns the answer. Explicit
+        # role names (PM/client/approver) are not removed by this rule.
+        value = re.sub(r'담당\s+(?=인력)', '', value)
+        if statement:
+            value = re.sub(r'(?:을|를)?\s*기준으로\s*검토할게요[.!]?$', '', value)
+        return _words(value)
+    anchors, written = normalize(need), normalize(text)
+    # A method remains a method when its nominal label becomes an interrogative.
+    # Do not generalize this to entities, approval owners, dates or amounts.
+    for label in ('방식', '방법'):
+        if label in need and '어떻게' in text:
+            written.add(label)
+    # Only extra connective wording may be ignored. A missing source predicate
+    # (사용/처리/적용 etc.) must never be dropped to make a rewrite pass.
+    extra_connectives = (written - anchors) & _PROCEDURAL_WORDS
+    return bool(anchors) and _same_words(anchors, written - extra_connectives)
+
+
+def _fallback_question(need, gap, decision, item_text):
+    from app.orchestration.clarifier import is_question_sentence
+    if is_question_sentence(need):
+        return need
+    names = feature_names(gap, item_text)
+    text = re.sub(r'해당\s*기능', names[0], need) if names else need
+    # Nominal availability/state questions can be phrased directly without
+    # turning a general date/amount/choice question into a binary one.
+    match = re.fullmatch(r'(.+?)\s*(확보|확정|완료|존재)\s*여부', text)
+    if match:
+        from app.orchestration.question_wording import subject_particle
+        subject = match[1].strip()
+        predicate = '있나요' if match[2] == '존재' else match[2] + '되어 있나요'
+        candidate = f'{subject}{subject_particle(subject)} {predicate}?'
+        if _presentation_intent(candidate, need, gap, item_text):
+            return candidate
+    last = text[-1:]
+    topic = '은' if last and '가' <= last <= '힣' and (ord(last)-0xAC00) % 28 else '는'
+    return f'{text}{topic} 무엇인가요?'
+
+
+def displayed_assumption(draft, gap, decision, item_text):
+    original = decision.assumption
+    rewritten = getattr(draft, 'assumption_if_unknown', None)
+    reference_only = not (decision.assumption_feasible and decision.block_level == 'none')
+    promises_progress = rewritten and re.search(r'검토할게요|진행할게요|반영할게요', rewritten)
+    if (original and rewritten and not (reference_only and promises_progress)
+            and _presentation_intent(rewritten, original, gap, item_text, statement=True)):
+        return rewritten
+    return reference_assumption(original, reference_only=reference_only)
+
+
 _FACT_ASSERTION = re.compile(r"계약상|계약에|승인된|합의된|이미|현재|기존|지원됨|가능합니다|불가능|불가|확정된|기본값|지금처럼")
 _GENERAL_FORM_GROUPS = (
     ({"포함", "제외"}, ("포함", "제외", "범위")),
@@ -271,35 +376,33 @@ def _safe_policy_option(label, gap, d):
     return bool(_words(label) & (_words(context) - {"방식", "정책", "방법", "대상"}))
 
 
-def validated_question(draft, gap, decision, sources):
+def validated_question(draft, gap, decision, sources, item_text=None):
     """Constrain rewriting to one confirmed intent; reject ungrounded choices.
 
     Semantic equivalence still needs independent review. This guard never calls
     another model and records when a proposed question is replaced.
     """
     from app.orchestration.clarifier import is_single_fact, clean_choices
-    need = decision.information_need or gap.lead.missing.strip()
-    safe_need = not _INTERNAL_ID.search(need) and is_single_fact(need) and len(need) <= 180
+    need = (decision.information_need or gap.lead.missing).strip()
+    safe_need = bool(need) and not _INTERNAL_ID.search(need) and is_single_fact(need) and len(need) <= 180
     if not safe_need:
         return None, [], {}, "invalid confirmed information need"
     raw_text = draft.question.strip() if draft else ""
     text = raw_text
     from app.orchestration.clarifier import is_yes_no, YES_NO_CHOICES
-    valid = _same_intent(raw_text, need)
+    valid = _same_intent(raw_text, need) or _presentation_intent(raw_text, need, gap, item_text)
     # A safe binary rewrite must not become a nominal free-input question just
     # because harmless procedural wording triggered the conservative text guard.
-    safe_binary = is_yes_no(raw_text) and (valid or _allow_draft_choices(raw_text, need))
+    safe_binary = is_yes_no(raw_text) and valid
     if safe_binary:
-        return raw_text, list(YES_NO_CHOICES), {}, None if valid else "safe binary intent retained"
+        return raw_text, list(YES_NO_CHOICES), {}, None
     original = gap.agent_question
     if original and is_yes_no(original) and _same_intent(original, need):
         return original, list(YES_NO_CHOICES), {}, "source binary intent retained"
     if not valid:
         # Keep the confirmed subject, using an ordinary question rather than
         # mechanically appending a long request to an already complete phrase.
-        last = need[-1] if need else ""
-        topic = "은" if last and "가" <= last <= "힣" and (ord(last)-0xAC00) % 28 else "는"
-        text = need if need.endswith("?") else f"{need}{topic} 무엇인가요?"
+        text = _fallback_question(need, gap, decision, item_text)
     if is_yes_no(text):
         return text, list(YES_NO_CHOICES), {}, None if valid else "writer intent/wording guard applied"
     lookup = {s["ref"]: s for s in sources}
@@ -927,7 +1030,8 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
             evidence = [evidence_ref(s) for s in sources if s["ref"] in d.evidence_refs and s["source"] != CALC_SOURCE]
             coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=slot, item_ids=gap.item_ids, stage=gap.stage,
                 kind="resolved" if d.action == "RESOLVE" else "unasked",
-                text=(d.support_quote if d.action == "RESOLVE" else d.assumption if d.action == "ASSUME" else "미확정·담당 확인 필요: " + d.reason) or d.reason,
+                text=(d.support_quote if d.action == "RESOLVE" else reference_assumption(d.assumption) if d.action == "ASSUME"
+                      else unresolved_text(d.information_need or gap.lead.missing, d.block_level) + ' ' + d.reason) or d.reason,
                 evidence=evidence, policy=decision_policy(d, gap)))
             if d.block_level == "run":
                 prior = matching_question(coord, gap)
@@ -997,14 +1101,14 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
             drafts = {}
     for gap in ask:
         d, draft = decisions[gap.key], drafts.get(gap.key)
-        text, labels, ev, validation = validated_question(draft, gap, d, sources)
+        text, labels, ev, validation = validated_question(draft, gap, d, sources, item_text)
         if d.gap_type == "schedule" and d.block_level == "final_review" and context.get("schedule_facts"):
             # A delivery date is confirmed at final review against the computed conditional
             # schedule, with fixed answer forms plus free input, not an open-ended question.
             (text, labels), ev, validation = schedule_question(context["schedule_facts"]), {}, None
         if text is None and d.information_need:
             # The Gate's noun phrase may be unsafe; the Agent's own single fact can still be shown.
-            text, labels, ev, validation = validated_question(draft, gap, d.model_copy(update={"information_need": None}), sources)
+            text, labels, ev, validation = validated_question(draft, gap, d.model_copy(update={"information_need": None}), sources, item_text)
         if text is None and d.block_level != "none":
             # A required hold always gets an answerable (free-text) question, never a silent DEFER.
             text, labels, ev, validation = REQUIRED_FALLBACK_QUESTION, [], {}, "required question fallback wording"
@@ -1017,11 +1121,7 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
         if d.block_level == "final_review":
             coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:ASK:final_review:{gap.slot}",
                 item_ids=gap.item_ids, stage=gap.stage, kind="unasked", text="확정 전 확인 필요: " + d.reason))
-        output_labels = {"scope": "계약 범위", "effort": "공수", "pricing": "금액", "schedule": "일정", "feasibility": "분석 가능 범위"}
-        joined = "·".join(output_labels[o] for o in d.affected_outputs)
-        last = joined[-1] if joined else ""
-        josa = "이" if last and 0xAC00 <= ord(last) <= 0xD7A3 and (ord(last) - 0xAC00) % 28 != 0 else "가"
-        reason = (f"답변에 따라 {joined}{josa} 달라집니다. " if joined else "") + d.reason
+        reason = pm_reason(d)
         from app.orchestration.run_coordination import QuestionBinding
         bindings = [QuestionBinding(question_id=g.question_id or g.gap_id, gap_ids=[g.gap_id],
             item_ids=g.item_ids, slot=g.slot, stage=g.stage,
@@ -1031,7 +1131,7 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
         coord.questions.append(PMQuestion(question_id=gap.question_id, gap_ids=gap.gap_ids, slot=gap.slot,
             item_ids=gap.item_ids, field=gap.slot, text=text, reason=short_reason(_INTERNAL_ID.sub("해당 항목", reason)), target=d.answer_owner,
             choices=labels, choice_evidence=ev, blocking=d.block_level in {"item", "run"}, stage=gap.stage,
-            assumption_if_unknown=d.assumption,
+            assumption_if_unknown=displayed_assumption(draft, gap, d, item_text),
             policy=decision_policy(d, gap), basis_refs=list(dict.fromkeys(gap.basis_refs + d.evidence_refs)),
             evidence=[evidence_ref(s) for s in sources if s['ref'] in set(gap.basis_refs + d.evidence_refs)], bindings=bindings))
         if bindings:
