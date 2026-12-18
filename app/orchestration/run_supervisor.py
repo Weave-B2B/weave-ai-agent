@@ -997,7 +997,7 @@ class RunSupervisorRuntime:
             return None
         record_activity("Agent 3", "Jira 진행 상황을 조회하고 있습니다")
         targets = [{"number": n, "text": item.text} for n, item in enumerate(current.targets(), 1)]
-        return ActivityProbe(self.llm, WorkActivityTools(source)).run(targets)
+        return ActivityProbe(self.llm, WorkActivityTools(source), batch_size=settings.agent3_probe_batch_size).run(targets)
 
     def _impact(self, run, inp, rate, a1, a2, old, items, constraints, choice):
         blocked = blocked_target_ids(a1)

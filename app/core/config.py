@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     # 작업 진행 자료 조회 (Agent 3 조사 단계): none·fake(합성 데이터)·jira(Jira Cloud 직접 호출)
     work_activity_source: str = "none"
     work_activity_fixture: str = ""
+    # 조사 단계가 한 번의 모델 호출에서 고를 조회 수. 1이면 기존 방식(한 번에 하나), 2~3이면 여러 조회를 골라 순서대로 실행
+    agent3_probe_batch_size: int = Field(default=1, ge=1, le=3)
     # jira 직접 조회는 서버 공용 토큰을 쓰므로 아래 두 값을 모두 설정해야 한다
     jira_direct_enabled: bool = False
     jira_allowed_weave_project_ids: str = ""   # 조회를 허용할 Weave 프로젝트 ID(쉼표 구분). 비우면 조회하지 않는다
