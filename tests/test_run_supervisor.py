@@ -781,7 +781,7 @@ def test_final_review_waits_for_calculation_confirmation_without_retrying(setup,
 
     def reject(request):
         attempts.append(request)
-        raise RunCalculationConfirmationRequired("계산 정책과 경비를 확정해 주세요.", run_id="run-1")
+        raise RunCalculationConfirmationRequired("별도 항목의 원가를 입력해 주세요.", run_id="run-1")
 
     monkeypatch.setattr(state, "request_final_review", reject)
     rt = runtime(setup)
@@ -797,7 +797,7 @@ def test_final_review_waits_for_calculation_confirmation_without_retrying(setup,
 
     persisted = state.get_coordinated_run("run-1")
     assert persisted.coordination.draft_ready is True
-    assert "계산 정책과 경비" in persisted.coordination.hold_reason
+    assert "별도 항목의 원가" in persisted.coordination.hold_reason
     worker.handle(Q, _msg({**payload, "operationId": "already-queued"}, receipt="r2"))
     assert sqs.deleted == ["r1", "r2"]
     assert len(attempts) == 1

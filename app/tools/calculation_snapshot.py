@@ -44,7 +44,9 @@ def validate_pricing(pricing, rate_card_id, *, require_confirmed=False, current=
             "project_id": inputs.get("project_id"), "current": current,
             "require_confirmed": require_confirmed})
     except ToolInputError as err:
-        if require_confirmed or "계산 정책과 경비를 확정한 후 승인해주세요" not in str(err):
+        # The only provisional reason left is an unentered cost; the older wording is still
+        # accepted from a backend deployed before this change.
+        if require_confirmed or not any(m in str(err) for m in ("별도 항목의 원가를 입력한 후 승인해주세요", "계산 정책과 경비를 확정한 후 승인해주세요")):
             raise
 
 

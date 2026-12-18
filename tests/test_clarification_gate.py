@@ -145,9 +145,19 @@ def test_unknown_target_is_the_only_run_level_block():
     assert apply_policy(decision(g, "ASK", gap_type="request_identity"), merged, sources=[], all_item_ids=["A", "B"]).block_level == "item"
 
 
-def test_ask_suppression_keeps_safety_pending():
+def test_ask_suppression_keeps_safety_pending_and_still_asks_the_required_fact():
+    # After the first draft optional questions become assumptions, but a required fact
+    # (official grade) is still asked: otherwise the final-review hold has no release (§4-3).
     coord = reconcile(Client(), [gap("rate_grade_be")], ask_new=False)
-    assert not coord.questions and finalization_pending(coord)
+    assert len(coord.questions) == 1 and not coord.questions[0].blocking
+    assert finalization_pending(coord)
+
+
+def test_ask_suppression_turns_optional_question_into_assumption():
+    client = Client("ASK", gap_type="business_intent", answer_owner="pm", answerability="high",
+                    materiality="medium", assumption_feasible=False, assumption=None)
+    coord = reconcile(client, [gap("notify_channel")], ask_new=False)
+    assert not coord.questions and not finalization_pending(coord)
 
 
 def test_policy_separates_effort_sensitivity_from_rate_protection(monkeypatch):
@@ -481,7 +491,8 @@ def test_sole_analyzable_item_is_not_deferred_when_constraints_or_estimate_reque
         evidence_context=lambda: {"message_text": "요청", "defer_item_questions": True, "analyzable_item_ids": ["A"]},
     )
     assert len(coord.questions) == 1
-    assert coord.questions[0].reason.startswith("답변에 따라 분석 가능 범위가 달라집니다.")
+    assert coord.questions[0].reason == "고객에게 요청한 기능을 제공할 수 있는지 안내하기 위해 확인이 필요해요."
+    assert coord.questions[0].policy.affected_outputs == ['feasibility']
     assert not any(a.slot.startswith("gate:DEFER:item:") for a in coord.assumptions)
 
 

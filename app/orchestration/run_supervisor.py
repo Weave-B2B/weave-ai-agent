@@ -35,7 +35,7 @@ from app.orchestration.run_coordination import (
 )
 from app.orchestration.run_state import InvalidStateTransition, StateRevisionConflict
 from app.orchestration.tool_state import SharedToolState
-from schema.schemas import Agent1Output, Agent2Output
+from schema.schemas import Agent1Output, Agent2Output, InfoGap
 from app.agents.gaps import required_estimation_slot
 from app.agents.target_guard import (
     analyzable_output, blocked_target_ids, ensure_target_questions, required_target, target_gaps,
@@ -311,6 +311,50 @@ class RunSupervisorRuntime:
         return self._save(run, coord) if coord != run.coordination else run
 
     @staticmethod
+    def _need_policy(coord):
+        """Gate-effective blocking for Agent 3 needs; None keeps the legacy contract (flags off)."""
+        if not settings.supervisor_clarification_gate_enabled:
+            return None
+        from app.orchestration.clarification_gate import effective_needs
+
+        def policy(needs, impact, a2):
+            return effective_needs(coord, needs, a3_questions=list(getattr(impact, "questions", []) or []),
+                                   a2_questions=list(getattr(a2, "questions", []) or []) if a2 else [])
+        return policy
+
+    def _effective_impact(self, run, a2, a3):
+        """(Agent 3 result as the Gate sees it, whether the stored copy still differs)."""
+        policy = self._need_policy(run.coordination)
+        if not policy or a3 is None:
+            return a3, False
+        needs, audit = policy([n.model_dump() for n in a3.needs], a3, a2)
+        if not audit:
+            return a3, False
+        from app.agents.agent3.contracts import Agent3Need
+        from app.agents.agent3.orchestration import settled_status
+        effective = a3.model_copy(deep=True)
+        effective.needs = [Agent3Need.model_validate(n) for n in needs]
+        effective.status = settled_status(effective)
+        return effective, True
+
+    def _exhausted_evidence_gaps(self, run, outputs):
+        """Agent 2 re-investigation that found nothing becomes a Gate gap (contract evidence),
+        so a more_evidence need never blocks without a decision and a release path."""
+        from app.agents.gaps import make_gap_id
+        a3, state = outputs.get("agent3"), run.state.agents["agent3"]
+        if not a3 or state.stale or state.status != "COMPLETED":
+            return []
+        gaps = []
+        for need in a3.needs:
+            if need.kind != "more_evidence" or not need.blocking or not any(self._attempts(run, i) >= 1 for i in need.item_ids):
+                continue
+            gaps.append(InfoGap(gap_id=make_gap_id("agent2", need.item_ids, "scope_missing"), stage="agent2",
+                item_ids=list(need.item_ids), slot="scope_missing", missing=need.topic,
+                impact=need.reason or "계약 범위를 확정할 검증된 근거가 부족합니다.", blocking=True,
+                resolvable_by=["docs", "pm"]))
+        return gaps
+
+    @staticmethod
     def _clarifier_activity(project_id=None, actor_member_id=None):
         """Clarifier 선택지 후보용 진행 자료 조회기. 조회 방식이 없거나 대상이 아니거나 설정 오류면 None (계약 문서만 쓴다)."""
         from app.integrations.work_activity.base import WorkActivityError, WorkActivityTools
@@ -359,6 +403,13 @@ class RunSupervisorRuntime:
                     context[role] = value.model_dump(mode="json", include=set(keys))
                     if role == "agent3":
                         context["information_candidates"] = (value.meta.debug or {}).get("information_candidates", [])
+                        from app.orchestration.clarification_gate import calculation_source, schedule_facts
+                        facts = schedule_facts(value, a1)
+                        if facts:
+                            context["schedule_facts"] = facts
+                        calculated = calculation_source(value.pricing)
+                        if calculated:
+                            context["verified_sources"].append(calculated)
                         workbook = value.impact_workbook
                         if workbook:
                             from app.orchestration.clarification_gate import _hash
@@ -403,6 +454,9 @@ class RunSupervisorRuntime:
         actor = getattr(self.state, "_actor", None)
         activity = self._clarifier_activity(run_request().context.project_id, actor_member_id=actor) if activity_on else None
         gaps = collect_gaps(run, outputs)
+        if settings.supervisor_clarification_gate_enabled:
+            known_gap_ids = {g.gap_id for g in gaps}
+            gaps += [g for g in self._exhausted_evidence_gaps(run, outputs) if g.gap_id not in known_gap_ids]
         # Identity gaps cannot be suppressed by stale captured gaps or optional flags.
         gaps = [g for g in gaps if not required_target(g.stage, g.slot)]
         if (not defer_targets and run.state.agents["agent1"].status == "COMPLETED"
@@ -602,6 +656,12 @@ class RunSupervisorRuntime:
                           and sorted(set(a3.source.conditional_item_ids)) == sorted(set(run.coordination.conditional_item_ids))
                           and a3.source.quote_links == run.coordination.quote_links)
 
+        # The Gate decision, not the Agent's raw report, decides whether a need still blocks.
+        a3_stored = a3
+        stored_differs = False
+        if a3_current:
+            a3, stored_differs = self._effective_impact(run, a2, a3)
+
         def _hold_draft(reason):
             """초안을 열람 가능 상태로 저장하고 PM/고객 확인 후 재분석할 때까지 대기한다."""
             coord = run.coordination.model_copy(deep=True)
@@ -636,6 +696,15 @@ class RunSupervisorRuntime:
                 # 초안 모드: client_input 등 차단된 확인 필요 사항이 남아 있으면 request_final_review가
                 # InvalidStateTransition(Agent 3 still requires input)으로 거부하므로 초안만 열어 두고 대기한다.
                 return _hold_draft("확인 필요 사항에 답하거나 판단을 수정한 뒤 AI 재분석을 눌러 주세요.")
+            if stored_differs:
+                # The stored draft predates a Gate decision that settled one of its needs. Backend
+                # final review reads the stored needs, so re-commit the documents with them first.
+                from app.orchestration.decision import agent3_document_kind
+                redraft = Decision(action="draft_documents", args={"item_ids": sorted(ids),
+                    "kind": agent3_document_kind(a3, policy=settings.clarification_policy_v2_enabled)},
+                    reason="확인 상태가 반영된 산정으로 문서 초안을 다시 작성합니다.")
+                return self._execute(run, "draft_documents", lambda: self._impact(
+                    run, inp, original.rate_card_id, a1, a2, a3_stored, items, constraints, redraft), counted=True)
             if not run.coordination.draft_ready:
                 ready = run.coordination.model_copy(deep=True)
                 ready.draft_ready = True
@@ -645,7 +714,7 @@ class RunSupervisorRuntime:
             try:
                 self.state.request_final_review(self._request(RequestFinalReview, run, bundle=target))
             except RunCalculationConfirmationRequired:
-                return _hold_draft("계산 정책과 경비를 확정한 뒤 AI 재분석을 진행해 주세요.")
+                return _hold_draft("별도 항목의 원가를 입력한 뒤 AI 재분석을 진행해 주세요.")
             return {"status": "waiting_final_review", "run": self.state.get_coordinated_run(run_id)}
         if not ids and a1_current:
             coord = run.coordination.model_copy(deep=True)
@@ -804,7 +873,7 @@ class RunSupervisorRuntime:
                 run = self._save(run, coord)
             worker = lambda: self._scope(run, inp, a1, a2, items, constraints, choice)
         else:
-            worker = lambda: self._impact(run, inp, original.rate_card_id, a1, a2, a3, items, constraints, choice)
+            worker = lambda: self._impact(run, inp, original.rate_card_id, a1, a2, a3_stored, items, constraints, choice)
         return self._execute(run, choice.action, worker, counted=True)
 
     def _execute(self, run, action, worker, *, counted=False):
@@ -928,7 +997,7 @@ class RunSupervisorRuntime:
             return None
         record_activity("Agent 3", "Jira 진행 상황을 조회하고 있습니다")
         targets = [{"number": n, "text": item.text} for n, item in enumerate(current.targets(), 1)]
-        return ActivityProbe(self.llm, WorkActivityTools(source)).run(targets)
+        return ActivityProbe(self.llm, WorkActivityTools(source), batch_size=settings.agent3_probe_batch_size).run(targets)
 
     def _impact(self, run, inp, rate, a1, a2, old, items, constraints, choice):
         blocked = blocked_target_ids(a1)
@@ -937,7 +1006,8 @@ class RunSupervisorRuntime:
             blocked |= blocked_items(run.coordination)
         if set(choice.args.get("item_ids", [])) & blocked:
             raise InvalidStateTransition("대상이 확인되지 않은 항목은 산정할 수 없습니다.", run_id=run.state.run_id)
-        tools = Agent3Orchestration(self.agents.agent3, draft_llm=self.draft_llm)
+        tools = Agent3Orchestration(self.agents.agent3, draft_llm=self.draft_llm,
+                                    need_policy=self._need_policy(run.coordination))
         run_inputs = self.state.get_inputs(run.state.run_id)
         current = self._agent3_input(inp, a1, a2, rate, run.coordination.quote_links,
                                      run.state.agents["agent1"].current_result_id, run_inputs.calculation_context,
@@ -1003,6 +1073,11 @@ class RunSupervisorRuntime:
         raw["needs"], raw["documents"] = view["needs"], view["documents"]
         if any(n["blocking"] for n in view["needs"]):
             raw["status"] = "NEEDS_INPUT"
+        if view.get("need_audit"):
+            # The need itself stays in the result (meta.debug is not persisted); the original
+            # blocking report and the Gate record that settled it go to the event log.
+            from app.core.event_log import emit_event
+            emit_event("clarification_need_overrides", {"overrides": view["need_audit"]}, run_id=run.state.run_id)
         raw["source"] = Agent3Source(a1_result_id=run.state.agents["agent1"].current_result_id,
             a2_result_id=run.state.agents["agent2"].current_result_id, answer_ids=[a.answer_id for a in inp.answers],
             rate_card_id=rate, quote_links=run.coordination.quote_links, rate_hash=_rate_hash(rate),

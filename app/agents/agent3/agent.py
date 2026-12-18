@@ -17,7 +17,7 @@ from app.agents.agent3.effort_questions import RATE_GRADE_PREFIX, effort_questio
 from app.agents.agent3.guards import finalize_estimates
 from app.agents.agent3.prompts import (
     ACTIVITY_PROMPT_VERSION, EXTENDED_ROLE_PROMPT_VERSION, GRADED_PROMPT_VERSION, PLAN_SYSTEM, PROMPT_VERSION, build_user_prompt, load_prompt,
-    available_card_roles, prompt_version_for_card, uses_wbs_estimation,
+    PRICING_RULE, available_card_roles, prompt_version_for_card, uses_wbs_estimation,
 )
 from app.kb.backend_rates import GRADE_LABELS
 from app.kb.loader import rate_cards
@@ -188,6 +188,10 @@ class LlmAgent3:
                 "기존 근거를 활용하고 허용된 조건은 low/base/high 시나리오로 산정하라. 변동폭만으로 필수 질문을 만들지 마라. "
                 "원문 또는 기존 답변에서 정해진 조건은 재질문하지 마라. 공식 단가·계약·고객 승인과 가정 금지 정책은 추정하지 마라. "
                 "질문 field는 같은 정보에 동일한 의미 슬롯을 사용하고 계산 조건·등급 후보와 중복 작성하지 마라.")
+        priced_roles = available_card_roles(card)
+        if priced_roles:
+            # The calculator prices lines from this card; the model must not report the rate as missing.
+            system += "\n금액 계산: pricing_context가 있으면 " + PRICING_RULE
         use_wbs = uses_wbs_estimation(prompt_version)
         evidence = build_wbs_evidence(workbook, [item.text for item in targets]) if use_wbs else None
         graded_schema = prompt_version == GRADED_PROMPT_VERSION or (
@@ -207,7 +211,7 @@ class LlmAgent3:
                 "완성된 질문 문장이나 필수/차단 판단을 만들지 마라. 공수 민감도 condition은 시나리오의 차이를 설명할 뿐 필수 질문이 아니다.")
         prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
                                    wbs_evidence=evidence, grade_rates=grade_rates,
-                                   available_roles=available_card_roles(card))
+                                   available_roles=priced_roles, priced_roles=priced_roles)
         schedule_data = workbook["data"] if workbook and grade_rates else {}
         people = {row["name"]: row for row in schedule_data.get("people", [])}
         owners = {row["name"]: row.get("owner") for row in schedule_data.get("tasks", [])}

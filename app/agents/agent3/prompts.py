@@ -18,6 +18,11 @@ ACTIVITY_PROMPT_VERSION = "a3-wbs-v4"
 BASE_ROLES = frozenset({"PM", "UX", "FE", "BE", "QA"})
 
 
+PRICING_RULE = ("금액·단가·합계·부가세는 서버 계산기가 등록된 단가표로 계산한다. "
+                "단가표·적용 단가·견적 산정 기준·계산 정책 부족은 보고하지 않는다. "
+                "roles_with_rates에 없는 직군의 단가 부재나 정하지 못한 투입 등급만 보고한다.")
+
+
 def available_card_roles(card) -> set[str]:
     return set(card.get("rates") or {}) | set(card.get("grade_rates") or {})
 DEFAULT_PROMPT_VERSION = LEGACY_PROMPT_VERSION
@@ -79,7 +84,7 @@ ESTIMATE_SYSTEM = PLAN_SYSTEM
 DRAFT_TEMPLATE = "[요약] {summary}\n[범위 판단과 근거] {scope}\n[작업·공수·일정] {impact}\n[금액] {cost}\n[확인 필요 사항] {open_questions}"
 
 
-def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version=None, wbs_evidence=None, grade_rates=None, available_roles=None) -> str:
+def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version=None, wbs_evidence=None, grade_rates=None, available_roles=None, priced_roles=None) -> str:
     version = prompt_version or PROMPT_VERSION
     reviews = {review.item_id: review for review in inp.pm_review.items} if inp.pm_review else {}
     payload = {
@@ -105,6 +110,9 @@ def build_user_prompt(inp: Agent3Input, schedule_context=None, *, prompt_version
         payload["request_text"] = inp.request_text
     if version in (EXTENDED_ROLE_PROMPT_VERSION, ACTIVITY_PROMPT_VERSION):
         payload["available_roles"] = sorted(available_roles or [])
+    if priced_roles:
+        payload["pricing_context"] = {"rate_card_registered": True, "roles_with_rates": sorted(priced_roles),
+            "calculated_by": "server", "rule": PRICING_RULE}
     if grade_rates:
         payload["rate_grade_options"] = {role: [row["grade"] for row in rows] for role, rows in grade_rates.items()}
     if uses_wbs_estimation(version):

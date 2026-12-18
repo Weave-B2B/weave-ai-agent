@@ -51,7 +51,7 @@
           "profit": 675000, "profit_ratio": "0.2935", "markup_ratio": "0.4154",
           "md_delta": null, "supply_delta": null,
           "policy_status": "SYNTHETIC", "expenses_state": "NOT_ENTERED",
-          "provisional": true, "provisional_reasons": ["policy:SYNTHETIC", "expenses:NOT_ENTERED"]
+          "provisional": false, "provisional_reasons": []
         }
       }
     },

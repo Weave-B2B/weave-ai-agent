@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.orchestration.run_coordination import hold_unknown_answer
 from app.agents.gaps import gaps_from_output, normalize_slot, stage_order, required_estimation_slot
 from app.core.config import settings
+from app.orchestration.question_wording import PM_WRITING_GUIDANCE
 from app.agents.target_guard import required_target
 from app.orchestration.evidence import parse_basis_refs
 from app.orchestration.run_coordination import (
@@ -331,6 +332,9 @@ WRITER_SYSTEM = """\
   앞선 답이 이미 같은 정보를 확인했고 must_confirm=false이면 answer_ref로 재사용합니다.
   필수 내용이 여전히 빠졌다면 같은 질문을 되풀이하지 말고, 앞선 답을 전제로 남은 부분 하나만 좁혀 action=ask로 묻습니다.
 """
+
+
+WRITER_SYSTEM += PM_WRITING_GUIDANCE
 
 
 class ActivityCandidates:
