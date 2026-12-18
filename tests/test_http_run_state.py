@@ -148,13 +148,15 @@ def test_response_ignores_unknown_fields_but_request_stays_strict():
         StartAgentRequest(run_id="r", agent_type="agent1", expected_state_revision=0, operation_id="o", extra=1)
 
 
+@pytest.mark.parametrize("message", ["계산 입력 오류: 별도 항목의 원가를 입력한 후 승인해주세요.",
+                                     "계산 입력 오류: 계산 정책과 경비를 확정한 후 승인해주세요."])
 @pytest.mark.parametrize("code", ["ESTIMATE_CALCULATION_CONFIRMATION_REQUIRED", "GLOBAL_INVALID_INPUT"])
-def test_calculation_confirmation_rejection_has_specific_type(code):
+def test_calculation_confirmation_rejection_has_specific_type(code, message):
     from app.orchestration.http_run_state import RunCalculationConfirmationRequired
 
     with pytest.raises(RunCalculationConfirmationRequired) as caught:
         error_client(400, {
             "code": code,
-            "message": "계산 입력 오류: 계산 정책과 경비를 확정한 후 승인해주세요.",
+            "message": message,
         }).get_state("run-1")
     assert not caught.value.retryable

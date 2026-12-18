@@ -62,6 +62,40 @@ class FinishUnchanged(RunWrite):
 MAX_QUESTION_CHOICES = 3
 """Concrete choices per PM question. The UI appends '기타 · 직접 입력', so at most four options show."""
 
+MAX_QUESTIONS_PER_VERSION = 4
+"""Questions of any kind per request version (the first round and every optional question)."""
+MAX_OPEN_QUESTIONS = 4
+MAX_REQUIRED_QUESTIONS_TOTAL = 8
+"""Hard ceiling. Only a required follow-up (block_level != none) may pass the fourth question,
+and only while at most four questions are open, so a later required fact never becomes an
+unanswerable hold just because earlier questions used the first four slots."""
+
+
+def required_question(question) -> bool:
+    return bool(question.policy and question.policy.block_level != "none")
+
+
+def question_capacity(questions, *, required: bool) -> int:
+    if not required:
+        return max(0, MAX_QUESTIONS_PER_VERSION - len(questions))
+    open_count = sum(q.status == "open" for q in questions)
+    return max(0, min(MAX_OPEN_QUESTIONS - open_count, MAX_REQUIRED_QUESTIONS_TOTAL - len(questions)))
+
+
+def questions_within_limits(old_questions, new_questions) -> bool:
+    """Shared publish rule (AI fake store and Backend): new questions are open/unanswered;
+    beyond four only required follow-ups, never more than four open or eight in total."""
+    known = {q.question_id for q in old_questions}
+    added = [q for q in new_questions if q.question_id not in known]
+    if any(q.status != "open" or q.answer is not None for q in added):
+        return False
+    if len(new_questions) <= MAX_QUESTIONS_PER_VERSION:
+        return True
+    return (len(new_questions) <= MAX_REQUIRED_QUESTIONS_TOTAL
+            and sum(q.status == "open" for q in new_questions) <= MAX_OPEN_QUESTIONS
+            and all(required_question(q) for q in added))
+
+
 _RESERVED_CHOICES = {"기타", "기타(직접입력)", "기타·직접입력", "직접입력", "모름", "모르겠어요", "unknown", "확인필요", "other"}
 UNKNOWN_ANSWERS = frozenset({"모름", "모르겠어요", "unknown", "확인 필요", "현재 확인 불가"})
 

@@ -19,6 +19,8 @@ Action = Literal["RESOLVE", "INVESTIGATE", "ASSUME", "IGNORE", "DEFER", "ASK"]
 Block = Literal["none", "item", "final_review", "run"]
 POLICY_VERSION = "clarification-gate/1"
 FINAL_HOLD = "미확정 항목·단가·계약 판단이 남아 있어 최종 확정을 보류합니다."
+QUESTION_LIMIT_HOLD = "요청당 질문 한도(8개)에 도달했습니다. 남은 확인 사항은 담당자가 검토한 뒤 요청을 보완해 주세요."
+REQUIRED_FALLBACK_QUESTION = "이 항목을 분석하려면 담당자 확인이 필요합니다. 확인한 내용을 알려주시겠어요?"
 GATE_SYSTEM = """당신은 질문 필요성을 판정하는 Clarification Gate입니다. 질문 문장 작성자가 아닙니다.
 요청 원문·목적·항목·계약 기준선·이미 답한 내용·WBS·진행 자료·low/base/high 공수·답변 주체를 함께 검토하세요.
 각 gap에 RESOLVE/INVESTIGATE/ASSUME/IGNORE/DEFER/ASK 중 하나를 반환하세요. 빠진 gap도 생략하지 마세요.
@@ -42,6 +44,8 @@ GATE_SYSTEM += """
 ASK에는 information_need(바꾸지 않을 단일 확인 정보), affected_outputs(답에 따라 바뀔 결과),
 decision_impact, retrievability를 작성하세요. 출력 공백을 채우려고 질문하지 마세요.
 조회 error는 empty와 다릅니다. 오류를 계약/구현 사실의 부재로 단정하지 마세요.
+sources에 source=calculation이 있으면 금액·단가·합계는 서버 계산기가 등록 단가표로 이미 계산한 사실입니다.
+등록 단가표·적용 단가·견적 금액 산정 기준을 PM에게 묻지 말고 그 ref와 문장으로 RESOLVE하세요. 투입 등급 선택(rate_grade_) gap은 예외입니다.
 낮은 중요도·낮은 의사결정 영향은 질문보다 제외/가정을 우선하고 안전 경계 질문을 우선하세요."""
 
 
@@ -471,9 +475,201 @@ def blocked_items(coord):
         | {i for q in coord.questions if q.status == 'open' for i in blocking_item_ids(q)})
 
 
+_HOLD_PREFIXES = ("gate:DEFER:final_review:", "gate:DEFER:run:", "gate:DEFER:item:", "gate:ASK:final_review:")
+
+
 def finalization_pending(coord):
-    return any(a.slot.startswith(("gate:DEFER:final_review:", "gate:DEFER:run:", "gate:DEFER:item:",
-                                 "gate:ASK:final_review:")) for a in coord.assumptions)
+    return any(a.slot.startswith(_HOLD_PREFIXES) for a in coord.assumptions)
+
+
+# ---- Hold lifecycle: settlement, answer reuse, release paths, effective Agent 3 needs ----
+
+PM_JUDGMENT_SLOT = "gate:RESOLVE:none:pm_judgment:"
+IGNORED_KEY = "gate-ignored:"
+_SCOPE_LABEL = {"in_scope": "계약 범위 포함", "out_of_scope": "계약 범위 외(별도 변경)"}
+
+
+def contract_hold(a):
+    """A final-review hold on contract evidence: the PM scope judgment or a document releases it."""
+    return a.slot.startswith("gate:DEFER:final_review:") and bool(a.policy) and "scope" in a.policy.affected_outputs
+
+
+def settle_by_pm_judgments(coord, gaps):
+    """A PM scope judgment answers the contract-scope gaps of the items it decides.
+
+    Only Agent 2 (scope) gaps and holds recorded as contract evidence are settled. Technical,
+    pricing, identity and not-estimable gaps keep their own decision. Settlements are rebuilt on
+    every pass, so a withdrawn or 'unclear' judgment brings the original gap back to the Gate.
+    """
+    from app.agents.target_guard import required_target
+    coord.assumptions = [a for a in coord.assumptions if not a.slot.startswith(PM_JUDGMENT_SLOT)]
+    judged = {i: label for i, label in coord.pm_judgments.items() if label in _SCOPE_LABEL}
+    if not judged:
+        return gaps
+    contract_gap_ids = {gid for a in coord.assumptions if contract_hold(a) for gid in a.gap_ids}
+    keep, settled = [], []
+    for g in gaps:
+        decided = bool(g.item_ids) and set(g.item_ids) <= judged.keys()
+        if decided and not required_target(g.stage, g.slot) and (g.stage == "agent2" or g.gap_id in contract_gap_ids):
+            settled.append(g)
+        else:
+            keep.append(g)
+    settled_ids = {g.gap_id for g in settled}
+
+    def obsolete(a):
+        if set(a.gap_ids) & settled_ids:
+            return True
+        # A scope hold whose gap is no longer reported for a decided item is answered as well.
+        return (a.slot.startswith("gate:") and bool(a.item_ids) and set(a.item_ids) <= judged.keys()
+                and (contract_hold(a) or (a.stage == "agent2" and a.slot.startswith(_HOLD_PREFIXES))))
+    before = [a for a in coord.assumptions if obsolete(a)]
+    coord.assumptions = [a for a in coord.assumptions if not obsolete(a)]
+    for g in settled:
+        labels = ", ".join(sorted({_SCOPE_LABEL[judged[i]] for i in g.item_ids}))
+        coord.assumptions.append(Assumption(gap_ids=[g.gap_id], slot=PM_JUDGMENT_SLOT + g.slot, item_ids=list(g.item_ids),
+            stage=g.stage, kind="resolved", text=f"담당자 범위 판단 반영({labels}): {g.missing}"[:600]))
+    if settled or before:
+        from app.core.event_log import emit_event
+        emit_event("clarification_pm_judgment", {"settled_gap_ids": sorted(settled_ids),
+            "released_holds": [a.slot for a in before], "item_ids": sorted(judged)})
+    return keep
+
+
+_GENERIC_WORDS = {"확인", "필요", "정보", "사항", "내용", "관련", "대상", "현재", "기존", "해당", "가능", "부분", "경우", "추가",
+                  "보유", "유무"}  # existence wording: "보유 여부" asks the same as "있나요"
+
+
+def _covered(anchors, known):
+    return all(a in known or any(len(k) >= 2 and (a.startswith(k) or k.startswith(a)) for k in known) for a in anchors)
+
+
+def answered_equivalent(coord, gap, need_text, context):
+    """A provided answer that already covers this re-worded need (conservative lexical guard).
+
+    The Gate is told to RESOLVE from previous answers; this deterministic check only reuses an
+    answer when every content word of the new need appears in the answered question/answer for
+    the same answer owner and subject. Contract, identity and official-rate gaps never reuse
+    fuzzily: they keep their exact-identity paths.
+    """
+    from app.orchestration.question_identity import subjects
+    if gap.stage == "agent2" or gap.required_target or any((g.slot or "").startswith("rate_grade_") for g in gap.gaps):
+        return None
+    anchors = _words(need_text or "") - _GENERIC_WORDS
+    if len(anchors) < 2:
+        return None
+    for q in reversed(coord.questions):
+        if (q.status != "resolved" or q.disposition != "provided" or not q.answer
+                or q.answer.strip() in UNKNOWN_ANSWERS or q.target != gap.target):
+            continue
+        if q.item_ids and gap.item_ids and not set(subjects(q.item_ids, context)) & set(subjects(gap.item_ids, context)):
+            continue
+        known = _words(" ".join([q.text, q.policy.information_need if q.policy else "", q.answer]))
+        if _covered(anchors, known):
+            return q
+    return None
+
+
+def reuse_answer(coord, gap, prior, fingerprint=None):
+    coord.assumptions = [a for a in coord.assumptions if not (set(a.gap_ids) & set(gap.gap_ids))]
+    coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:RESOLVE:none:{gap.slot}", item_ids=gap.item_ids,
+        stage=gap.stage, kind="resolved", text=f"기존 확인 답변 반영: {prior.answer}"[:600]))
+    if fingerprint:
+        coord.research_attempts[fingerprint] = 1
+    from app.core.event_log import emit_event
+    emit_event("clarification_answer_reuse", {"gap_ids": gap.gap_ids, "question_id": prior.question_id,
+        "reason": "re-worded need covered by a provided answer"})
+
+
+def _linked(question, gap_ids):
+    ids = set(question.gap_ids) | {g for b in question.bindings for g in b.gap_ids}
+    return bool(ids & set(gap_ids))
+
+
+def release_paths(coord, assumption):
+    """What the user can do to clear one hold (§4-3 invariant). Empty means no user action exists."""
+    paths = []
+    for q in coord.questions:
+        if not _linked(q, assumption.gap_ids):
+            continue
+        if q.status == "open":
+            paths.append("answer_question")
+        elif q.disposition == "unknown" or (q.answer or "").strip() in UNKNOWN_ANSWERS:
+            paths.append("supplement_answer")
+    if assumption.item_ids and (contract_hold(assumption) or assumption.stage == "agent2"):
+        paths.append("pm_scope_judgment")
+    rest = assumption.slot.split(":", 3)[-1] if assumption.slot.count(":") >= 3 else ""
+    if rest.startswith("capacity:") and any(q.status == "open" for q in coord.questions):
+        paths.append("answer_open_questions_first")
+    if rest.startswith("deferred:"):
+        paths.append("question_after_independent_analysis")
+    if rest.startswith("limit:"):
+        paths.append("manual_review")  # bounded system limit; never re-asked in a loop
+    return paths
+
+
+def blocking_holds(coord):
+    return [a for a in coord.assumptions if a.slot.startswith(_HOLD_PREFIXES)]
+
+
+def unreleasable_holds(coord):
+    return [a for a in blocking_holds(coord) if not release_paths(coord, a)]
+
+
+def need_gap_ids(need, *, a3_questions=(), a2_questions=()):
+    """The Gate gap(s) an Agent 3 need reports, using the same identity rules as gaps_from_output."""
+    from app.agents.gaps import make_gap_id, normalize_slot, question_gap
+    need = need if isinstance(need, dict) else need.model_dump()
+    kind, item_ids, qid = need.get("kind"), list(need.get("item_ids") or []), need.get("question_id")
+    ids = []
+    if qid:
+        for stage, questions in (("agent3", a3_questions), ("agent2", a2_questions)):
+            ids += [question_gap(stage, q).gap_id for q in questions if q.question_id == qid]
+    if kind in ("client_input", "missing_standard"):
+        ids.append(make_gap_id("agent3", item_ids, normalize_slot(f"need:{kind}:{need.get('topic', '')}", "need")))
+    elif kind == "more_evidence":
+        ids.append(make_gap_id("agent2", item_ids, "scope_missing"))
+    return list(dict.fromkeys(ids)), qid
+
+
+def effective_need_blocking(coord, need, *, a3_questions=(), a2_questions=()):
+    """Gate decision applied to one Agent 3 need: True/False, or None when the Gate has not judged it.
+
+    The Agent report is information, not a separate blocking authority (§4-1). A need stays
+    blocking only while the Gate keeps the same fact at item/run level or its question is open
+    and blocking. Final-review protection is enforced by finalization_pending, not by the need.
+    """
+    gap_ids, qid = need_gap_ids(need, a3_questions=a3_questions, a2_questions=a2_questions)
+    for q in coord.questions:
+        destinations = {q.question_id, *(b.question_id for b in q.bindings)}
+        if not (_linked(q, gap_ids) or (qid and qid in destinations)):
+            continue
+        if q.status == "open":
+            return bool(q.blocking)
+        if q.disposition == "provided" and (q.answer or "").strip() not in UNKNOWN_ANSWERS:
+            return False
+        return bool(q.policy and q.policy.block_level in {"item", "run"}) if q.policy else None
+    records = [a for a in coord.assumptions if set(a.gap_ids) & set(gap_ids)]
+    if records:
+        return any(a.slot.startswith(("gate:DEFER:item:", "gate:DEFER:run:")) for a in records)
+    if any(coord.research_attempts.get(IGNORED_KEY + gid) for gid in gap_ids):
+        return False
+    return None
+
+
+def effective_needs(coord, needs, *, a3_questions=(), a2_questions=()):
+    """(needs with Gate-effective blocking, audit rows). Original reports are kept in the audit."""
+    result, audit = [], []
+    for need in needs:
+        row = dict(need if isinstance(need, dict) else need.model_dump())
+        if row.get("blocking"):
+            decided = effective_need_blocking(coord, row, a3_questions=a3_questions, a2_questions=a2_questions)
+            if decided is False:
+                audit.append({"kind": row.get("kind"), "item_ids": row.get("item_ids"), "topic": row.get("topic"),
+                    "question_id": row.get("question_id"), "original_blocking": True, "effective_blocking": False,
+                    "gap_ids": need_gap_ids(row, a3_questions=a3_questions, a2_questions=a2_questions)[0]})
+                row["blocking"] = False
+        result.append(row)
+    return result, audit
 
 
 # Technical/estimation uncertainty proceeds as a recorded range; it never
@@ -542,6 +738,67 @@ def gate_payload(group, *, context, history, sources, item_text, investigated=Fa
                   "assumption": g.assumption, "suggested_options": g.suggested_options} for g in group]}
 
 
+CALC_SOURCE = "calculation"
+
+
+def calculation_source(pricing):
+    """Server calculator facts: a registered rate card already priced every line.
+
+    The Gate receives this as a verified source so a reported "rate not provided" is resolved
+    from the calculation instead of becoming a PM question. Returns None when any line is unpriced.
+    """
+    if hasattr(pricing, "model_dump"):
+        pricing = pricing.model_dump(mode="json")
+    if not isinstance(pricing, dict) or not pricing.get("rate_card_id"):
+        return None
+    lines = [row for row in pricing.get("lines") or [] if isinstance(row, dict)]
+    if not lines or any(row.get("sell_rate") is None for row in lines):
+        return None
+    roles = sorted({str(row.get("role")) for row in lines})
+    quote = f"서버 계산기가 등록 단가표로 {', '.join(roles)} 직군 금액을 계산했습니다."
+    # Impact estimates are labor-only: calculation-policy status and expense review are not shown,
+    # so the model cannot turn them back into PM questions.
+    return {"ref": "pricing:" + str(pricing.get("input_hash") or _hash(lines))[:16], "source": CALC_SOURCE,
+            "system": "calculator", "title": "서버 견적 계산 결과", "text": quote, "quote": quote, "verified": True}
+
+
+SCHEDULE_CHOICES = ["희망 일정으로 확정 (인력·배포 일정 확보됨)",
+                    "조건부 일정으로 안내 (담당자 배정 후 확정)",
+                    "일정 조정 필요 (고객과 반영일 협의)"]
+
+
+def schedule_facts(impact, a1=None):
+    """Server schedule facts for a delivery-date confirmation: per-role work days, the computed
+    end date when assignees exist, roles with nobody in the operating plan, and the requested date."""
+    detail = getattr(impact, "schedule_detail", None)
+    if not isinstance(detail, dict):
+        return None
+    days = {str(role): n for role, n in (detail.get("work_business_days_by_role") or {}).items() if n}
+    people = ((getattr(impact, "impact_workbook", None) or {}).get("data") or {}).get("people") or []
+    staffed = {row.get("role") for row in people if isinstance(row, dict)}
+    deadline = next((item.text for item in (a1.items if a1 else []) if item.item_type == "deadline"), None)
+    return {"deadline": deadline[:60] if deadline else None, "work_business_days_by_role": days,
+            "estimated_end_date": detail.get("estimated_end_date"),
+            "unstaffed_roles": sorted(role for role in days if staffed and role not in staffed)}
+
+
+def schedule_question(facts):
+    """Final-review schedule confirmation: the conditional schedule first, then a choice.
+
+    The UI adds "기타 직접 입력" (allow_other) for assignees or a concrete release date."""
+    days = facts.get("work_business_days_by_role") or {}
+    if facts.get("estimated_end_date"):
+        plan = f"완료 예상일 {facts['estimated_end_date']}"
+    elif days:
+        plan = "담당자 배정 시 순수 작업 " + "·".join(f"{r} {n}일" for r, n in sorted(days.items())) + "(전일 투입 기준)"
+    else:
+        plan = "담당자와 배포일이 정해지면 완료일을 계산합니다"
+    unstaffed = facts.get("unstaffed_roles") or []
+    staff = f", 운영 일정에 {'·'.join(unstaffed)} 담당 인력 없음" if unstaffed else ""
+    target = f"요청 일정({facts['deadline']})" if facts.get("deadline") else "반영 일정"
+    return f"{target}을 어떻게 확정할까요? 조건부 일정: {plan}{staff}.", list(SCHEDULE_CHOICES)
+
+
 def apply_policy(decision, gap, *, sources, prior=None, investigated=False, all_item_ids=()):
     """Server-owned safety constraints; model confidence cannot remove them."""
     d = decision.model_copy(deep=True)
@@ -564,6 +821,12 @@ def apply_policy(decision, gap, *, sources, prior=None, investigated=False, all_
         d.affected_outputs = list(dict.fromkeys(d.affected_outputs + ["pricing"]))
     elif contract:
         d.gap_type, d.action, d.block_level = "contract_evidence", "DEFER", "final_review"
+    calc = next((s for s in sources if s.get("source") == CALC_SOURCE and s.get("verified") is True), None)
+    if calc and not identity and not rate and d.gap_type == "pricing_policy":
+        # Every line was priced from the registered rate card by the server calculator: the
+        # rate is a computed fact, not a PM question. Grade choices (rate_grade_*) stay asked.
+        d.action, d.block_level = "RESOLVE", "none"
+        d.evidence_refs, d.support_quote = [calc["ref"]], calc["quote"]
     if d.action in {"ASK", "DEFER"} and d.gap_type in {"pricing_policy", "contract_evidence"}:
         d.block_level = "final_review"
     critical = identity or rate or d.gap_type == "contract_evidence"
@@ -615,6 +878,17 @@ def apply_policy(decision, gap, *, sources, prior=None, investigated=False, all_
         d.block_level = "item"
     elif d.action == "INVESTIGATE":
         d.block_level = "none"  # pending lookup; the post-investigation decision sets any block
+    if d.gap_type == "contract_evidence" and d.action == "DEFER":
+        # Released by the PM scope judgment or a document supplement, never a contract question.
+        d.affected_outputs = list(dict.fromkeys(d.affected_outputs + ["scope"]))
+    elif d.action == "DEFER" and d.block_level != "none" and not unknown:
+        # Invariant: a hold the user must clear carries a user action. A blocking DEFER
+        # with no earlier answer becomes the question that releases it; "unknown" keeps
+        # its DEFER because the answered question itself can be supplemented.
+        d.action = "ASK"
+        if d.answer_owner not in {"pm", "client"}:
+            d.answer_owner = gap.target
+        d.answerability = "high" if d.answerability == "low" else d.answerability
     return d
 
 
@@ -631,8 +905,12 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
     confirmed = {gid for q in coord.questions if q.policy and q.status == "resolved" and q.disposition == "provided"
                  for gid in q.gap_ids}
     coord.assumptions = [a for a in coord.assumptions if not (a.slot.startswith("gate:") and confirmed & set(a.gap_ids))]
+    gaps = settle_by_pm_judgments(coord, gaps)
     if coord.hold_reason == FINAL_HOLD and not finalization_pending(coord):
         coord.hold_reason = None
+    # Holds saved before the release-path invariant (or whose question vanished) are judged
+    # again instead of being served from the repeat cache.
+    orphaned = {gid for a in unreleasable_holds(coord) for gid in a.gap_ids}
     merged = merge_gaps(gaps)
     history = question_history(coord, item_text)
     sources = [{"ref": "request:message_text", "source": "request", "text": context.get("message_text", ""), "verified": True}]
@@ -648,9 +926,15 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
         if prior and prior.status == "open":
             continue
         stable_context = {k: v for k, v in context.items() if k not in {"recorded_assumptions", "retrieval_status"}}
+        if isinstance(stable_context.get("agent3"), dict):
+            # Settling a need's blocking flag is this Gate's own output, not new evidence.
+            stable_context["agent3"] = {k: ([{f: x for f, x in row.items() if f != "blocking"} for row in v]
+                                            if k in ("needs", "gaps") and isinstance(v, list) else v)
+                                        for k, v in stable_context["agent3"].items()}
         fingerprint = "gate-" + _hash([POLICY_VERSION, stable_context, current_answers,
-            [(g.stage, g.item_ids, g.slot, g.missing, g.assumption_if_unknown, g.basis_refs) for g in gap.gaps]])
-        if coord.research_attempts.get(fingerprint):
+            [(g.stage, g.item_ids, g.slot, g.missing, g.assumption_if_unknown, g.basis_refs) for g in gap.gaps]]
+            + ([{i: coord.pm_judgments.get(i) for i in gap.item_ids}] if any(coord.pm_judgments.get(i) for i in gap.item_ids) else []))
+        if coord.research_attempts.get(fingerprint) and not set(gap.gap_ids) & orphaned:
             emit_event("clarification_cache", {"gap_ids": gap.gap_ids, "state_hash": fingerprint,
                 "reason": "same evidence and answers; no model/search/writer call"})
             continue
@@ -666,7 +950,7 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
         cached[gap.key] = fingerprint
     if not pending:
         clarifier.last_decisions = []
-        return coord
+        return _finish(coord)
 
     def payload(group, investigated):
         return gate_payload(group, context=context, history=current_answers, sources=sources, item_text=item_text,
@@ -705,6 +989,13 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
         prior, probe = prior_for_decision(coord, gap, d, context, sources)
         can_publish = not (context.get('defer_item_questions') and d.block_level == 'item'
             and set(gap.item_ids) < set(context.get('analyzable_item_ids') or item_text))
+        if d.action in {"ASK", "DEFER"} and not (prior and can_publish and d.action == "ASK"):
+            # Same fact re-worded by a later Agent run (no exact binding): reuse the stored answer (§4-5).
+            reused = next(filter(None, (answered_equivalent(coord, gap, text, context)
+                                        for text in dict.fromkeys(filter(None, [d.information_need, gap.lead.missing])))), None)
+            if reused:
+                reuse_answer(coord, gap, reused, cached[gap.key])
+                continue
         if prior and can_publish and d.action == 'ASK':
             # Reuse an open/answered fact across stages before spending a Writer call.
             merge_question(prior, probe)
@@ -725,13 +1016,18 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
         seen[gap.key] = gap
         coord.research_attempts[cached[gap.key]] = 1
         coord.assumptions = [a for a in coord.assumptions if not (set(a.gap_ids) & set(gap.gap_ids))]
-        if d.action == "ASK" and ask_new:
+        if d.action == "ASK" and (ask_new or d.block_level != "none"):
+            # After the first draft only optional questions turn into assumptions; a
+            # required fact is still asked, otherwise its hold could never be released.
             ask.append(gap)
-        elif d.action != "IGNORE":
+        elif d.action == "IGNORE":
+            for gid in gap.gap_ids:
+                coord.research_attempts[IGNORED_KEY + gid] = 1
+        else:
             if d.action == "ASK":
                 d.action = "DEFER"
             slot = f"gate:{d.action}:{d.block_level}:{gap.slot}"
-            evidence = [evidence_ref(s) for s in sources if s["ref"] in d.evidence_refs]
+            evidence = [evidence_ref(s) for s in sources if s["ref"] in d.evidence_refs and s["source"] != CALC_SOURCE]
             coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=slot, item_ids=gap.item_ids, stage=gap.stage,
                 kind="resolved" if d.action == "RESOLVE" else "unasked",
                 text=(d.support_quote if d.action == "RESOLVE" else reference_assumption(d.assumption) if d.action == "ASSUME"
@@ -750,10 +1046,12 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
     deferred_ask = [g for g in ask if context.get("defer_item_questions")
                     and decisions[g.key].block_level == "item" and set(g.item_ids) < scope_items]
     for gap in deferred_ask:
-        coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:item:{gap.slot}",
+        # Published by the final pass once independent work is done (its context differs).
+        coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:item:deferred:{gap.slot}",
             item_ids=gap.item_ids, stage=gap.stage, kind="unasked", text="해당 항목 확인 전 보류: " + decisions[gap.key].reason,
             policy=decision_policy(decisions[gap.key], gap)))
-    ask = sorted((g for g in ask if g not in deferred_ask), key=lambda g: (-question_priority(decisions[g.key]), g.key))
+    ask = sorted((g for g in ask if g not in deferred_ask),
+                 key=lambda g: (decisions[g.key].block_level == "none", -question_priority(decisions[g.key]), g.key))
     # Deduplicate confirmed facts before consuming the four-question budget.
     unique_ask, probes = [], {}
     for gap in ask:
@@ -766,12 +1064,32 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
             unique_ask.append(gap)
             probes[gap.key] = probe
     ask = unique_ask
-    limit = max(0, MAX_QUESTIONS-len(coord.questions))
-    for gap in ask[limit:]:
+    # Optional questions keep the four-question budget; a required follow-up may use a
+    # later slot while at most four are open (hard ceiling eight), see question_capacity.
+    from app.orchestration.run_coordination import MAX_OPEN_QUESTIONS, MAX_REQUIRED_QUESTIONS_TOTAL, MAX_QUESTIONS_PER_VERSION
+    total, open_count, selected = len(coord.questions), sum(q.status == "open" for q in coord.questions), []
+    for gap in ask:
         d = decisions[gap.key]
-        coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:{d.block_level}:{gap.slot}",
-            item_ids=gap.item_ids, stage=gap.stage, kind="unasked", text="질문 우선순위와 상한에 따라 확인을 보류합니다. " + d.reason))
-    ask = ask[:limit]
+        required = d.block_level != "none"
+        fits = (open_count < MAX_OPEN_QUESTIONS and total < MAX_REQUIRED_QUESTIONS_TOTAL) if required else total < MAX_QUESTIONS_PER_VERSION
+        if fits:
+            selected.append(gap)
+            total, open_count = total + 1, open_count + 1
+            continue
+        if not required:
+            coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:{d.block_level}:{gap.slot}",
+                item_ids=gap.item_ids, stage=gap.stage, kind="unasked", text="질문 우선순위와 상한에 따라 확인을 보류합니다. " + d.reason))
+        elif open_count:
+            # Released by answering the open questions; the next pass asks this one.
+            coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:{d.block_level}:capacity:{gap.slot}",
+                item_ids=gap.item_ids, stage=gap.stage, kind="unasked", policy=decision_policy(d, gap),
+                text="먼저 표시된 질문에 답하면 이어서 확인합니다: " + (d.information_need or gap.lead.missing)))
+        else:
+            coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:{d.block_level}:limit:{gap.slot}",
+                item_ids=gap.item_ids, stage=gap.stage, kind="unasked", policy=decision_policy(d, gap),
+                text="요청당 질문 한도에 도달해 담당자 검토가 필요합니다: " + (d.information_need or gap.lead.missing)))
+            coord.hold_reason = coord.hold_reason or QUESTION_LIMIT_HOLD
+    ask = selected
     drafts = {}
     if ask:
         try:
@@ -783,11 +1101,17 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
             drafts = {}
     for gap in ask:
         d, draft = decisions[gap.key], drafts.get(gap.key)
-        if len(coord.questions) >= MAX_QUESTIONS:
-            coord.assumptions.append(Assumption(gap_ids=gap.gap_ids, slot=f"gate:DEFER:{d.block_level}:{gap.slot}",
-                item_ids=gap.item_ids, stage=gap.stage, kind="unasked", text="질문 상한으로 확인을 보류합니다. " + d.reason))
-            continue
         text, labels, ev, validation = validated_question(draft, gap, d, sources, item_text)
+        if d.gap_type == "schedule" and d.block_level == "final_review" and context.get("schedule_facts"):
+            # A delivery date is confirmed at final review against the computed conditional
+            # schedule, with fixed answer forms plus free input, not an open-ended question.
+            (text, labels), ev, validation = schedule_question(context["schedule_facts"]), {}, None
+        if text is None and d.information_need:
+            # The Gate's noun phrase may be unsafe; the Agent's own single fact can still be shown.
+            text, labels, ev, validation = validated_question(draft, gap, d.model_copy(update={"information_need": None}), sources, item_text)
+        if text is None and d.block_level != "none":
+            # A required hold always gets an answerable (free-text) question, never a silent DEFER.
+            text, labels, ev, validation = REQUIRED_FALLBACK_QUESTION, [], {}, "required question fallback wording"
         if validation:
             emit_event("clarification_validation", {"gap_ids": gap.gap_ids, "reason": validation})
         if text is None:
@@ -821,4 +1145,17 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
               for d in clarifier.last_decisions]
     emit_event("clarification_gate", {"policy_version": POLICY_VERSION, "decisions": logged,
                "merged_gaps": len(gaps)-len(merged), "ask_count": len(ask)})
+    return _finish(coord)
+
+
+def _finish(coord):
+    """Hold bookkeeping shared by every reconcile exit: never keep a stale final hold and
+    report any hold the user cannot act on (audit; the Supervisor turns it into a review hold)."""
+    if coord.hold_reason == FINAL_HOLD and not finalization_pending(coord):
+        coord.hold_reason = None
+    stuck = unreleasable_holds(coord)
+    if stuck:
+        from app.core.event_log import emit_event
+        emit_event("clarification_unreleasable_hold", {"slots": [a.slot for a in stuck],
+            "gap_ids": sorted({g for a in stuck for g in a.gap_ids})})
     return coord
