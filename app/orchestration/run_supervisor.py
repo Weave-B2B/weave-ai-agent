@@ -40,7 +40,7 @@ from app.agents.gaps import required_estimation_slot
 from app.agents.target_guard import (
     analyzable_output, blocked_target_ids, ensure_target_questions, required_target, target_gaps,
 )
-from app.orchestration.run_coordination import hold_unknown_answer
+from app.orchestration.run_coordination import analysis_answers, analysis_questions, hold_unknown_answer
 
 log = logging.getLogger(__name__)
 # 병렬 항목 검토 중 다른 쓰기와 겹친 예약 충돌만 다시 시도한다 (#109).
@@ -201,7 +201,8 @@ class RunSupervisorRuntime:
 
     def _inputs(self, run):
         original = self.state.get_inputs(run.state.run_id)
-        unique = {a.answer_id: a for a in original.agent1_input.answers + run.coordination.answers}
+        # PM 회신 답변(reply-)은 답장 초안에만 쓴다. 분석 입력에 넣으면 답할 때마다 재산정된다 (#208)
+        unique = {a.answer_id: a for a in original.agent1_input.answers + analysis_answers(run.coordination.answers)}
         answers = answers_with_questions(list(unique.values()), run.coordination.questions)
         return original, original.agent1_input.model_copy(update={"answers": answers}, deep=True)
 
@@ -210,7 +211,7 @@ class RunSupervisorRuntime:
         # A new result ID from another search must not reset the allowance.
         # Original Run input/baseline is immutable; new A1 or PM answers form a new scope.
         return "scope-" + _hash([run.state.run_id, run.state.agents["agent1"].current_result_id,
-                                 [a.answer_id for a in run.coordination.answers], item_id])[:24]
+                                 [a.answer_id for a in analysis_answers(run.coordination.answers)], item_id])[:24]
 
     def _attempts(self, run, item_id):
         return run.coordination.research_attempts.get(self._research_key(run, item_id), 0)
@@ -295,7 +296,7 @@ class RunSupervisorRuntime:
             key, text_key = _question_key(q.item_ids, q.field), _question_text_key(q.text)
             if q.question_id in known or key in keys or text_key in texts:
                 continue
-            if len(coord.questions) >= 4:
+            if len(analysis_questions(coord.questions)) >= 4:
                 coord.hold_reason = "추가 질문 한도에 도달했습니다. 담당자 검토가 필요합니다."
                 break
             if q.basis_refs:
@@ -353,6 +354,19 @@ class RunSupervisorRuntime:
                 impact=need.reason or "계약 범위를 확정할 검증된 근거가 부족합니다.", blocking=True,
                 resolvable_by=["docs", "pm"]))
         return gaps
+
+    def _publish_reply_questions(self, run, a1):
+        """진행 현황·일정 등 PM이 회신 내용을 줘야 하는 항목마다 비차단 질문을 한 번 게시한다 (#208)."""
+        from app.orchestration.todos import reply_questions
+        agent = run.state.agents["agent1"]
+        if a1 is None or agent.stale or agent.status != "COMPLETED":
+            return run
+        new = reply_questions(a1, run.coordination.questions)
+        if not new:
+            return run
+        coord = run.coordination.model_copy(deep=True)
+        coord.questions.extend(new)
+        return self._save(run, coord)
 
     @staticmethod
     def _clarifier_activity(project_id=None, actor_member_id=None):
@@ -560,6 +574,7 @@ class RunSupervisorRuntime:
             reconcile_outputs["agent1"] = analyzable_output(outputs["agent1"])
         run = (self._clarify(run, reconcile_outputs, defer_targets=True) if settings.supervisor_clarifier_enabled
                else self._questions(run, reconcile_outputs))
+        run = self._publish_reply_questions(run, outputs["agent1"])
         if run.state.status in ("WAITING_INPUT", "WAITING_PM_REVIEW"):
             return {"status": "waiting_input" if run.state.status == "WAITING_INPUT" else "waiting_final_review", "run": run}
         if run.coordination.hold_reason:

@@ -1744,3 +1744,49 @@ def test_api_view_todos_follow_run_state(api):
     assert todos["estimate:CR-A-001-1"]["status"] == "done"
     assert todos["attach_quote"]["status"] == todos["draft_reply"]["status"] == "done"
     assert all(t["status"] == "done" for t in final["todos"] if t["owner"] == "ai")
+
+
+def _with_schedule_item(workers):
+    """CR-A-001 분해 결과에 회의 일정 조율 항목(deadline/schedule)을 더한다."""
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-9", "display_no": "R9", "item_type": "deadline",
+                                               "intent": "schedule", "text": "중간보고 회의 — 수요일 10시 참석 여부",
+                                               "change_kind": None, "feature_candidates": []})
+        return out.model_copy(update={"items": [*out.items, item]})
+    workers.agent1.run = run
+
+
+def test_reply_question_is_published_once_and_answer_does_not_rerun_analysis(setup):
+    """#208: PM 회신 질문은 비차단이고, 답해도 분석 입력에 들어가지 않아 재산정하지 않는다."""
+    from app.orchestration.todos import run_todos
+    state, workers, decisions, draft = setup
+    _with_schedule_item(workers)
+    results = [runtime(setup).step("run-1") for _ in range(6)]
+    assert results[-1]["status"] == "waiting_final_review"
+    run = state.get_coordinated_run("run-1")
+    reply = [q for q in run.coordination.questions if q.question_id == "reply-CR-A-001-9"]
+    assert len(reply) == 1 and not reply[0].blocking and reply[0].target == "pm"
+    assert reply[0].text.startswith("R9 일정 회신:")
+    todo = {t.todo_id: t for t in run_todos(state, run)}["pm_reply:CR-A-001-9"]
+    assert todo.status == "pending" and todo.owner == "pm"
+
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=run.state.state_revision,
+        operation_id="reply-1", question_id="reply-CR-A-001-9", answer="수요일 10시 참석 가능합니다", answered_by="pm"))
+    run = state.get_coordinated_run("run-1")
+    assert not run.state.agents["agent3"].stale
+    assert all(not a.question_id.startswith("reply-") for a in runtime(setup)._inputs(run)[1].answers)
+    assert runtime(setup).step("run-1")["status"] == "waiting_final_review"
+    assert len(workers.agent3.llm.calls) == 1  # 재산정 없음
+    assert {t.todo_id: t for t in run_todos(state, run)}["pm_reply:CR-A-001-9"].status == "done"
+
+
+def test_reply_questions_do_not_use_the_analysis_question_limit():
+    from app.orchestration.run_coordination import PMQuestion, question_capacity, questions_within_limits
+    analysis = [PMQuestion(question_id=f"q{n}", field=f"f{n}", text=f"질문 {n}") for n in range(4)]
+    replies = [PMQuestion(question_id=f"reply-C-{n}", field="reply", text=f"회신 {n}", blocking=False) for n in range(3)]
+    assert questions_within_limits(analysis, analysis + replies)
+    assert question_capacity(replies, required=False) == 4
+    assert not questions_within_limits([], analysis + [PMQuestion(question_id="q9", field="f9", text="질문 9")])

@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.target_guard import required_target
-from app.orchestration.run_coordination import Assumption, PMQuestion, QuestionPolicy, UNKNOWN_ANSWERS
+from app.orchestration.run_coordination import Assumption, PMQuestion, QuestionPolicy, UNKNOWN_ANSWERS, analysis_questions
 from schema.schemas import EvidenceRef
 from app.orchestration.question_wording import PM_WRITING_GUIDANCE, feature_names, pm_reason, reference_assumption, unresolved_text
 
@@ -954,7 +954,7 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
 
     def payload(group, investigated):
         return gate_payload(group, context=context, history=current_answers, sources=sources, item_text=item_text,
-                            investigated=investigated, question_budget=max(0, MAX_QUESTIONS-len(coord.questions)))
+                            investigated=investigated, question_budget=max(0, MAX_QUESTIONS-len(analysis_questions(coord.questions))))
     try:
         raw = ClarificationGate(clarifier.gate_llm).decide(payload(pending, False))
     except Exception:
@@ -1067,7 +1067,8 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
     # Optional questions keep the four-question budget; a required follow-up may use a
     # later slot while at most four are open (hard ceiling eight), see question_capacity.
     from app.orchestration.run_coordination import MAX_OPEN_QUESTIONS, MAX_REQUIRED_QUESTIONS_TOTAL, MAX_QUESTIONS_PER_VERSION
-    total, open_count, selected = len(coord.questions), sum(q.status == "open" for q in coord.questions), []
+    counted = analysis_questions(coord.questions)
+    total, open_count, selected = len(counted), sum(q.status == "open" for q in counted), []
     for gap in ask:
         d = decisions[gap.key]
         required = d.block_level != "none"

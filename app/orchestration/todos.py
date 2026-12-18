@@ -7,14 +7,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.orchestration.run_coordination import REPLY_QUESTION_PREFIX, PMQuestion
 from schema.schemas import is_scope_target
 
 TodoKind = Literal["assess_scope", "answer_confirmation", "estimate", "link_quote", "pm_reply",
                    "answer_question", "draft_reply", "attach_quote"]
 # 확인 표현·조건부 산정 없이 PM이 회신 내용을 줘야 하는 항목 의도와 할 일 이름
 PM_REPLY_INTENTS = {"status_check": "진행 현황 답변", "schedule": "일정 회신", "estimate_only": "가격 문의 답변"}
-# PM 회신 질문 ID (PM 답변 요청을 만드는 쪽과 같은 값을 쓴다)
-REPLY_QUESTION_PREFIX = "reply-"
 
 
 class Todo(BaseModel):
@@ -29,6 +28,28 @@ class Todo(BaseModel):
 def _fresh(state, stage):
     agent = state.agents[stage]
     return agent.status == "COMPLETED" and not agent.stale and agent.current_result_id is not None
+
+
+def reply_label(item) -> str | None:
+    """PM이 회신 내용을 줘야 하는 항목의 할 일 이름. 일정·의존 대상 확인문의는 범위 판정(Agent 2) 대상이 아니라 PM이 답한다."""
+    if item.intent in PM_REPLY_INTENTS:
+        return PM_REPLY_INTENTS[item.intent]
+    if item.intent == "confirmation" and not is_scope_target(item):
+        return "확인문의 답변"
+    return None
+
+
+def reply_questions(a1, questions) -> list[PMQuestion]:
+    """아직 게시하지 않은 PM 회신 질문 (비차단·정책 없음: 답해도 분석이 멈추거나 다시 돌지 않는다)."""
+    known = {q.question_id for q in questions}
+    new = []
+    for item in a1.items if a1 else []:
+        label, qid = reply_label(item), f"{REPLY_QUESTION_PREFIX}{item.item_id}"
+        if label and qid not in known:
+            new.append(PMQuestion(question_id=qid, item_ids=[item.item_id], field="reply", stage="agent3",
+                                  text=f"{item.display_no or item.item_id} {label}: {item.text}",
+                                  reason="고객 답장에 넣을 회신 내용", target="pm", blocking=False))
+    return new
 
 
 def estimate_target_ids(items, coordination) -> set[str]:
@@ -73,9 +94,7 @@ def build_todos(state, coordination, a1, a2=None, a3=None, *, blocked: set[str] 
                 owner="pm" if item.item_id in not_estimable else "ai")
         if item.intent == "estimate_request":
             add("link_quote", f"{no} 견적문의 대상 연결", iid, done=item.item_id in coordination.quote_links)
-        # 일정·의존 대상 확인문의는 범위 판정(Agent 2) 대상이 아니라 PM이 답한다
-        reply = PM_REPLY_INTENTS.get(item.intent) or (
-            "확인문의 답변" if item.intent == "confirmation" and not is_scope_target(item) else None)
+        reply = reply_label(item)
         if reply:
             add("pm_reply", f"{no} {reply}", iid, owner="pm",
                 done=f"{REPLY_QUESTION_PREFIX}{item.item_id}" in resolved)

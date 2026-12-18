@@ -71,11 +71,31 @@ and only while at most four questions are open, so a later required fact never b
 unanswerable hold just because earlier questions used the first four slots."""
 
 
+REPLY_QUESTION_PREFIX = "reply-"
+"""PM 회신 질문 ID 접두사 (#208). 진행 현황·일정 등 고객 답장에 넣을 내용을 PM에게 받는 비차단 질문이다.
+분석 질문이 아니므로 질문 한도·분석 입력(answers)에서 뺀다. Backend 질문 한도 규칙도 같은 접두사를 쓴다."""
+
+
+def is_reply_question_id(question_id) -> bool:
+    return str(question_id or "").startswith(REPLY_QUESTION_PREFIX)
+
+
+def analysis_questions(questions) -> list:
+    """질문 한도·Clarifier 이력에 쓰는 분석 질문 (PM 회신 질문 제외)."""
+    return [q for q in questions if not is_reply_question_id(q.question_id)]
+
+
+def analysis_answers(answers) -> list:
+    """Agent 입력·재산정 판단에 쓰는 답변 (PM 회신 답변 제외: 답해도 분석을 다시 돌리지 않는다)."""
+    return [a for a in answers if not is_reply_question_id(a.question_id)]
+
+
 def required_question(question) -> bool:
     return bool(question.policy and question.policy.block_level != "none")
 
 
 def question_capacity(questions, *, required: bool) -> int:
+    questions = analysis_questions(questions)
     if not required:
         return max(0, MAX_QUESTIONS_PER_VERSION - len(questions))
     open_count = sum(q.status == "open" for q in questions)
@@ -89,6 +109,7 @@ def questions_within_limits(old_questions, new_questions) -> bool:
     added = [q for q in new_questions if q.question_id not in known]
     if any(q.status != "open" or q.answer is not None for q in added):
         return False
+    new_questions, added = analysis_questions(new_questions), analysis_questions(added)
     if len(new_questions) <= MAX_QUESTIONS_PER_VERSION:
         return True
     return (len(new_questions) <= MAX_REQUIRED_QUESTIONS_TOTAL

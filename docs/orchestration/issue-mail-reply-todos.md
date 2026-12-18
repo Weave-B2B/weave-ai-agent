@@ -50,8 +50,10 @@
 - [x] 🔥 `build_todos` 작성 (`app/orchestration/todos.py`, 견적 대상 규칙 `estimate_target_ids`)
 - [ ] supervisor `_step()`의 대상 계산을 `estimate_target_ids`로 교체 (PM 답변 요청 작업 때)
 - [x] 🔥 실행 상태 조회 응답에 `todos` 포함 (`run-supervisor-integration-contract.md` 갱신)
-- [ ] 🔥 status_check·schedule·비기능 확인 항목 → PM 답변 질문(`reply-{item_id}`) 생성
-- [ ] 🔥 function 항목이 없어도(일정·현황만) 오케스트레이션 시작 (msa `MailDecompositionListener` function 0개 생략, ai-agent `분석할 요청 항목이 없습니다` 대기)
+- [x] 🔥 status_check·schedule·estimate_only·비범위 확인문의 → PM 회신 질문(`reply-{item_id}`) 게시, 질문 한도·분석 입력에서 제외
+- [x] 🔥 function 항목이 없어도(일정·현황만) 오케스트레이션 시작 (msa `replyItemCount`)
+- [ ] 🔥 회신 항목만 있는 Run: 지금은 회신 질문 게시 후 `분석할 요청 항목이 없습니다`로 보류 → 답장 초안 작업 때 Agent3 없이 초안 생성
+- [ ] 재분석으로 항목이 바뀌면 이전 `reply-` 열린 질문이 남음 (Backend가 질문 삭제를 막음)
 - [ ] 🔥 답장 초안: Agent3 초안 + 확인문의 답 + PM 답변 문단 합치기, 항목별 반영 표시 → 서버가 대상 항목 누락 검증
 - [ ] 견적 대상 없는 메일(문의만)도 Agent2 후 답장 초안까지 가는지 테스트
 
