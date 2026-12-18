@@ -65,8 +65,8 @@
 - [x] 발송 전 todos 미완료 시 거부 (`MAIL_TODOS_PENDING` 409). PM이 뺀 할 일은 `SendRequest.skippedTodoIds`로 제외, todos 조회 실패 시 막지 않음
 
 **frontend (feat/#160)**
-- [ ] 🔥 할일 목록 표시 (완료/남음/PM 제외)
-- [ ] 🔥 메일 버튼 조건: agent3 COMPLETED → todos 완료 또는 PM 제외
+- [x] 🔥 할일 목록 표시: AI 작업 화면 원문 카드 아래 할 일 카드(Figma 시안 구성, 미확정), 메일 화면에서 남은 할 일 + 이번 답장에서 제외
+- [x] 🔥 메일 버튼 조건: 할 일 카드의 '고객 회신 메일 작성'은 답장 초안이 있으면 활성, 발송 버튼은 todos 완료 또는 PM 제외 시 활성
 - [x] `INTAKE_NOUN`에 SCHEDULE 라벨, 항목 intent 라벨에 schedule 추가
 
 **infra**
