@@ -734,6 +734,9 @@ class Agent3Orchestration:
                 ))
                 if refs:
                     parts.append("  · 확인 근거: " + ", ".join(refs))
+                if assessment.confirmation_answer and assessment.confirmation_answer.strip():
+                    # 확인문의 답은 Agent 2가 계약 근거로 만든 문장만 쓴다 (#208)
+                    parts.append("  · 답변: " + assessment.confirmation_answer.strip())
         else:
             parts.append("- 확인된 범위 판단 결과가 없습니다.")
 
@@ -784,12 +787,15 @@ class Agent3Orchestration:
             for estimate in out.estimates for line in estimate.lines
             if line.assumption.strip()
         ))
-        if assumptions or inp.constraints:
+        # PM 회신 대상(일정·의존 대상 확인문의 등)은 조회 시 '회신 사항'으로 따로 넣는다 (#208)
+        from app.orchestration.todos import reply_label
+        conditions = [item for item in inp.constraints if not reply_label(item)]
+        if assumptions or conditions:
             parts.append("\n4. 산정 전제 및 요청 조건")
             for role, assumption in assumptions:
                 if assumption:
                     parts.append(f"- {role}: {assumption}")
-            parts.extend(f"- 고객 요청 조건(확정 전): {item.text}" for item in inp.constraints)
+            parts.extend(f"- 고객 요청 조건(확정 전): {item.text}" for item in conditions)
 
         questions = list(inp.customer_questions) + [
             q.text for q in out.questions

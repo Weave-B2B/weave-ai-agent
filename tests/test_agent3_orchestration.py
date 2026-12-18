@@ -121,6 +121,18 @@ def test_customer_email_does_not_call_unclear_scope_zero_estimate(provisional):
     assert "별도로 산정한 작업 공수가 없습니다" not in text
 
 
+def test_customer_email_includes_confirmation_answer_and_skips_reply_conditions(provisional):
+    """#208: 확인문의 답은 Agent 2 문장 그대로 넣고, PM 회신 대상 조건은 산정 조건 목록에서 뺀다."""
+    provisional.a2_result.assessments[0].confirmation_answer = "과업지시서 3.2에 따라 포함됩니다."
+    meeting = provisional.items[0].model_copy(update={"item_id": "M-1", "item_type": "deadline", "intent": "schedule",
+                                                      "text": "중간보고 회의 — 수요일 10시"})
+    provisional.constraints = [*provisional.constraints, meeting]
+    impact = SimpleNamespace(status="NEEDS_INPUT", estimates=[], needs=[], questions=[])
+    text = Agent3Orchestration._email_facts({"input": provisional, "impact": impact, "deferred": []})
+    assert "  · 답변: 과업지시서 3.2에 따라 포함됩니다." in text
+    assert "중간보고 회의" not in text
+
+
 def test_forged_evidence_is_reverified_and_deferred_without_llm(tools, provisional):
     a = provisional.a2_result.assessments[0]
     a.evidence[0].quote = "forged quotation"
