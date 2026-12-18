@@ -61,7 +61,7 @@
 - [x] 🔥 `applyIntake`: INQUIRY·SCHEDULE은 DISMISSED 하지 않음
 - [x] 🔥 `ItemIntents.PATTERN`에 `schedule` 추가
 - [x] 🔥 supervisor 응답 `todos`를 `OrchestrationView`로 전달
-- [ ] 🔥 CR 목록·통계의 "변경요청" 집계는 intake_intent·항목 intent로 필터
+- [x] 🔥 CR 목록·통계의 "변경요청" 집계는 항목 intent로 나눠 표시 (변경·결함·문제 제보·견적 요청 항목이 있으면 변경요청, 없으면 문의·일정. 항목 전이면 수집 분류)
 - [x] 발송 전 todos 미완료 시 거부 (`MAIL_TODOS_PENDING` 409). PM이 뺀 할 일은 `SendRequest.skippedTodoIds`로 제외, todos 조회 실패 시 막지 않음
 
 **frontend (feat/#160)**
