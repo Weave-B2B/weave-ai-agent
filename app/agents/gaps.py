@@ -45,6 +45,22 @@ def question_gap(stage: str, q: Question) -> InfoGap:
                    suggested_options=list(q.choices)[:3], resolvable_by=_resolvers(q.target, stage), question_id=q.question_id)
 
 
+def _agent3_need_gaps(output) -> list[InfoGap]:
+    result: list[InfoGap] = []
+    for need in getattr(output, "needs", []) or []:
+        if need.kind not in ("client_input", "missing_standard"):
+            continue  # more_evidence는 Agent 2 재조사, not_required는 질문이 아님
+        slot = normalize_slot(f"need:{need.kind}:{need.topic}", "need")
+        target = "client" if need.target == "client" else "pm"
+        result.append(InfoGap(gap_id=make_gap_id("agent3", need.item_ids, slot), stage="agent3",
+                              item_ids=list(need.item_ids), slot=slot, missing=need.topic,
+                              impact=getattr(need, "reason", "") or "영향 산정에 필요합니다.",
+                              blocking=need.blocking, assumption_if_unknown=getattr(need, "assumption_if_unknown", None),
+                              target=target, suggested_options=list(getattr(need, "choices", []) or [])[:3],
+                              resolvable_by=_resolvers(target, "agent3"), question_id=need.question_id))
+    return result
+
+
 def gaps_from_output(stage: str, output) -> list[InfoGap]:
     """출력의 gaps가 있으면 그대로, 없으면 질문·범위 판단 불가 항목·Agent 3 needs에서 만든다."""
     if output is None:
@@ -56,7 +72,18 @@ def gaps_from_output(stage: str, output) -> list[InfoGap]:
         required = [question_gap(stage, q) for q in getattr(output, "questions", []) or []
                     if q.blocking and q.status in ("open", "answered") and required_estimation_slot(stage, q.field)]
         slots = {g.slot for g in required}
-        return [g for g in reported if g.slot not in slots] + required
+        merged = [g for g in reported if g.slot not in slots] + required
+        if stage == "agent3":
+            seen_ids = {g.gap_id for g in merged}
+            seen_qids = {g.question_id for g in merged if g.question_id}
+            for need_gap in _agent3_need_gaps(output):
+                if need_gap.gap_id in seen_ids or (need_gap.question_id and need_gap.question_id in seen_qids):
+                    continue
+                seen_ids.add(need_gap.gap_id)
+                if need_gap.question_id:
+                    seen_qids.add(need_gap.question_id)
+                merged.append(need_gap)
+        return merged
     gaps: dict[str, InfoGap] = {}
 
     def add(gap: InfoGap):
@@ -77,16 +104,8 @@ def gaps_from_output(stage: str, output) -> list[InfoGap]:
                             basis_refs=[f"{e.doc_id}:{e.section_id}" for e in a.evidence],
                             blocking=True, resolvable_by=["docs", "pm"], question_id=f"scope-{a.item_id}"))
     if stage == "agent3":
-        for need in getattr(output, "needs", []) or []:
-            if need.kind not in ("client_input", "missing_standard"):
-                continue  # more_evidence는 Agent 2 재조사, not_required는 질문이 아님
-            slot = normalize_slot(f"need:{need.kind}:{need.topic}", "need")
-            target = "client" if need.target == "client" else "pm"
-            add(InfoGap(gap_id=make_gap_id(stage, need.item_ids, slot), stage=stage, item_ids=list(need.item_ids),
-                        slot=slot, missing=need.topic, impact=getattr(need, "reason", "") or "영향 산정에 필요합니다.",
-                        blocking=need.blocking, assumption_if_unknown=getattr(need, "assumption_if_unknown", None),
-                        target=target, suggested_options=list(getattr(need, "choices", []) or [])[:3],
-                        resolvable_by=_resolvers(target, stage), question_id=need.question_id))
+        for need_gap in _agent3_need_gaps(output):
+            add(need_gap)
     return list(gaps.values())
 
 

@@ -68,6 +68,15 @@ def test_existing_gaps_are_used_as_reported():
     assert gaps_from_output("agent1", SimpleNamespace(gaps=reported, questions=[])) == reported
 
 
+def test_gaps_from_output_keeps_unreported_agent3_needs_when_gaps_already_exist():
+    from app.agents.agent3.contracts import Agent3Need
+    existing = gap(stage="agent3", slot="list_export_reuse", blocking=False, missing="기존 검색·필터 재사용")
+    deferred_need = Agent3Need(kind="client_input", item_ids=["R1"], topic="권한 검증 방식 확인", source="server", target="pm")
+    actual = gaps_from_output("agent3", SimpleNamespace(gaps=[existing], questions=[], needs=[deferred_need]))
+    assert [g.slot for g in actual] == ["list_export_reuse", "need:client_input:권한_검증_방식_확인"]
+    assert actual[1].blocking is True
+
+
 def test_finalized_material_question_replaces_old_gap_identity():
     old = gap(stage="agent3", slot="effort_condition_data_source", blocking=True, question_id="old")
     q = Question(question_id="current", case_id="C", stage="agent3", item_ids=["R1"], field=old.slot,

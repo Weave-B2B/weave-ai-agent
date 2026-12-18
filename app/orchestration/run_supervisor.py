@@ -327,15 +327,17 @@ class RunSupervisorRuntime:
         policy = self._need_policy(run.coordination)
         if not policy or a3 is None:
             return a3, False
-        needs, audit = policy([n.model_dump() for n in a3.needs], a3, a2)
-        if not audit:
-            return a3, False
         from app.agents.agent3.contracts import Agent3Need
         from app.agents.agent3.orchestration import settled_status
+        from app.orchestration.clarification_gate import effective_questions
+        needs, audit = policy([n.model_dump() for n in a3.needs], a3, a2)
+        questions, q_changed = effective_questions(run.coordination, a3.questions, stage="agent3")
         effective = a3.model_copy(deep=True)
         effective.needs = [Agent3Need.model_validate(n) for n in needs]
+        effective.questions = questions
         effective.status = settled_status(effective)
-        return effective, True
+        differs = bool(audit) or q_changed or effective.status != a3.status
+        return (effective, True) if differs else (a3, False)
 
     def _exhausted_evidence_gaps(self, run, outputs):
         """Agent 2 re-investigation that found nothing becomes a Gate gap (contract evidence),
@@ -662,6 +664,14 @@ class RunSupervisorRuntime:
         if a3_current:
             a3, stored_differs = self._effective_impact(run, a2, a3)
 
+        evidence_retry = {
+            i for i in scope_ids
+            if a3_current and any(n.kind == "more_evidence" and n.blocking and i in n.item_ids for n in a3.needs)
+            and self._attempts(run, i) < 1
+        }
+        eligible = {i for i in scope_ids if not a2_current or i not in assessed} | evidence_retry
+        evidence_recheck_pending = bool(a2_current and scope_ids <= assessed and evidence_retry)
+
         def _hold_draft(reason):
             """초안을 열람 가능 상태로 저장하고 PM/고객 확인 후 재분석할 때까지 대기한다."""
             coord = run.coordination.model_copy(deep=True)
@@ -671,7 +681,7 @@ class RunSupervisorRuntime:
 
         if a3_current and a3.documents and blocked:
             return wait_for_targets()
-        if a3_current and a3.documents:
+        if a3_current and a3.documents and not evidence_recheck_pending:
             if settings.supervisor_clarification_gate_enabled:
                 from app.orchestration.clarification_gate import finalization_pending, FINAL_HOLD
                 if finalization_pending(run.coordination):
@@ -720,9 +730,6 @@ class RunSupervisorRuntime:
             coord = run.coordination.model_copy(deep=True)
             coord.hold_reason = "분석할 요청 항목이 없습니다."
             return {"status": "waiting", "run": self._save(run, coord)}
-        eligible = {i for i in scope_ids if not a2_current or i not in assessed
-                    or (a3_current and any(n.kind == "more_evidence" and i in n.item_ids for n in a3.needs)
-                        and self._attempts(run, i) < 1)}
         conditional_ids = set(run.coordination.conditional_item_ids)
         targets = {i.item_id for i in items if i.intent == "change_request" or
                    (i.intent == "confirmation" and (i.conditional_followup or i.item_id in conditional_ids))}
@@ -739,7 +746,7 @@ class RunSupervisorRuntime:
             if a2_current and scope_ids <= assessed and not unlinked:
                 if not a3_current:
                     allowed.add("estimate_impact") if targets else allowed.add("draft_documents")
-                elif settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs):
+                elif not eligible and (settings.supervisor_draft_mode or not any(n.blocking for n in a3.needs)):
                     allowed.add("draft_documents")
         if settings.clarification_policy_v2_enabled:
             from app.orchestration.clarification_gate import _hash as policy_hash
@@ -1073,25 +1080,33 @@ class RunSupervisorRuntime:
         raw["needs"], raw["documents"] = view["needs"], view["documents"]
         if any(n["blocking"] for n in view["needs"]):
             raw["status"] = "NEEDS_INPUT"
+        raw["work_activity"] = current.work_activity.model_dump(mode="json") if current.work_activity else None
+        validated = Agent3RunOutput.model_validate(raw)
+        if self._need_policy(run.coordination):
+            from app.agents.agent3.orchestration import settled_status
+            from app.orchestration.clarification_gate import effective_questions
+            relaxed_questions, q_changed = effective_questions(run.coordination, validated.questions, stage="agent3")
+            if q_changed:
+                validated.questions = relaxed_questions
+            validated.status = settled_status(validated)
         if view.get("need_audit"):
             # The need itself stays in the result (meta.debug is not persisted); the original
             # blocking report and the Gate record that settled it go to the event log.
             from app.core.event_log import emit_event
             emit_event("clarification_need_overrides", {"overrides": view["need_audit"]}, run_id=run.state.run_id)
-        raw["source"] = Agent3Source(a1_result_id=run.state.agents["agent1"].current_result_id,
+        validated.source = Agent3Source(a1_result_id=run.state.agents["agent1"].current_result_id,
             a2_result_id=run.state.agents["agent2"].current_result_id, answer_ids=[a.answer_id for a in inp.answers],
             rate_card_id=rate, quote_links=run.coordination.quote_links, rate_hash=_rate_hash(rate),
             effort_hash=_hash(effort_standard(rate_cards()[rate])), effort_prompt_version=prompt_version_for_card(rate_cards()[rate]),
-            policy_hash=(raw.get("pricing") or {}).get("policy_hash"),
+            policy_hash=(validated.pricing.policy_hash if validated.pricing else None),
             pm_edit_id=old.source.pm_edit_id if old and old.source else None,
             calculation_context_revision=run_inputs.calculation_context_revision,
             workbook_source_pinned=current.workbook_source_pinned,
             workbook_source=current.workbook_source,
             pm_judgments=dict(run.coordination.pm_judgments),
             conditional_item_ids=sorted(set(run.coordination.conditional_item_ids)),
-            activity_snapshot_hash=current.work_activity.snapshot_hash if current.work_activity else None).model_dump()
-        raw["work_activity"] = current.work_activity.model_dump(mode="json") if current.work_activity else None
-        return Agent3RunOutput.model_validate(raw)
+            activity_snapshot_hash=current.work_activity.snapshot_hash if current.work_activity else None)
+        return validated
 
     def answer(self, request: AnswerQuestion):
         return self.state.answer_question(request)

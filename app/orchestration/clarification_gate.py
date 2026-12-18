@@ -631,14 +631,8 @@ def need_gap_ids(need, *, a3_questions=(), a2_questions=()):
     return list(dict.fromkeys(ids)), qid
 
 
-def effective_need_blocking(coord, need, *, a3_questions=(), a2_questions=()):
-    """Gate decision applied to one Agent 3 need: True/False, or None when the Gate has not judged it.
-
-    The Agent report is information, not a separate blocking authority (§4-1). A need stays
-    blocking only while the Gate keeps the same fact at item/run level or its question is open
-    and blocking. Final-review protection is enforced by finalization_pending, not by the need.
-    """
-    gap_ids, qid = need_gap_ids(need, a3_questions=a3_questions, a2_questions=a2_questions)
+def _gate_settled_blocking(coord, gap_ids, *, qid=None):
+    """Gate decision for a gap set / question ID: True/False, or None if unjudged."""
     for q in coord.questions:
         destinations = {q.question_id, *(b.question_id for b in q.bindings)}
         if not (_linked(q, gap_ids) or (qid and qid in destinations)):
@@ -654,6 +648,36 @@ def effective_need_blocking(coord, need, *, a3_questions=(), a2_questions=()):
     if any(coord.research_attempts.get(IGNORED_KEY + gid) for gid in gap_ids):
         return False
     return None
+
+
+def effective_need_blocking(coord, need, *, a3_questions=(), a2_questions=()):
+    """Gate decision applied to one Agent 3 need: True/False, or None when the Gate has not judged it.
+
+    The Agent report is information, not a separate blocking authority (§4-1). A need stays
+    blocking only while the Gate keeps the same fact at item/run level or its question is open
+    and blocking. Final-review protection is enforced by finalization_pending, not by the need.
+    """
+    gap_ids, qid = need_gap_ids(need, a3_questions=a3_questions, a2_questions=a2_questions)
+    return _gate_settled_blocking(coord, gap_ids, qid=qid)
+
+
+def effective_questions(coord, questions, *, stage="agent3"):
+    """Return (copies of questions with Gate-settled blocks relaxed, changed)."""
+    from app.agents.gaps import question_gap, required_estimation_slot
+    result, changed = [], False
+    for q in questions:
+        copy_q = q.model_copy(deep=True)
+        if (copy_q.blocking and copy_q.status in ("open", "answered")
+                and not required_estimation_slot(stage, copy_q.field)):
+            decided = _gate_settled_blocking(
+                coord, [question_gap(stage, copy_q).gap_id], qid=copy_q.question_id
+            )
+            if decided is False:
+                copy_q.blocking = False
+                copy_q.status = "resolved"
+                changed = True
+        result.append(copy_q)
+    return result, changed
 
 
 def effective_needs(coord, needs, *, a3_questions=(), a2_questions=()):
