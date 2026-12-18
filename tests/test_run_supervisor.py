@@ -1781,6 +1781,12 @@ def test_reply_question_is_published_once_and_answer_does_not_rerun_analysis(set
     assert runtime(setup).step("run-1")["status"] == "waiting_final_review"
     assert len(workers.agent3.llm.calls) == 1  # 재산정 없음
     assert {t.todo_id: t for t in run_todos(state, run)}["pm_reply:CR-A-001-9"].status == "done"
+    from app.api.run_supervisor_routes import view
+    shown = view(state, "run-1", status="waiting_final_review")
+    assert "- 중간보고 회의 — 수요일 10시 참석 여부: 수요일 10시 참석 가능합니다" in shown.documents["email"]["body"]
+    assert {t.todo_id: t for t in shown.todos}["draft_reply"].status == "done"
+    stored = state.get_result("run-1", run.state.agents["agent3"].current_result_id).result_payload["documents"]["email"]
+    assert "회신 사항" not in stored["body"]  # 저장된 초안은 그대로, 조회 시 합성
 
 
 def test_reply_questions_do_not_use_the_analysis_question_limit():
@@ -1790,3 +1796,30 @@ def test_reply_questions_do_not_use_the_analysis_question_limit():
     assert questions_within_limits(analysis, analysis + replies)
     assert question_capacity(replies, required=False) == 4
     assert not questions_within_limits([], analysis + [PMQuestion(question_id="q9", field="f9", text="질문 9")])
+
+
+def test_reply_only_request_skips_analysis_and_builds_reply_from_pm_answer(setup):
+    """#208: 회의 일정 조율만 있는 메일은 범위 분석·산정 없이 PM 회신으로 답장을 만든다."""
+    from app.api.run_supervisor_routes import view
+    state, workers, decisions, _ = setup
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-9", "display_no": "R1", "item_type": "deadline",
+                                               "intent": "schedule", "text": "중간보고 회의 — 수요일 10시 참석 여부",
+                                               "change_kind": None, "feature_candidates": []})
+        return out.model_copy(update={"items": [item], "questions": []})
+    workers.agent1.run = run
+    assert runtime(setup).step("run-1")["action"] == "analyze_request"
+    result = runtime(setup).step("run-1")
+    assert result["status"] == "waiting" and result["run"].coordination.hold_reason == "회신 항목만 있어 범위 분석·산정을 생략했습니다."
+    assert not decisions.calls  # 범위 분석·산정을 고르지 않는다
+    run_ = state.get_coordinated_run("run-1")
+    pending = view(state, "run-1", status="waiting")
+    assert pending.documents["email"]["reply_missing_item_ids"] == ["CR-A-001-9"]
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=run_.state.state_revision,
+        operation_id="reply-only", question_id="reply-CR-A-001-9", answer="참석 가능합니다", answered_by="pm"))
+    shown = view(state, "run-1", status="waiting")
+    assert "- 중간보고 회의 — 수요일 10시 참석 여부: 참석 가능합니다" in shown.documents["email"]["body"]
+    assert [t.status for t in shown.todos] == ["done", "done"]

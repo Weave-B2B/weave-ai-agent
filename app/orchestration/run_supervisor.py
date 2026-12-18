@@ -606,7 +606,8 @@ class RunSupervisorRuntime:
             blocked |= blocked_items(run.coordination)
             safe_a1 = safe_a1.model_copy(update={"items": [i for i in safe_a1.items if i.item_id not in blocked]}, deep=True)
         items = [i for i in safe_a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
-        constraints = [i for i in safe_a1.items if i not in items]
+        # 회의 일정 조율(schedule)은 산정 조건이 아니라 PM 회신 대상이다 (#208)
+        constraints = [i for i in safe_a1.items if i not in items and i.intent != "schedule"]
 
         def wait_for_targets():
             waiting = (self._clarify(run, outputs) if settings.supervisor_clarifier_enabled
@@ -732,8 +733,11 @@ class RunSupervisorRuntime:
                 return _hold_draft("별도 항목의 원가를 입력한 뒤 AI 재분석을 진행해 주세요.")
             return {"status": "waiting_final_review", "run": self.state.get_coordinated_run(run_id)}
         if not ids and a1_current:
+            from app.orchestration.todos import reply_label
             coord = run.coordination.model_copy(deep=True)
-            coord.hold_reason = "분석할 요청 항목이 없습니다."
+            # 회신 항목만 있으면 범위 분석·산정 없이 PM 회신으로 답장을 만든다 (조회 시 합성, #208)
+            coord.hold_reason = ("회신 항목만 있어 범위 분석·산정을 생략했습니다."
+                                 if any(reply_label(i) for i in safe_a1.items) else "분석할 요청 항목이 없습니다.")
             return {"status": "waiting", "run": self._save(run, coord)}
         eligible = {i for i in scope_ids if not a2_current or i not in assessed
                     or (a3_current and any(n.kind == "more_evidence" and i in n.item_ids for n in a3.needs)
@@ -971,7 +975,7 @@ class RunSupervisorRuntime:
         if blocked_ids:
             a1 = a1.model_copy(update={"items": [i for i in a1.items if i.item_id not in set(blocked_ids)]}, deep=True)
         items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency")]
-        constraints = [i for i in a1.items if i not in items]
+        constraints = [i for i in a1.items if i not in items and i.intent != "schedule"]
         ids = {i.item_id for i in items}
         a2 = a2.model_copy(deep=True)
         a2.assessments = [a for a in a2.assessments if a.item_id in ids]
