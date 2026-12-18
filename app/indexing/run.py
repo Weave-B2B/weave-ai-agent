@@ -32,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     if emb is None:
         print("EMBED_PROVIDER=none — 임베딩 모델이 없음", file=sys.stderr)
         return 1
+    from app.embed.protection import scoped
+    emb = scoped(emb, str(req.project_id))
     store = open_pg_store(settings, emb)
     if args.migrate:
         store.migrate()

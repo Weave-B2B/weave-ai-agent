@@ -92,6 +92,17 @@ def main():
         raise ValueError("Only OpenAI/Titan 1024-dimensional MSA profiles are supported")
     sections = read_sections(sys.stdin)
     profile = f"{settings.embed_provider}:{settings.embed_model}:d{settings.embed_dim}:{EMBED_INPUT_FORMAT}"
+    if settings.dlp_embedding_enabled:
+        from app.embed.protection import scoped, single_project
+        if args.probe or args.status:
+            parser.error("Protected backfill requires full checks. Offline status/probe not supported.")
+        embedder = scoped(build_embedder(settings), single_project(sections))
+        if len(sections) > 512:
+            parser.error("Split by complete documents before protected backfill")
+        store = open_pg_store(settings, embedder)
+        result = build_pg_index(embedder, sections, store, scope)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
     before = report(sections, profile)
     print(json.dumps(before, ensure_ascii=False), flush=True)
     if args.status:

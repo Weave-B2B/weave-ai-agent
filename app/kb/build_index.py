@@ -25,6 +25,9 @@ def main(argv: list[str] | None = None) -> int:
     if emb is None:
         print("EMBED_PROVIDER=none — 색인할 임베딩 모델이 없음", file=sys.stderr)
         return 1
+    if settings.dlp_embedding_enabled:
+        from app.embed.protection import scoped, single_project
+        emb = scoped(emb, single_project(sections()))
     if args.store == "pgvector":
         store = open_pg_store(settings, emb)
         if args.migrate:
