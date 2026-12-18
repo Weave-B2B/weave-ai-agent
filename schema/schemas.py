@@ -40,7 +40,7 @@ A2Status = Literal["READY_FOR_REVIEW", "NEEDS_INPUT", "ERROR"]
 A3Status = Literal["IMPACT_DRAFT_READY", "NEEDS_INPUT", "WAITING_REVIEW", "NOT_REQUIRED", "ERROR"]
 RunStatus = Literal["QUEUED", "RUNNING", "WAITING_INPUT", "WAITING_PM_REVIEW", "COMPLETED", "FAILED"]
 ErrorCode = Literal["INVALID_INPUT", "UPSTREAM_NOT_READY", "VERSION_CONFLICT", "RETRIEVAL_UNAVAILABLE",
-                    "MODEL_TIMEOUT", "TOOL_TIMEOUT", "TOOL_FAILED", "OUTPUT_INVALID", "INTERNAL_ERROR"]
+                    "MODEL_TIMEOUT", "MODEL_QUOTA_EXCEEDED", "TOOL_TIMEOUT", "TOOL_FAILED", "OUTPUT_INVALID", "INTERNAL_ERROR"]
 
 # estimate_only: ask to price an already specified item without requesting a code change.
 # estimate_request: separately ask for an estimate linked to one or more change targets.

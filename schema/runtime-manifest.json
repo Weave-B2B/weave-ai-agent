@@ -2,7 +2,7 @@
   "recorded_at": "2026-12-17",
   "schema_path": "schema/schemas.py",
   "schema_version": "0.3.0",
-  "schema_sha256": "0795fce52ab2e2981ffe6757140fe5814368ceedf642ecd40884ade52de9974f",
+  "schema_sha256": "f859e4863994dd79ab9da459d1dd3cf9e3960bb682519de9f4d39dfd22431c62",
   "source_commit": "aff0a109f08a94e949f48f11c94e96a9ced34040",
   "dataset_baseline": {
     "manifest_path": "eval/dataset/manifest.json",
@@ -65,6 +65,10 @@
     {
       "commit": "feat/#208",
       "summary": "Intent·DraftIntent에 schedule 추가 (회의·미팅 일정 조율, 회신 필요·범위 판정 대상 아님, 기존 값 변경 없음)"
+    },
+    {
+      "commit": "feat/#208",
+      "summary": "ErrorCode에 MODEL_QUOTA_EXCEEDED 추가 (모델 크레딧·사용 한도 소진, 재시도 불가, 기존 값 변경 없음)"
     }
   ]
 }

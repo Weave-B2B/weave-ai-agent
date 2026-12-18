@@ -292,11 +292,22 @@ def _is_tool_format_error(error: Exception) -> bool:
     return err.get("Code") == "ModelErrorException" and "ToolUse" in message and "invalid sequence" in message
 
 
+def _provider_error_code(error: httpx.HTTPStatusError) -> str:
+    """OpenAI 형식 오류 본문의 error.code (예: insufficient_quota, rate_limit_exceeded). 없으면 빈 값."""
+    try:
+        body = error.response.json()
+    except Exception:  # noqa: BLE001 — 본문이 JSON이 아니면 코드 없이 분류한다
+        return ""
+    err = body.get("error") if isinstance(body, dict) else None
+    return str(err.get("code") or err.get("type") or "") if isinstance(err, dict) else ""
+
+
 def _agent_failure(error: Exception) -> AgentFailure:
     """Map provider exceptions to safe shared agent errors."""
     error_code = "INTERNAL_ERROR"
     retryable = False
     reason = "provider request failed"
+    provider_code = ""
 
     if isinstance(error, (httpx.TimeoutException, ReadTimeoutError, ConnectTimeoutError)):
         error_code, retryable, reason = "MODEL_TIMEOUT", True, "request timed out"
@@ -304,7 +315,11 @@ def _agent_failure(error: Exception) -> AgentFailure:
         error_code, retryable, reason = "MODEL_TIMEOUT", True, "connection failed"
     elif isinstance(error, httpx.HTTPStatusError):
         status = error.response.status_code
-        if status in {408, 429} or status >= 500:
+        provider_code = _provider_error_code(error)
+        if status == 429 and provider_code == "insufficient_quota":
+            # 크레딧·사용 한도 소진: 기다려도 풀리지 않으므로 재시도하지 않는다
+            error_code, retryable, reason = "MODEL_QUOTA_EXCEEDED", False, "provider quota exhausted"
+        elif status in {408, 429} or status >= 500:
             error_code, retryable, reason = "MODEL_TIMEOUT", True, "provider temporarily unavailable"
         else:
             reason = "provider rejected the request"
@@ -330,6 +345,8 @@ def _agent_failure(error: Exception) -> AgentFailure:
     if isinstance(error, ClientError):
         err = error.response.get("Error", {})
         detail = f"{err.get('Code', '')}: {err.get('Message', '')}"
+    elif provider_code:
+        detail = f"{provider_code}: {detail}"
     log.warning("모델 호출 실패: %s (%s) code=%s detail=%s", type(error).__name__, reason, error_code,
                 detail[:500], exc_info=error)
     return AgentFailure(

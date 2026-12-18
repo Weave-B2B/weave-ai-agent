@@ -161,8 +161,8 @@ class LlmAgent2:
         self.use_hints = settings.agent2_use_hints if use_hints is None else use_hints
 
     # 속도 제한·일시 장애(MODEL_TIMEOUT)만 대기 후 재시도한다. 항목을 병렬로 돌리고 항목마다 여러 번 부르므로
-    # 순간 한도에 걸리기 쉽다. 공통 클라이언트는 크레딧 소진(429 insufficient_quota)도 MODEL_TIMEOUT으로 분류하므로
-    # 총 대기 시간을 짧게 묶어(약 14초) 회복 불가능한 오류에서 오래 매달리지 않게 한다.
+    # 순간 한도에 걸리기 쉽다. 크레딧 소진(429 insufficient_quota)은 MODEL_QUOTA_EXCEEDED(재시도 불가)로 따로 분류된다.
+    # 그래도 다른 원인 모를 장애에 오래 매달리지 않게 총 대기 시간을 짧게 묶는다(약 14초).
     retry_delays = (2.0, 4.0, 8.0)
 
     def _ask(self, system: str, user: str, schema, tool_name: str, usage: _Usage):
