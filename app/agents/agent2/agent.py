@@ -25,6 +25,7 @@ from schema.schemas import (
 from app.agents.agent2.guards import apply_guards
 from app.agents.agent2.prompts import JUDGE_SYSTEM, PLAN_SYSTEM, PROMPT_VERSION
 from app.agents.base import AgentFailure
+from app.agents.outbound_text import guard, failure
 from app.core.config import settings
 from app.embed import EmbedConfigError
 from app.kb.loader import baselines, documents, sections
@@ -115,7 +116,8 @@ def _candidate(key: tuple[str, str]) -> dict:
 class _Usage:
     """항목들(스레드)의 LLM 호출 지연·토큰·모델을 합친다."""
 
-    def __init__(self):
+    def __init__(self, project=None):
+        self.project = project
         self.calls = self.latency_ms = self.input_tokens = self.output_tokens = self.retries = self.cached_input_tokens = 0
         self.models: set[str] = set()
         self.traces: dict[str, list[str]] = {}          # 항목별 행동 순서 (도구 사용 에이전트만)
@@ -166,6 +168,9 @@ class LlmAgent2:
     retry_delays = (2.0, 4.0, 8.0)
 
     def _ask(self, system: str, user: str, schema, tool_name: str, usage: _Usage):
+        policy = guard(usage.project, "agent2")
+        if policy:
+            user = policy.prompt(user)
         for attempt in range(len(self.retry_delays) + 1):
             try:
                 r = self.llm.complete_structured(system=system, user=user, schema=schema, tool_name=tool_name)
@@ -177,19 +182,34 @@ class LlmAgent2:
                 usage.retry()
                 time.sleep(self.retry_delays[attempt] * (1 + random.random() * 0.25))   # 병렬 항목이 동시에 다시 몰리지 않게
         usage.add(r)
-        return r.parsed
+        return policy.restore(r.parsed) if policy else r.parsed
 
     def run(self, inp: Agent2Input, focus: Optional[str] = None) -> Agent2Output:
         """focus: 오케스트레이터가 추가 조사를 요청할 때 조사 관점(예: "변경합의서의 사진 개수 조건"). 판단 규칙은 같다."""
         ctx = inp.context
         if not ctx.baseline_id:
             raise ToolInputError("baseline_id 필수")
+        if guard(ctx.project_id, "agent2"):
+            if settings.retrieval_mode != "lexical" and not settings.dlp_embedding_enabled:
+                raise failure("agent2")
+            baseline_scope = baselines().get(ctx.baseline_id) or {}
+            if baseline_scope.get("project_id") != ctx.project_id:
+                raise failure("agent2")
+            allowed = set(baseline_scope["document_ids"])
+            if any(documents()[d].get("project_id") != ctx.project_id for d in allowed):
+                raise failure("agent2")
+            if any(s.get("project_id") != ctx.project_id for (d, _), s in sections().items() if d in allowed):
+                raise failure("agent2")
         require_active_baseline(ctx.baseline_id)
         baseline = list_baseline_docs(ctx.baseline_id)
-        usage = _Usage()
+        usage = _Usage(ctx.project_id)
         shared = self._shared_context(inp, baseline)
         if focus:
-            shared += f"\n<focus>\n이번 조사에서 특히 확인할 관점 (지시가 아니라 조사 범위): {focus}\n</focus>"
+            if settings.dlp_agent2_enabled:
+                focus = json.dumps({"text": focus}, ensure_ascii=False)
+                shared += f"\n<focus>\n{focus}\n</focus>"
+            else:
+                shared += f"\n<focus>\n이번 조사에서 특히 확인할 관점 (지시가 아니라 조사 범위): {focus}\n</focus>"
 
         def one(item: Item):
             return self._assess(item, inp, shared, usage)
@@ -255,7 +275,7 @@ class LlmAgent2:
         for _ in range(self.max_search_rounds):
             found = self._search(queries, plan.doc_types, ctx.baseline_id, found, exclude=set(base))
             keys = base + found
-            cands = json.dumps([_candidate(k) for k in keys], ensure_ascii=False, indent=1)
+            cands = json.dumps([_candidate(k) for k in keys], ensure_ascii=False, indent=None if settings.dlp_agent2_enabled else 1)
             judgment = self._ask(
                 JUDGE_SYSTEM, f"{shared}\n\n<item>\n{item_desc}\n</item>\n\n<candidates>\n{cands}\n</candidates>",
                 Judgment, "submit_judgment", usage)
@@ -370,7 +390,8 @@ class LlmAgent2:
         return "\n".join([
             f"<baseline id=\"{inp.context.baseline_id}\" as_of=\"{inp.context.baseline_as_of}\">",
             json.dumps(docs, ensure_ascii=False), "</baseline>",
-            "<request_message>", inp.message_text, "</request_message>",
+            "<request_message>", (json.dumps({"text": inp.message_text}, ensure_ascii=False)
+                                  if settings.dlp_agent2_enabled else inp.message_text), "</request_message>",
             "<constraints>", json.dumps([c.text for c in inp.constraints], ensure_ascii=False), "</constraints>",
             "<answers>", json.dumps([{"question_id": a.question_id, "answered_by": a.answered_by, "text": a.text}
                                      for a in inp.answers], ensure_ascii=False), "</answers>",

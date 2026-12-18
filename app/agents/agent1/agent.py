@@ -11,6 +11,7 @@ from schema.schemas import (
 )
 
 from app.agents.agent1.assemble import FeatureSearch, assemble
+from app.agents.agent1.protection import protect_input
 from app.agents.agent1.draft import Agent1Draft
 from app.agents.agent1.prompts import PROMPT_VERSION, SYSTEM, build_user_prompt
 from app.core.config import settings
@@ -42,15 +43,18 @@ class LlmAgent1:
 
     def run(self, inp: Agent1Input) -> Agent1Output:
         """Create a validated Agent1 result with application-owned IDs and spans."""
+        prompt_input, evidence = (protect_input(inp, settings)
+                                  if settings.dlp_agent1_enabled else (inp, None))
         result = self.llm.complete_structured(
             system=SYSTEM,
-            user=build_user_prompt(inp, prompt_version=PROMPT_VERSION),
+            user=build_user_prompt(prompt_input, prompt_version=PROMPT_VERSION),
             schema=Agent1Draft,
             tool_name="submit_items",
         )
         output, report = assemble(
-            inp,
+            prompt_input,
             result.parsed,
+            evidence=evidence,
             feature_search=self.feature_search,
             legacy_item_types=settings.agent1_legacy_item_types,
         )

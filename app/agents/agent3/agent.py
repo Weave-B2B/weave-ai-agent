@@ -23,6 +23,7 @@ from app.kb.backend_rates import GRADE_LABELS
 from app.kb.loader import rate_cards
 from app.agents.agent3.wbs_evidence import build_wbs_evidence
 from app.agents.base import AgentFailure
+from app.agents.outbound_text import guard, failure
 from app.llm.client import LlmClient
 from app.orchestration.preflight import preflight_a3
 from app.tools.errors import ToolInputError
@@ -172,6 +173,7 @@ class LlmAgent3:
         targets = inp.targets()
         if not targets:
             return Output(context=inp.context, status="NOT_REQUIRED", estimates=[])
+        policy = guard(inp.context.project_id, "agent3")
         from app.tools.impact_workbook import load_workbook
         if isinstance(inp, ProvisionalAgent3Input) and inp.workbook_source_pinned:
             workbook = load_workbook(inp.context.project_id,
@@ -213,6 +215,8 @@ class LlmAgent3:
         prompt = build_user_prompt(inp, schedule_context=workbook, prompt_version=prompt_version,
                                    wbs_evidence=evidence, grade_rates=grade_rates,
                                    available_roles=priced_roles, priced_roles=priced_roles)
+        if policy:
+            prompt = policy.prompt(prompt)
         schedule_data = workbook["data"] if workbook and grade_rates else {}
         people = {row["name"]: row for row in schedule_data.get("people", [])}
         owners = {row["name"]: row.get("owner") for row in schedule_data.get("tasks", [])}
@@ -264,6 +268,11 @@ class LlmAgent3:
                     )
             if all_problems:
                 retry_instruction += "\n- " + "\n- ".join(all_problems[:12])
+            if policy:
+                try:
+                    retry_instruction = policy.text(retry_instruction)
+                except Exception:
+                    raise failure("agent3") from None
             try:
                 corrected = self.llm.complete_structured(
                     system=system, user=prompt + "\n" + retry_instruction,

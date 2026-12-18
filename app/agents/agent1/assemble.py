@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from pydantic import ValidationError
 
+from app.agents.agent1.protection import Evidence
 from app.agents.agent1.draft import Agent1Draft, DraftItem
 from app.agents.base import AgentFailure
 from schema.schemas import Agent1Input, Agent1Output, AgentError, Item, Question, Span
@@ -230,6 +231,7 @@ def assemble(
     feature_search: FeatureSearch | None,
     reference_date: date | None = None,
     legacy_item_types: bool = False,
+    evidence: Evidence | None = None,
 ) -> tuple[Agent1Output, AssembleReport]:
     """Build and validate Agent1Output using only input and structured draft."""
     report = AssembleReport()
@@ -250,7 +252,8 @@ def assemble(
         spans: list[Span] = []
         if not inferred:
             for quote in draft_item.quotes:
-                location = locate_quote(inp.message_text, quote, taken=taken)
+                location = (evidence.locate(quote) if evidence else
+                            locate_quote(inp.message_text, quote, taken=taken))
                 if location is None:
                     report.unlocated_quotes += 1
                     continue
@@ -259,7 +262,7 @@ def assemble(
                     Span(
                         start=start,
                         end=end,
-                        text=inp.message_text[start:end],
+                        text=(evidence.original if evidence else inp.message_text)[start:end],
                     )
                 )
             spans.sort(key=lambda span: span.start)
@@ -328,7 +331,7 @@ def assemble(
 
     if legacy_item_types:
         items = [to_legacy_item(item) for item in items]
-    questions = _assemble_questions(inp, draft, items, report)
+    questions = _assemble_questions(inp, draft, items, report, evidence)
     status = "NEEDS_INPUT" if any(q.blocking and q.status == "open" for q in questions) else "READY"
     payload = {
         "context": inp.context.model_dump(),
@@ -370,6 +373,7 @@ def _assemble_questions(
     draft: Agent1Draft,
     items: list[Item],
     report: AssembleReport,
+    evidence: Evidence | None = None,
 ) -> list[Question]:
     """Map, merge, limit, and validate draft questions."""
     case_id = inp.context.case_id
@@ -393,7 +397,8 @@ def _assemble_questions(
 
         basis_refs: list[str] = []
         if draft_question.quote is not None:
-            location = locate_quote(inp.message_text, draft_question.quote, taken=[])
+            location = (evidence.locate(draft_question.quote) if evidence else
+                        locate_quote(inp.message_text, draft_question.quote, taken=[]))
             if location is not None:
                 basis_refs.append(f"message_text[{location[0]}:{location[1]}]")
             else:
