@@ -53,9 +53,9 @@
 - [x] 🔥 status_check·schedule·estimate_only·비범위 확인문의 → PM 회신 질문(`reply-{item_id}`) 게시, 질문 한도·분석 입력에서 제외
 - [x] 🔥 function 항목이 없어도(일정·현황만) 오케스트레이션 시작 (msa `replyItemCount`)
 - [x] 🔥 회신 항목만 있는 Run: 범위 분석·산정 생략 보류 + 회신 사항만으로 답장 합성
-- [ ] 재분석으로 항목이 바뀌면 이전 `reply-` 열린 질문이 남음 (Backend가 질문 삭제를 막음)
+- [x] 재분석으로 항목이 바뀌면 이전 `reply-` 열린 질문이 남음 → 조회 응답(`current_questions`)에서 현재 회신 항목이 아닌 것은 뺌 (비차단이라 진행·한도 영향 없음)
 - [x] 🔥 답장 초안: Agent3 메일에 확인문의 답(`confirmation_answer`) 추가, PM 회신은 조회 시 '회신 사항'으로 합성(`reply_draft.py`), 회신 없는 항목은 `reply_missing_item_ids`로 표시 → `draft_reply` 미완료
-- [ ] 견적 대상 없는 메일(문의만)도 Agent2 후 답장 초안까지 가는지 테스트
+- [x] 견적 대상 없는 메일(문의만)도 Agent2 후 답장 초안까지 가는지 테스트 (`test_inquiry_only_request_goes_through_agent2_to_reply_draft`)
 
 **msa (change-service, feat/#147)**
 - [x] 🔥 `applyIntake`: INQUIRY·SCHEDULE은 DISMISSED 하지 않음
@@ -70,7 +70,7 @@
 - [x] `INTAKE_NOUN`에 SCHEDULE 라벨, 항목 intent 라벨에 schedule 추가
 
 **infra**
-- [ ] `AGENT1_PROMPT_VERSION`을 `a1-draft-v6`로 (compose.local·compose.local-msa·k8s dev config.env가 v5 고정)
+- [x] `AGENT1_PROMPT_VERSION` 고정 제거 (infra fix/#161): 이미지 기본값을 따라 #208 머지 시 v6 적용
 
 ### 결정 사항
 - 답장은 하나로 합침

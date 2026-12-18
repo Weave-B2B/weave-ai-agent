@@ -1889,3 +1889,30 @@ def test_inquiry_only_request_goes_through_agent2_to_reply_draft(setup):
     assert shown.documents["email"]["body"]
     assert not shown.documents["email"].get("reply_missing_item_ids")
     assert "· 답변: 개편 후에도 유지됩니다" in shown.documents["email"]["body"]  # Agent2 확인문의 답이 답장에 들어간다
+
+
+def test_view_hides_reply_question_for_item_removed_by_reanalysis(setup):
+    """재분석으로 회신 항목이 없어지면 이전 reply- 질문은 Backend에 남아도 화면 질문 목록에서 뺀다."""
+    from app.api.run_supervisor_routes import view
+    from app.orchestration.run_coordination import PMQuestion
+    state, workers, _, _ = setup
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-9", "display_no": "R1", "item_type": "deadline",
+                                               "intent": "schedule", "text": "회의 일정", "change_kind": None,
+                                               "feature_candidates": []})
+        return out.model_copy(update={"items": [item], "questions": []})
+    workers.agent1.run = run
+    rt = runtime(setup)
+    rt.step("run-1"); rt.step("run-1")
+    run_ = state.get_coordinated_run("run-1")
+    coord = run_.coordination.model_copy(deep=True)
+    coord.questions.append(PMQuestion(question_id="reply-CR-A-001-8", item_ids=["CR-A-001-8"], field="reply",
+                                      stage="agent3", text="R2 진행 현황 회신: 이전 항목", target="pm", blocking=False))
+    coord.questions.append(PMQuestion(question_id="q-other", item_ids=["CR-A-001-8"], field="f", text="분석 질문"))
+    rt._save(run_, coord)
+    ids = [q.question_id for q in view(state, "run-1", status="waiting").questions]
+    assert "reply-CR-A-001-9" in ids and "q-other" in ids
+    assert "reply-CR-A-001-8" not in ids

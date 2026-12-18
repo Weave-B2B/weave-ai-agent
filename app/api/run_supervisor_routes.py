@@ -62,6 +62,19 @@ def get_services(actor: str = Depends(actor_member_id)):
     yield from build_run_supervisor_services(actor)
 
 
+def current_questions(questions, todos):
+    """재분석으로 항목이 바뀌어 더는 회신할 필요가 없는 PM 회신 질문(reply-)은 보여 주지 않는다.
+
+    Backend는 게시한 질문을 지우지 않으므로 남아 있지만, 비차단이라 진행·질문 한도에는 영향이 없다.
+    할 일을 계산하지 못했으면(보조 정보 실패) 그대로 둔다.
+    """
+    from app.orchestration.run_coordination import is_reply_question_id
+    if not todos:
+        return questions
+    current = {i for t in todos if t.kind == "pm_reply" for i in t.item_ids}
+    return [q for q in questions if not is_reply_question_id(q.question_id) or set(q.item_ids) & current]
+
+
 def view(backend, run_id, *, status="ready", action=None, reason=None):
     run = backend.get_coordinated_run(run_id)
     result = run.state.agents["agent3"]
@@ -76,7 +89,7 @@ def view(backend, run_id, *, status="ready", action=None, reason=None):
     documents, todos = run_reply_view(backend, run, documents)
     # Do not expose execution lease tokens or internal host state to a browser.
     return SupervisorView(status=status, action=action, reason=reason, state=run.state,
-                          questions=run.coordination.questions, documents=documents or {}, review_bundle=run.review_bundle,
+                          questions=current_questions(run.coordination.questions, todos), documents=documents or {}, review_bundle=run.review_bundle,
                           assumptions=run.coordination.assumptions, todos=todos)
 
 
