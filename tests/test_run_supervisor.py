@@ -1853,3 +1853,39 @@ def test_drafting_reestimates_when_gate_blocks_an_estimated_target(setup, monkey
                      Decision(action="draft_documents", args={"item_ids": [], "kind": "scope_response"}, reason="초안"))
     assert out.documents  # 예전에는 InvalidStateTransition("Re-estimate changed inputs before drafting")
     assert not any("CR-A-001-1" in e.item_ids for e in out.estimates)
+
+
+def test_inquiry_only_request_goes_through_agent2_to_reply_draft(setup):
+    """#208: 견적 대상 없이 기능 확인문의만 있는 메일도 Agent2 범위 확인을 거쳐 산정 없이 답장 초안까지 간다."""
+    from app.api.run_supervisor_routes import view
+    state, workers, _, draft = setup
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = next(i for i in out.items if i.item_id == "CR-A-001-1")
+        item = item.model_copy(update={"intent": "confirmation", "conditional_followup": None,
+                                       "text": "기존 검색 필터가 개편 후에도 유지되는지 확인 부탁드립니다"})
+        return out.model_copy(update={"items": [item], "questions": []})
+    workers.agent1.run = run
+    scope = workers.agent2.run
+
+    def assess(inp, focus=None):
+        out = scope(inp, focus=focus)
+        return out.model_copy(update={"assessments": [a.model_copy(update={"confirmation_answer": "개편 후에도 유지됩니다"})
+                                                      for a in out.assessments]})
+    workers.agent2.run = assess
+    decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "범위 확인"},
+        {"action": "draft_documents", "args": {"item_ids": ["CR-A-001-1"], "kind": "scope_response"}, "reason": "답장"},
+    ])
+    rt = lambda: RunSupervisorRuntime(state, workers, decisions, draft)  # noqa: E731
+    results = [rt().step("run-1") for _ in range(4)]
+    actions = [r.get("action") for r in results]
+    assert actions[:3] == ["analyze_request", "assess_scope", "draft_documents"], results
+    assert "estimate_impact" not in actions
+    assert results[3]["status"] == "waiting_final_review"
+    shown = view(state, "run-1", status="waiting_final_review")
+    assert shown.documents["email"]["body"]
+    assert not shown.documents["email"].get("reply_missing_item_ids")
+    assert "· 답변: 개편 후에도 유지됩니다" in shown.documents["email"]["body"]  # Agent2 확인문의 답이 답장에 들어간다
