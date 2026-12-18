@@ -82,6 +82,8 @@ Backend는 새 실행 계약을 쓰기 시작한 Run에 구 `start`·결과 커�
 `{todo_id, kind, title, item_ids, owner: ai|pm|client, status: done|pending|blocked}`. kind: `assess_scope`·`answer_confirmation`·`estimate`·`link_quote`·`pm_reply`(진행 현황·일정·가격 문의·범위 판정 대상이 아닌 확인문의, 질문 ID `reply-{item_id}` 해결 시 완료)·`answer_question`·`attach_quote`·`draft_reply`. stale 결과는 완료로 보지 않음
 
 PM 회신 질문 (#208): Agent 1 결과가 나오면 `pm_reply` 항목마다 `reply-{item_id}` 질문을 한 번 게시한다. 비차단·정책 없음(`blocking=false`, `field=reply`, `target=pm`)이라 답해도 실행이 멈추거나 다시 돌지 않는다. 분석 질문 한도(AI `questions_within_limits`·Backend `questionsWithinLimits`)와 Agent 입력 answers에서 뺀다 (`run_coordination.analysis_questions`·`analysis_answers`)
+
+하나로 합친 답장 (#208): supervisor 응답의 `documents.email`은 저장된 Agent 3 초안에 PM 회신을 '회신 사항'으로 합친 사본이다(`app/orchestration/reply_draft.py`, 저장 초안은 바뀌지 않음). 회신이 없는 항목은 `[PM 회신 입력 필요]`로 표시하고 `email.reply_missing_item_ids`에 담는다. 회신 항목만 있으면(범위 분석 대상 없음) 범위 분석·산정 없이 회신 사항만으로 `email`을 만든다. Agent 3 메일의 범위 검토에는 확인문의 답(`confirmation_answer`)이 `· 답변:`으로 들어간다
 | `POST /supervisor/execute` | 질문·최종 검토·보류·한도까지 자동 진행 |
 | `POST /supervisor/step` | 현재 상태에서 다음 행동 한 번 선택·실행 |
 | `POST /supervisor/answers` | 인증된 행위자로 답변 저장 |
