@@ -9,14 +9,22 @@ from test_agent3_orchestration import documents, provisional  # noqa: F401
 from app.agents.agent3.agent import LlmAgent3
 from app.agents.agent3.orchestration import Agent3Orchestration
 from app.agents.agent3.workflow import FAKE_EMAIL, FACTS_MARKER, narrative_violation
+from app.agents.base import AgentFailure
 from app.llm.fake import FakeLlm
+from schema.schemas import AgentError
 
 BAD = {"narrative": f"안녕하세요.\n\n{FACTS_MARKER}\n\n일정은 확정되었습니다. 감사합니다."}
 GOOD = {"narrative": f"안녕하세요.\n\n{FACTS_MARKER}\n\n검토 후 회신 부탁드립니다. 감사합니다."}
 
 
 def _tools(a3_payload, draft):
-    return Agent3Orchestration(LlmAgent3(FakeLlm([copy.deepcopy(a3_payload) for _ in range(5)])), draft_llm=FakeLlm(draft))
+    tools = Agent3Orchestration(LlmAgent3(FakeLlm([copy.deepcopy(a3_payload) for _ in range(5)])), draft_llm=FakeLlm(draft))
+    tools.narrative_retry_delay = 0
+    return tools
+
+
+def _failure(code="MODEL_TIMEOUT", retryable=True):
+    return AgentFailure(AgentError(code=code, message="request timed out", retryable=retryable))
 
 
 def test_rejected_prose_is_retried_once_with_the_reason(a3_payload, provisional):
@@ -52,3 +60,22 @@ def test_commitments_and_numbers_are_still_rejected(text):
 
 def test_fallback_template_itself_passes_the_check():
     assert narrative_violation(FAKE_EMAIL["narrative"]) is None
+
+
+def test_timeout_is_retried_once_then_uses_model_prose(a3_payload, provisional):
+    """#208: 문안 호출 시간 초과로 Run 전체가 실패하지 않는다."""
+    tools = _tools(a3_payload, [_failure(), GOOD])
+    email = documents(tools, tools.estimate_impact(provisional))["documents"]["email"]
+    assert "검토 후 회신 부탁드립니다" in email["body"] and email["model"] != "server-template"
+
+
+def test_repeated_timeout_falls_back_to_safe_template(a3_payload, provisional):
+    tools = _tools(a3_payload, [_failure(), _failure()])
+    email = documents(tools, tools.estimate_impact(provisional))["documents"]["email"]
+    assert email["model"] == "server-template" and "5,150,000원" in email["body"]
+
+
+def test_non_retryable_failure_still_fails(a3_payload, provisional):
+    tools = _tools(a3_payload, [_failure("INTERNAL_ERROR", retryable=False)])
+    with pytest.raises(AgentFailure):
+        documents(tools, tools.estimate_impact(provisional))
