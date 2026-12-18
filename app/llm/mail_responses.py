@@ -26,11 +26,12 @@ def _unique(pairs):
     return data
 
 
-def project_terms(project, settings, *, inherited=False):
+def project_terms(project, settings, *, inherited=False, approved_projects=None):
     try:
         if not project or str(UUID(project)) != project:
             raise ValueError
-        approved = {str(UUID(p.strip())) for p in settings.dlp_mail_projects.split(",") if p.strip()}
+        scope = settings.dlp_mail_projects if approved_projects is None else approved_projects
+        approved = {str(UUID(p.strip())) for p in scope.split(",") if p.strip()}
         if (not inherited and project not in approved) or len(settings.dlp_private_terms) > 131072:
             raise ValueError
         policies = json.loads(settings.dlp_private_terms, object_pairs_hook=_unique)

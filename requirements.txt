@@ -50,3 +50,4 @@ streamlit>=1.40,<2  #삭제예정
 # ==========================================
 pytest
 httpx
+regex>=2024.11.6  # Unicode grapheme boundaries for Agent 1 evidence
