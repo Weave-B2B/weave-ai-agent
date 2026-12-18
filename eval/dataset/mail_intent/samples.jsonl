@@ -8,6 +8,11 @@
 {"id": "MI-08", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 견적서 송부", "body": "견적서 잘 받았습니다. 내부 검토 후 회신드리겠습니다. 감사합니다.", "thread_summary": "개발사가 결제 모듈 변경 견적서를 보냄"}
 {"id": "MI-09", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 배포 완료 안내", "body": "확인했습니다. 수고 많으셨습니다."}
 {"id": "MI-10", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 로그인 화면 시안", "body": "로그인 화면 시안 확인했습니다. 이대로 진행해 주세요.", "thread_summary": "개발사가 요청받은 로그인 화면 시안을 공유함"}
-{"id": "MI-11", "expected": "OTHER", "subject": "주간 회의 일정 안내", "body": "다음 주 주간 회의는 화요일 오후 2시로 변경되었습니다. 결제 모듈 진행 상황도 같이 공유 부탁드립니다."}
+{"id": "MI-11", "expected": "SCHEDULE", "subject": "주간 회의 일정 안내", "body": "다음 주 주간 회의는 화요일 오후 2시로 변경되었습니다. 결제 모듈 진행 상황도 같이 공유 부탁드립니다."}
 {"id": "MI-12", "expected": "OTHER", "subject": "[공지] 사내 보안 점검", "body": "이번 주 금요일 사내 보안 점검으로 VPN 접속이 일시 중단됩니다."}
 {"id": "MI-13", "expected": "CHANGE_REQUEST", "subject": "회의 후 요청사항", "body": "오늘 회의 감사했습니다. 말씀드린 대로 대시보드에 월별 매출 차트를 추가해 주세요."}
+{"id": "MI-14", "expected": "SCHEDULE", "subject": "중간보고 일정 조율", "body": "중간보고 회의를 다음 주 수요일 오전 10시에 진행하려고 합니다. 참석 가능하신지 회신 부탁드립니다."}
+{"id": "MI-15", "expected": "INQUIRY", "subject": "계약 범위 확인", "body": "관리자 화면의 엑셀 업로드 기능이 기존 계약 범위에 포함되어 있는지 확인 부탁드립니다."}
+{"id": "MI-16", "expected": "CHANGE_REQUEST", "subject": "요청 및 문의", "body": "상품 상세 화면에 리뷰 영역을 추가해 주세요. 그리고 지난주 요청한 검색 개선은 언제쯤 반영되는지도 궁금합니다. 다음 주 목요일 회의 가능하실까요?"}
+{"id": "MI-17", "expected": "ACKNOWLEDGEMENT", "subject": "Re: 중간보고 일정 조율", "body": "네, 수요일 오전 10시에 참석하겠습니다.", "thread_summary": "개발사가 중간보고 회의 참석 가능 여부를 물음"}
+{"id": "MI-18", "expected": "OTHER", "subject": "[광고] 클라우드 비용 절감 웨비나", "body": "클라우드 비용을 30% 줄이는 방법, 무료 웨비나에 지금 신청하세요."}

@@ -5,7 +5,7 @@
 import json
 from collections import Counter
 
-from app.agents.mail_intent import MailIntentInput, classify
+from app.agents.mail_intent import ACTIONABLE_INTENTS, MailIntentInput, classify
 from app.core.config import settings
 from app.llm.factory import build_llm
 
@@ -31,6 +31,9 @@ def main() -> None:
     # 변경요청을 놓친 건(가장 위험)
     missed = sum(n for (exp, got), n in confusion.items() if exp == "CHANGE_REQUEST" and got != exp)
     print(f"변경요청 누락 {missed}건")
+    # 답장이 필요한데 DISMISSED될 건(#208: 문의·일정도 답장 대상)
+    dropped = sum(n for (exp, got), n in confusion.items() if exp in ACTIONABLE_INTENTS and got not in ACTIONABLE_INTENTS)
+    print(f"답장 필요 누락 {dropped}건")
 
 
 if __name__ == "__main__":

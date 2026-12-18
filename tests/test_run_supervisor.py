@@ -1729,3 +1729,190 @@ def test_gate_deferred_items_only_wait_saves_hold_so_recovery_stops(setup, monke
     assert saved.coordination.hold_reason == held["reason"]
     assert "공용 연결의 쓰기 권한과 실행 주체" in held["reason"]
     assert not setup[2].calls                                          # 감독 모델을 부르지 않는다
+
+
+def test_api_view_todos_follow_run_state(api):
+    """#208: 할 일은 저장하지 않고 조회할 때 결과 상태로 계산한다."""
+    headers = {"X-Actor-Member-Id": "member-1"}
+    assert api.get("/api/v2/runs/run-1/supervisor", headers=headers).json()["todos"] == []
+    for _ in range(6):
+        current = api.get("/api/v2/runs/run-1/supervisor", headers=headers).json()
+        final = api.post("/api/v2/runs/run-1/supervisor/step", headers=headers,
+                         json={"expected_state_revision": current["state"]["state_revision"]}).json()
+    todos = {t["todo_id"]: t for t in final["todos"]}
+    assert todos["link_quote:CR-A-001-3"]["status"] == "done"
+    assert todos["estimate:CR-A-001-1"]["status"] == "done"
+    assert todos["attach_quote"]["status"] == todos["draft_reply"]["status"] == "done"
+    assert all(t["status"] == "done" for t in final["todos"] if t["owner"] == "ai")
+
+
+def _with_schedule_item(workers):
+    """CR-A-001 분해 결과에 회의 일정 조율 항목(deadline/schedule)을 더한다."""
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-9", "display_no": "R9", "item_type": "deadline",
+                                               "intent": "schedule", "text": "중간보고 회의 — 수요일 10시 참석 여부",
+                                               "change_kind": None, "feature_candidates": []})
+        return out.model_copy(update={"items": [*out.items, item]})
+    workers.agent1.run = run
+
+
+def test_reply_question_is_published_once_and_answer_does_not_rerun_analysis(setup):
+    """#208: PM 회신 질문은 비차단이고, 답해도 분석 입력에 들어가지 않아 재산정하지 않는다."""
+    from app.orchestration.todos import run_todos
+    state, workers, decisions, draft = setup
+    _with_schedule_item(workers)
+    results = [runtime(setup).step("run-1") for _ in range(6)]
+    assert results[-1]["status"] == "waiting_final_review"
+    run = state.get_coordinated_run("run-1")
+    reply = [q for q in run.coordination.questions if q.question_id == "reply-CR-A-001-9"]
+    assert len(reply) == 1 and not reply[0].blocking and reply[0].target == "pm"
+    assert reply[0].text.startswith("R9 일정 회신:")
+    todo = {t.todo_id: t for t in run_todos(state, run)}["pm_reply:CR-A-001-9"]
+    assert todo.status == "pending" and todo.owner == "pm"
+
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=run.state.state_revision,
+        operation_id="reply-1", question_id="reply-CR-A-001-9", answer="수요일 10시 참석 가능합니다", answered_by="pm"))
+    run = state.get_coordinated_run("run-1")
+    assert not run.state.agents["agent3"].stale
+    assert all(not a.question_id.startswith("reply-") for a in runtime(setup)._inputs(run)[1].answers)
+    assert runtime(setup).step("run-1")["status"] == "waiting_final_review"
+    assert len(workers.agent3.llm.calls) == 1  # 재산정 없음
+    assert {t.todo_id: t for t in run_todos(state, run)}["pm_reply:CR-A-001-9"].status == "done"
+    from app.api.run_supervisor_routes import view
+    shown = view(state, "run-1", status="waiting_final_review")
+    assert "- 중간보고 회의 — 수요일 10시 참석 여부: 수요일 10시 참석 가능합니다" in shown.documents["email"]["body"]
+    assert {t.todo_id: t for t in shown.todos}["draft_reply"].status == "done"
+    stored = state.get_result("run-1", run.state.agents["agent3"].current_result_id).result_payload["documents"]["email"]
+    assert "회신 사항" not in stored["body"]  # 저장된 초안은 그대로, 조회 시 합성
+
+
+def test_reply_questions_do_not_use_the_analysis_question_limit():
+    from app.orchestration.run_coordination import PMQuestion, question_capacity, questions_within_limits
+    analysis = [PMQuestion(question_id=f"q{n}", field=f"f{n}", text=f"질문 {n}") for n in range(4)]
+    replies = [PMQuestion(question_id=f"reply-C-{n}", field="reply", text=f"회신 {n}", blocking=False) for n in range(3)]
+    assert questions_within_limits(analysis, analysis + replies)
+    assert question_capacity(replies, required=False) == 4
+    assert not questions_within_limits([], analysis + [PMQuestion(question_id="q9", field="f9", text="질문 9")])
+
+
+def test_reply_only_request_skips_analysis_and_builds_reply_from_pm_answer(setup):
+    """#208: 회의 일정 조율만 있는 메일은 범위 분석·산정 없이 PM 회신으로 답장을 만든다."""
+    from app.api.run_supervisor_routes import view
+    state, workers, decisions, _ = setup
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-9", "display_no": "R1", "item_type": "deadline",
+                                               "intent": "schedule", "text": "중간보고 회의 — 수요일 10시 참석 여부",
+                                               "change_kind": None, "feature_candidates": []})
+        return out.model_copy(update={"items": [item], "questions": []})
+    workers.agent1.run = run
+    assert runtime(setup).step("run-1")["action"] == "analyze_request"
+    result = runtime(setup).step("run-1")
+    assert result["status"] == "waiting" and result["run"].coordination.hold_reason == "회신 항목만 있어 범위 분석·산정을 생략했습니다."
+    assert not decisions.calls  # 범위 분석·산정을 고르지 않는다
+    run_ = state.get_coordinated_run("run-1")
+    pending = view(state, "run-1", status="waiting")
+    assert pending.documents["email"]["reply_missing_item_ids"] == ["CR-A-001-9"]
+    runtime(setup).answer(AnswerQuestion(run_id="run-1", expected_state_revision=run_.state.state_revision,
+        operation_id="reply-only", question_id="reply-CR-A-001-9", answer="참석 가능합니다", answered_by="pm"))
+    shown = view(state, "run-1", status="waiting")
+    assert "- 중간보고 회의 — 수요일 10시 참석 여부: 참석 가능합니다" in shown.documents["email"]["body"]
+    assert [t.status for t in shown.todos] == ["done", "done"]
+
+
+def test_drafting_reestimates_when_gate_blocks_an_estimated_target(setup, monkeypatch):
+    """7b8ad4ed 재현: 산정 뒤 확인 게이트가 산정 대상을 막으면 저장된 산정을 버리고 다시 산정한 뒤 초안을 만든다."""
+    from app.core.config import settings
+    from app.orchestration.decision import Decision
+    from app.orchestration.run_agent3_payload import Agent2RunOutput, Agent3RunOutput
+    from app.orchestration.run_coordination import Assumption
+    from schema.schemas import Agent1Output
+    state, workers, _, _ = setup
+    rt = runtime(setup)
+    results = [rt.step("run-1") for _ in range(4)]
+    assert results[-1]["action"] == "estimate_impact"
+    run = state.get_coordinated_run("run-1")
+    estimated = state.get_result("run-1", run.state.agents["agent3"].current_result_id).result_payload
+    assert any("CR-A-001-1" in e["item_ids"] for e in estimated["estimates"])
+
+    monkeypatch.setattr(settings, "supervisor_clarification_gate_enabled", True)
+    coord = run.coordination.model_copy(deep=True)
+    coord.assumptions = [Assumption(slot="gate:DEFER:item:scope", item_ids=["CR-A-001-1"], stage="agent3",
+                                    kind="unasked", text="적용 범위 고객 확인 대기")]
+    run = run.model_copy(update={"coordination": coord})
+    _, inp = rt._inputs(run)
+    a1, a2, a3 = (rt._result(run, s, m) for s, m in (
+        ("agent1", Agent1Output), ("agent2", Agent2RunOutput), ("agent3", Agent3RunOutput)))
+    items = [i for i in a1.items if i.item_type not in ("constraint", "deadline", "dependency") and i.item_id != "CR-A-001-1"]
+    out = rt._impact(run, inp, "RC-SYNTH-2026H2-v1", a1, a2, a3, items, [],
+                     Decision(action="draft_documents", args={"item_ids": [], "kind": "scope_response"}, reason="초안"))
+    assert out.documents  # 예전에는 InvalidStateTransition("Re-estimate changed inputs before drafting")
+    assert not any("CR-A-001-1" in e.item_ids for e in out.estimates)
+
+
+def test_inquiry_only_request_goes_through_agent2_to_reply_draft(setup):
+    """#208: 견적 대상 없이 기능 확인문의만 있는 메일도 Agent2 범위 확인을 거쳐 산정 없이 답장 초안까지 간다."""
+    from app.api.run_supervisor_routes import view
+    state, workers, _, draft = setup
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = next(i for i in out.items if i.item_id == "CR-A-001-1")
+        item = item.model_copy(update={"intent": "confirmation", "conditional_followup": None,
+                                       "text": "기존 검색 필터가 개편 후에도 유지되는지 확인 부탁드립니다"})
+        return out.model_copy(update={"items": [item], "questions": []})
+    workers.agent1.run = run
+    scope = workers.agent2.run
+
+    def assess(inp, focus=None):
+        out = scope(inp, focus=focus)
+        return out.model_copy(update={"assessments": [a.model_copy(update={"confirmation_answer": "개편 후에도 유지됩니다"})
+                                                      for a in out.assessments]})
+    workers.agent2.run = assess
+    decisions = FakeLlm([
+        {"action": "assess_scope", "args": {"item_ids": ["CR-A-001-1"]}, "reason": "범위 확인"},
+        {"action": "draft_documents", "args": {"item_ids": ["CR-A-001-1"], "kind": "scope_response"}, "reason": "답장"},
+    ])
+    rt = lambda: RunSupervisorRuntime(state, workers, decisions, draft)  # noqa: E731
+    results = [rt().step("run-1") for _ in range(4)]
+    actions = [r.get("action") for r in results]
+    assert actions[:3] == ["analyze_request", "assess_scope", "draft_documents"], results
+    assert "estimate_impact" not in actions
+    assert results[3]["status"] == "waiting_final_review"
+    shown = view(state, "run-1", status="waiting_final_review")
+    assert shown.documents["email"]["body"]
+    assert not shown.documents["email"].get("reply_missing_item_ids")
+    assert "· 답변: 개편 후에도 유지됩니다" in shown.documents["email"]["body"]  # Agent2 확인문의 답이 답장에 들어간다
+
+
+def test_view_hides_reply_question_for_item_removed_by_reanalysis(setup):
+    """재분석으로 회신 항목이 없어지면 이전 reply- 질문은 Backend에 남아도 화면 질문 목록에서 뺀다."""
+    from app.api.run_supervisor_routes import view
+    from app.orchestration.run_coordination import PMQuestion
+    state, workers, _, _ = setup
+    original = workers.agent1.run
+
+    def run(inp):
+        out = original(inp)
+        item = out.items[0].model_copy(update={"item_id": "CR-A-001-9", "display_no": "R1", "item_type": "deadline",
+                                               "intent": "schedule", "text": "회의 일정", "change_kind": None,
+                                               "feature_candidates": []})
+        return out.model_copy(update={"items": [item], "questions": []})
+    workers.agent1.run = run
+    rt = runtime(setup)
+    rt.step("run-1"); rt.step("run-1")
+    run_ = state.get_coordinated_run("run-1")
+    coord = run_.coordination.model_copy(deep=True)
+    coord.questions.append(PMQuestion(question_id="reply-CR-A-001-8", item_ids=["CR-A-001-8"], field="reply",
+                                      stage="agent3", text="R2 진행 현황 회신: 이전 항목", target="pm", blocking=False))
+    coord.questions.append(PMQuestion(question_id="q-other", item_ids=["CR-A-001-8"], field="f", text="분석 질문"))
+    rt._save(run_, coord)
+    ids = [q.question_id for q in view(state, "run-1", status="waiting").questions]
+    assert "reply-CR-A-001-9" in ids and "q-other" in ids
+    assert "reply-CR-A-001-8" not in ids

@@ -4,7 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agents.mail_intent import MailIntentInput, build_user, classify
+from app.agents.mail_intent import ACTIONABLE_INTENTS, SYSTEM, MailIntentInput, build_user, classify
 from app.api import internal_mail_routes
 from app.core.config import settings
 from app.llm.fake import FakeLlm
@@ -51,6 +51,18 @@ def test_low_confidence_requires_review(client, monkeypatch):
     _use(monkeypatch, {"intent": "ACKNOWLEDGEMENT", "confidence": 0.5, "reason": "확인 회신으로 보임"})
     body = _post(client).json()
     assert body["intent"] == "ACKNOWLEDGEMENT" and body["reviewRequired"] is True
+
+
+def test_schedule_intent(client, monkeypatch):
+    _use(monkeypatch, {"intent": "SCHEDULE", "confidence": 0.88, "reason": "회의 참석 여부 회신 요청"})
+    body = _post(client, {**BODY, "subject": "중간보고 일정", "body": "수요일 회의 참석 가능하신지 회신 부탁드립니다."}).json()
+    assert body["intent"] == "SCHEDULE" and body["reviewRequired"] is False
+
+
+def test_prompt_separates_actionable_from_dismissable():
+    assert ACTIONABLE_INTENTS == {"CHANGE_REQUEST", "INQUIRY", "SCHEDULE"}
+    assert "변경요청 > 문의·일정 > 단순 회신·기타" in SYSTEM
+    assert "산출물 일정을 바꿔 달라는 요청은 변경요청" in SYSTEM
 
 
 def test_invalid_output_twice_is_502(client, monkeypatch):

@@ -734,6 +734,9 @@ class Agent3Orchestration:
                 ))
                 if refs:
                     parts.append("  · 확인 근거: " + ", ".join(refs))
+                if assessment.confirmation_answer and assessment.confirmation_answer.strip():
+                    # 확인문의 답은 Agent 2가 계약 근거로 만든 문장만 쓴다 (#208)
+                    parts.append("  · 답변: " + assessment.confirmation_answer.strip())
         else:
             parts.append("- 확인된 범위 판단 결과가 없습니다.")
 
@@ -784,12 +787,15 @@ class Agent3Orchestration:
             for estimate in out.estimates for line in estimate.lines
             if line.assumption.strip()
         ))
-        if assumptions or inp.constraints:
+        # PM 회신 대상(일정·의존 대상 확인문의 등)은 조회 시 '회신 사항'으로 따로 넣는다 (#208)
+        from app.orchestration.todos import reply_label
+        conditions = [item for item in inp.constraints if not reply_label(item)]
+        if assumptions or conditions:
             parts.append("\n4. 산정 전제 및 요청 조건")
             for role, assumption in assumptions:
                 if assumption:
                     parts.append(f"- {role}: {assumption}")
-            parts.extend(f"- 고객 요청 조건(확정 전): {item.text}" for item in inp.constraints)
+            parts.extend(f"- 고객 요청 조건(확정 전): {item.text}" for item in conditions)
 
         questions = list(inp.customer_questions) + [
             q.text for q in out.questions
@@ -865,14 +871,31 @@ class Agent3Orchestration:
             logger.warning("agent3 customer documents dropped internal-cost lines: %s", counts)
         return facts, email_facts, counts
 
+    # 문안 호출이 시간 초과·일시 장애(MODEL_TIMEOUT)면 잠시 뒤 한 번 더 부른다
+    narrative_retry_delay = 2.0
+
     def _draft_narrative(self, *, system, user, attempts=2):
-        """Ask for connective prose, retry once with the rejection reason, then fall back to a fixed safe template."""
+        """Ask for connective prose, retry once with the rejection reason, then fall back to a fixed safe template.
+
+        시간 초과·일시 장애도 같은 횟수 안에서 다시 시도하고, 끝내 실패하면 고정 문안을 쓴다.
+        사실(범위·공수·금액·회신 사항)은 서버가 넣으므로 연결 문장 때문에 Run 전체를 실패시키지 않는다 (#208).
+        """
+        import time
+
         feedback = None
-        for _ in range(attempts):
+        for attempt in range(attempts):
             payload = {**user, "previous_rejection": feedback} if feedback else user
-            result = self.draft_llm.complete_structured(
-                system=system, user=json.dumps(payload, ensure_ascii=False),
-                schema=DraftNarrative, tool_name="submit_negotiation_draft")
+            try:
+                result = self.draft_llm.complete_structured(
+                    system=system, user=json.dumps(payload, ensure_ascii=False),
+                    schema=DraftNarrative, tool_name="submit_negotiation_draft")
+            except AgentFailure as e:
+                if e.error.code != "MODEL_TIMEOUT" or not e.error.retryable:
+                    raise
+                logger.warning("agent3 draft narrative unavailable (attempt %d): %s", attempt + 1, e.error.message)
+                if attempt + 1 < attempts:
+                    time.sleep(self.narrative_retry_delay)
+                continue
             prose = result.parsed.narrative.strip()
             feedback = narrative_violation(prose)
             if feedback is None:

@@ -18,7 +18,7 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.orchestration.run_coordination import hold_unknown_answer
+from app.orchestration.run_coordination import analysis_questions, hold_unknown_answer
 from app.agents.gaps import gaps_from_output, normalize_slot, stage_order, required_estimation_slot
 from app.core.config import settings
 from app.orchestration.question_wording import PM_WRITING_GUIDANCE
@@ -422,7 +422,7 @@ def question_history(coord, item_text):
     """
     answers = {a.question_id: a for a in coord.answers}
     rows = []
-    for q in coord.questions:
+    for q in analysis_questions(coord.questions):  # PM 회신 질문은 분석 이력이 아니다 (#208)
         saved = answers.get(q.question_id)
         answer = q.answer if q.answer is not None else saved.text if saved else None
         unknown = q.disposition == "unknown" or " ".join((answer or "").split()).casefold() in UNKNOWN_ANSWERS
@@ -701,7 +701,7 @@ class Clarifier:
                         gap_ids=gap.gap_ids, slot=gap.slot, item_ids=gap.item_ids, stage=gap.stage, kind="resolved",
                         text=draft.resolved_answer.strip(), evidence=to_evidence(refs)))
                     continue
-            if len(coord.questions) >= MAX_QUESTIONS:
+            if len(analysis_questions(coord.questions)) >= MAX_QUESTIONS:
                 coord.hold_reason = "추가 질문 한도에 도달했습니다. 담당자 검토가 필요합니다."
                 break
             text = self._question_text(gap, draft, recheck=gap.key in rechecks)

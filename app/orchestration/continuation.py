@@ -17,6 +17,7 @@ from pydantic.alias_generators import to_camel
 
 from app.agents.base import AgentFailure
 from app.core.event_log import emit_event, error_payload, event_context
+from app.orchestration.worker_lease import hold_run
 from app.orchestration.run_state import (
     InvalidStateTransition, ResultNotFound, RunCancelled, RunInputNotFound, RunNotFound, StateRevisionConflict,
 )
@@ -47,41 +48,45 @@ def continue_run(req: OrchestrationRequest, *, defer_running: bool = False) -> s
     svc = next(services)
     with event_context(run_id=req.run_id, operation_id=req.operation_id):
         try:
-            try:
-                outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
-            except StateRevisionConflict:
-                # 요청 이후 상태가 바뀌었다(앞선 시도가 일부 진행했거나 다른 요청이 먼저 진행). 건너뛰면 run이 멈출 수 있으므로
-                # 최신 상태에서 이어 간다. 이미 대기 지점이거나 다른 실행이 점유 중이면 runtime이 바로 돌아온다.
-                log.info("요청 리비전 이후 상태가 바뀌어 최신 상태에서 이어 감 run=%s revision=%s", req.run_id, req.expected_state_revision)
+            # 같은 Run을 다른 작업이 실행 중이면 겹쳐 돌지 않는다 (워커는 잠시 뒤 다시 시도한다)
+            with hold_run(getattr(svc, "backend", None), req.run_id, req.operation_id) as held:
+                if not held:
+                    return "skipped"
+                try:
+                    outcome = svc.runtime.run(req.run_id, expected_revision=req.expected_state_revision)
+                except StateRevisionConflict:
+                    # 요청 이후 상태가 바뀌었다(앞선 시도가 일부 진행했거나 다른 요청이 먼저 진행). 건너뛰면 run이 멈출 수 있으므로
+                    # 최신 상태에서 이어 간다. 이미 대기 지점이거나 다른 실행이 점유 중이면 runtime이 바로 돌아온다.
+                    log.info("요청 리비전 이후 상태가 바뀌어 최신 상태에서 이어 감 run=%s revision=%s", req.run_id, req.expected_state_revision)
+                    emit_event(
+                        "job",
+                        {
+                            "phase": "continuation",
+                            "outcome": "revision_retry",
+                            "expected_revision": req.expected_state_revision,
+                        },
+                    )
+                    outcome = svc.runtime.run(req.run_id)
+                if defer_running and outcome["status"] == "running":
+                    from datetime import datetime, timezone
+                    from math import ceil
+                    from app.worker.runner import RetryLater
+                    run = outcome.get("run")
+                    leases = getattr(run, "executions", {})
+                    seconds = [ceil((lease.expires_at - datetime.now(timezone.utc)).total_seconds()) + 1 for lease in leases.values()]
+                    deferred = RetryLater(max(seconds, default=600))
+                    emit_event("job", {"phase": "continuation", "outcome": "deferred", "status": "running", "delay_seconds": deferred.seconds})
+                    raise deferred
+                log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
                 emit_event(
                     "job",
                     {
                         "phase": "continuation",
-                        "outcome": "revision_retry",
-                        "expected_revision": req.expected_state_revision,
+                        "outcome": "completed",
+                        "status": outcome.get("status"),
                     },
                 )
-                outcome = svc.runtime.run(req.run_id)
-            if defer_running and outcome["status"] == "running":
-                from datetime import datetime, timezone
-                from math import ceil
-                from app.worker.runner import RetryLater
-                run = outcome.get("run")
-                leases = getattr(run, "executions", {})
-                seconds = [ceil((lease.expires_at - datetime.now(timezone.utc)).total_seconds()) + 1 for lease in leases.values()]
-                deferred = RetryLater(max(seconds, default=600))
-                emit_event("job", {"phase": "continuation", "outcome": "deferred", "status": "running", "delay_seconds": deferred.seconds})
-                raise deferred
-            log.info("오케스트레이션 대기 지점 도달 run=%s status=%s", req.run_id, outcome["status"])
-            emit_event(
-                "job",
-                {
-                    "phase": "continuation",
-                    "outcome": "completed",
-                    "status": outcome.get("status"),
-                },
-            )
-            return outcome["status"]
+                return outcome["status"]
         except StateRevisionConflict as exc:
             log.info("다른 실행과 겹쳐 이번 요청은 끝냄 run=%s", req.run_id)
             emit_event("job", {"phase": "continuation", "outcome": "skipped", **error_payload(exc)})

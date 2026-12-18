@@ -75,8 +75,8 @@ CONDITIONAL_FOLLOWUP_MARKERS = (
 # 확인 표현이 있으면 confirmation으로 바꿀 수 있는 의도 (결함·견적·알림은 그대로)
 CONFIRMABLE_INTENTS = frozenset({"change_request", "confirmation", "status_check", "estimate_only"})
 # 기능을 바꾸지 않는 기능 항목 의도: change_kind·기능 후보를 붙이지 않고, 옛 출력 형식에서는 question으로 내보낸다
-# (옛 v4에서 question이던 확인·견적 항목과 새 알림 항목. status_check·estimate_only는 옛 출력도 function)
-NON_CHANGE_INTENTS = frozenset({"confirmation", "estimate_request", "inform"})
+# (옛 v4에서 question이던 확인·견적 항목과 새 알림·일정 조율 항목. status_check·estimate_only는 옛 출력도 function)
+NON_CHANGE_INTENTS = frozenset({"confirmation", "estimate_request", "inform", "schedule"})
 
 
 def to_legacy_item(item: Item) -> Item:
@@ -276,7 +276,7 @@ def assemble(
         elif draft_item.change_kind is not None:
             report.warnings.append(f"{item_id}: change_kind dropped for {draft_item.item_type}/{intent}")
 
-        if draft_item.item_type == "deadline":
+        if draft_item.item_type == "deadline" and intent != "schedule":  # 회의 일정은 월말 마감 계산 대상 아님
             item_text = infer_month_end_deadline(draft_item.text, reference_date)
         elif draft_item.item_type == "function":
             item_text = normalize_optional_function_text(draft_item.text)
