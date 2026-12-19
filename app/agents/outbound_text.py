@@ -108,7 +108,10 @@ class Protection:
                 else:
                     result.append(self.data(line))
             return "\n".join(result)
-        except Exception:
+        except Exception as exc:
+            if self.purpose == "agent2":
+                from app.agents.agent2.dlp_errors import inspection_error
+                raise inspection_error(exc) from None
             raise failure(self.purpose) from None
 
     def restore(self, parsed):
@@ -132,7 +135,15 @@ def guard(project, purpose):
         return None
     try:
         return Protection(project, purpose)
-    except Exception:
+    except Exception as exc:
+        if purpose == "agent2":
+            from app.agents.agent2.dlp_errors import Agent2Hold
+            from app.llm.mail_responses import DictionaryHold
+            if isinstance(exc, DictionaryHold):
+                raise Agent2Hold("DLP_DICTIONARY") from None
+            if isinstance(exc, MailHold):
+                raise Agent2Hold("DLP_PROJECT_POLICY") from None
+            raise Agent2Hold("DLP_INSPECTION") from None
         raise failure(purpose) from None
 
 

@@ -42,18 +42,22 @@ def validate(raw, nonce, text):
 
 
 def detect(text, *, folder, timeout=2.0):
+    phase = "DLP_INPUT_LIMIT"
     try:
         if not 1 <= len(text) <= 6000 or not text.strip() or "\x00" in text:
             raise ValueError
         tls = Path(folder)
+        phase = "DLP_NER_TLS"
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_verify_locations(cafile=str(tls / "ca.crt"))
         ctx.load_cert_chain(str(tls / "tls.crt"), str(tls / "tls.key"))
+        phase = "DLP_INPUT_LIMIT"
         nonce = secrets.token_hex(16)
         raw = json.dumps({"id": nonce, "text": text}, ensure_ascii=False).encode()
         if len(raw) > 32768:
             raise ValueError
+        phase = "DLP_NER_RESPONSE"
         conn = http.client.HTTPSConnection(HOST, 8080, context=ctx, timeout=timeout)
         try:
             conn.request("POST", "/v1/entities", raw, {"Content-Type": "application/json",
@@ -71,5 +75,14 @@ def detect(text, *, folder, timeout=2.0):
             return validate(response, nonce, text)
         finally:
             conn.close()
-    except Exception:
-        raise NerUnavailable("NER_UNAVAILABLE") from None
+    except Exception as exc:
+        error = NerUnavailable("NER_UNAVAILABLE")
+        if isinstance(exc, ssl.SSLError) or phase == "DLP_NER_TLS":
+            error.reason = "DLP_NER_TLS"
+        elif isinstance(exc, TimeoutError):
+            error.reason = "DLP_NER_TIMEOUT"
+        elif isinstance(exc, OSError):
+            error.reason = "DLP_NER_CONNECTION"
+        else:
+            error.reason = phase
+        raise error from None

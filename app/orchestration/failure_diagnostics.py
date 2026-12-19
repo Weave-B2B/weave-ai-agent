@@ -30,6 +30,9 @@ def failure_diagnostic(error: Exception) -> dict:
         status = getattr(getattr(root, "response", None), "status_code", None)
     http_status = status if type(status) is int and 100 <= status <= 599 else None
     message = "입력값 보호를 위해 원본 예외 메시지는 표시하지 않습니다. 예외 종류와 발생 위치를 확인해 주세요."
+    from app.agents.agent2.dlp_errors import Agent2Hold, MESSAGES
+    if isinstance(error, Agent2Hold) and error.diagnostic_code in MESSAGES:
+        message = f"[{error.diagnostic_code}] {MESSAGES[error.diagnostic_code]}"
     validation = []
     # Pydantic's str(error) and msg/input/ctx can contain whole documents. Keep
     # only the error code and schema location, excluding dynamic dictionary keys.

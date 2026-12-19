@@ -15,6 +15,7 @@ from app.agents.gaps import gaps_from_output
 from schema.schemas import Agent2Input, Agent2Output, Answer, Context, Item, Question, is_scope_target
 from app.agents.agent3.workflow import WorkflowConflict, _hash
 from app.agents.base import AgentFailure
+from app.agents.agent2.dlp_errors import Agent2Hold
 from app.tools.errors import ToolInputError
 
 log = logging.getLogger(__name__)
@@ -157,7 +158,9 @@ class Agent2Runner(Protocol):
 
 
 class Agent2OrchestratorAdapter:
-    def __init__(self, state: Agent2StatePort, agent_factory: Callable[[Agent2CaseSnapshot], Agent2Runner]):
+    def __init__(self, state: Agent2StatePort, agent_factory: Callable[[Agent2CaseSnapshot], Agent2Runner],
+                 *, propagate_dlp_hold: bool = False):
+        self.propagate_dlp_hold = propagate_dlp_hold
         self.state, self.agent_factory = state, agent_factory
         self._locks = {}
         self._lock = RLock()
@@ -190,6 +193,10 @@ class Agent2OrchestratorAdapter:
                 self.state.commit(case_id, expected_state_revision, update, operation_id,
                                   OperationReceipt(request_hash=request_hash, result=result))
                 return result
+            except Agent2Hold as error:
+                if self.propagate_dlp_hold:
+                    raise
+                return self._error(operation_id, error)
             except Exception as error:
                 if request_hash and isinstance(error, WorkflowConflict):
                     receipt = self.state.read_operation(case_id, operation_id)
