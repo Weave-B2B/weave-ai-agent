@@ -90,3 +90,17 @@ def test_failed_provider_never_retries_plaintext(env, monkeypatch):
     with pytest.raises(TimeoutError):
         build_pg_index(emb, {"a": row("a", "test@example.test")}, store, lambda s: ("doc", PROJECT))
     assert sent == ["[PRIVATE]\n[EMAIL]"]
+
+
+def test_protected_vector_dictionary_ranking_stays_local(env, monkeypatch):
+    names = ["은하연습팀", "하늘별본부", "라임예시부서", "샘플프로젝트팀"]
+    monkeypatch.setattr(settings, "dlp_private_terms", json.dumps({PROJECT: names}))
+    rows = {("doc", str(i)): {**row(str(i), name + " 요청"), "heading": "기능"}
+            for i, name in enumerate(names)}
+    monkeypatch.setattr(doc_tools, "sections", lambda: rows)
+    monkeypatch.setattr(doc_tools, "_baseline", lambda _: dict(document_ids=["doc"], project_id=PROJECT))
+    build_index(FakeEmbedder(64), rows, settings.embed_index_path)
+    for i, name in enumerate(names):
+        hits = doc_tools.search_docs(name + " 요청", "baseline", top_k=1)
+        assert hits[0]["section_id"] == str(i)
+    assert env and all(name not in text for name in names for text in env)
