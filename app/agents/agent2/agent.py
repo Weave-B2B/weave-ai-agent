@@ -25,7 +25,8 @@ from schema.schemas import (
 from app.agents.agent2.guards import apply_guards
 from app.agents.agent2.prompts import JUDGE_SYSTEM, PLAN_SYSTEM, PROMPT_VERSION
 from app.agents.base import AgentFailure
-from app.agents.outbound_text import guard, failure
+from app.agents.outbound_text import guard
+from app.agents.agent2.dlp_errors import Agent2Hold
 from app.core.config import settings
 from app.embed import EmbedConfigError
 from app.kb.loader import baselines, documents, sections
@@ -192,15 +193,17 @@ class LlmAgent2:
             raise ToolInputError("baseline_id 필수")
         if guard(ctx.project_id, "agent2"):
             if settings.retrieval_mode != "lexical" and not settings.protects("embedding", inp.context.project_id):
-                raise failure("agent2")
+                raise Agent2Hold("DLP_EMBEDDING_POLICY")
             baseline_scope = baselines().get(ctx.baseline_id) or {}
             if baseline_scope.get("project_id") != ctx.project_id:
-                raise failure("agent2")
+                raise Agent2Hold("DLP_BASELINE_SCOPE")
+            if baseline_scope.get("document_ids") is None:
+                raise Agent2Hold("DLP_BASELINE_SCOPE")
             allowed = set(baseline_scope["document_ids"])
-            if any(documents()[d].get("project_id") != ctx.project_id for d in allowed):
-                raise failure("agent2")
+            if any(documents().get(d, {}).get("project_id") != ctx.project_id for d in allowed):
+                raise Agent2Hold("DLP_DOCUMENT_SCOPE")
             if any(s.get("project_id") != ctx.project_id for (d, _), s in sections().items() if d in allowed):
-                raise failure("agent2")
+                raise Agent2Hold("DLP_SECTION_SCOPE")
         require_active_baseline(ctx.baseline_id)
         recheck = bool(current_progress_scope().get("recheck"))
         with progress_tool_call(
