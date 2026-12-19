@@ -189,3 +189,39 @@ def test_contract_price_cannot_bypass_ner(monkeypatch):
         _contract_call(model, "제5조 계약금 8,765,432원 (30%)")
     assert exc.value.diagnostic_code == "DLP_NER_UNAVAILABLE"
     assert not model.calls
+
+
+def test_contract_payment_reference_does_not_hide_requirement():
+    policy = outbound_text.guard(PROJECT, "agent2")
+    clause = "계약금액 60,000,000원, 착수금 30%, 중도금 40%, 잔금 30%, 견적서 Q-03과 검수기준에 따른다."
+    safe = policy.data({"doc_id": "D", "section_id": "S", "text": clause})["text"]
+    assert "[AMOUNT_1]" in safe and "30%" in safe and "검수기준" in safe
+    assert "60,000" not in safe and "Q-03" not in safe
+    assert policy.alias("Q-03") in safe
+    with pytest.raises(outbound_text.MailHold, match="PRICE_REVIEW"):
+        policy.text(clause)
+    with pytest.raises(outbound_text.MailHold, match="ACCOUNT"):
+        policy.text(clause + " 계좌번호 123456789012", evidence=True)
+
+
+def test_reference_quote_is_scoped_to_sent_section(monkeypatch):
+    from app.tools import doc_tools
+
+    policy = outbound_text.guard(PROJECT, "agent2")
+    clause = "계약금액 60,000,000원, 견적서 Q-03과 검수기준에 따른다."
+    safe = policy.data({"doc_id": "D", "section_id": "S", "text": clause})
+    quote = safe["text"].split(", ")[-1]
+    assert "Q-03" not in quote and "검수기준" in quote
+    cite = agent.Cite(doc_id=safe["doc_id"], section_id=safe["section_id"], quote=quote,
+                      role="basis", match_type="direct")
+    monkeypatch.setattr(doc_tools, "sections", lambda: {("D", "S"): {"text": clause}})
+    restored = policy.restore(cite)
+    assert doc_tools.verify_quote(restored.quote, restored.doc_id, restored.section_id)["verified"]
+    assert "60,000" not in restored.quote
+    partial = quote.split("과 검수기준")[0][:-1]
+    assert policy.restore(cite.model_copy(update={"quote": partial})).quote == partial
+    for edit in ({"section_id": policy.alias("other")}, {"doc_id": policy.alias("other")},
+                 {"quote": quote + "미확인"}, {"doc_id": "D", "section_id": "S"}):
+        changed = cite.model_copy(update=edit)
+        assert policy.restore(changed).quote == changed.quote
+    assert policy.restore(cite.model_copy(update={"quote": safe["text"]})).quote.startswith("계약금액 [AMOUNT_1]")
