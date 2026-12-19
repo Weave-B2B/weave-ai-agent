@@ -22,6 +22,10 @@ class IndexMismatch(RuntimeError):
     """색인을 만든 임베딩 모델·차원이 지금 설정과 다르다 — 재색인 필요."""
 
 
+class EmptyIndex(IndexMismatch):
+    """Profile exists in configuration but has no searchable rows yet."""
+
+
 class IndexConflict(RuntimeError):
     """같은 청크 ID·프로필에 다른 내용이 이미 있다. 청크는 불변이라 덮어쓰지 않는다 (VDB 설계 v0.3 §3)."""
 
@@ -81,7 +85,8 @@ def build_index(embedder: Embedder, sections: dict, path: Path, previous: Path |
     """모든 섹션을 임베딩해 저장한다. 같은 모델·같은 텍스트인 청크는 이전 색인의 벡터를 재사용한다."""
     if settings.dlp_embedding_enabled:
         embedder = scoped(embedder, single_project(sections))
-        path = Path(str(path) + "." + embedder.model_id.split(":")[-1])
+        if isinstance(embedder, ScopedEmbedder):
+            path = Path(str(path) + "." + embedder.model_id.split(":")[-1])
     reuse: dict[tuple[str, str], list[float]] = {}
     prev = Path(previous or path)
     if prev.exists():
@@ -151,7 +156,7 @@ class PgVectorStore:
         if (profile_id(embedder), embedder.dim) != (self.model_id, self.dim):
             raise IndexMismatch(f"store={self.model_id} ≠ embedder={profile_id(embedder)}")
         if self.count() == 0:
-            raise IndexMismatch(f"vector-db에 {self.model_id} 색인이 없음 — python -m app.kb.build_index --store pgvector")
+            raise EmptyIndex(f"vector-db에 {self.model_id} 색인이 없음 — python -m app.kb.build_index --store pgvector")
 
     def search(self, query: list[float], allowed: set[str], top_k: int) -> list[tuple[str, float]]:
         if not allowed:
@@ -198,6 +203,11 @@ def build_pg_index(embedder: Embedder, sections: dict, store: PgVectorStore, sco
     texts = [chunk_text(s) for s in secs]
     provider = embedder
     if settings.dlp_embedding_enabled:
+        if any("project_id" in s and s["project_id"] != scope(s)[1] for s in secs):
+            raise IndexConflict("Inconsistent project scope")
+    if isinstance(embedder, ScopedEmbedder) or (settings.dlp_embedding_enabled and any(
+        settings.protects("embedding", scope(s)[1]) for s in secs
+    )):
         if not isinstance(embedder, ScopedEmbedder) or profile_id(embedder) != store.model_id:
             raise IndexConflict("Protected profile required")
         scoped(embedder, embedder.project)

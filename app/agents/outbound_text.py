@@ -128,7 +128,7 @@ class Protection:
 
 
 def guard(project, purpose):
-    if not getattr(settings, f"dlp_{purpose}_enabled"):
+    if not settings.protects(purpose, project):
         return None
     try:
         return Protection(project, purpose)

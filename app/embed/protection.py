@@ -43,7 +43,9 @@ def revision(project):
 
 
 def scoped(provider, project):
-    if not settings.dlp_embedding_enabled:
+    if not settings.protects("embedding", project):
+        if isinstance(provider, ScopedEmbedder):
+            raise MailHold("PROFILE_MISMATCH")
         return provider
     if isinstance(provider, ScopedEmbedder):
         if provider.project != project or provider.model_id != provider.provider.model_id + ":" + revision(project):

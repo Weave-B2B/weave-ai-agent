@@ -120,7 +120,7 @@ def vector_backend(project=None, revision=None):
     if emb is None:
         return None
     path = settings.embed_index_path
-    if settings.dlp_embedding_enabled:
+    if settings.protects("embedding", project):
         from app.embed.protection import scoped
         emb = scoped(emb, project)
         path = path.with_name(path.name + "." + revision)
@@ -138,8 +138,8 @@ def vector_backend(project=None, revision=None):
 
 
 @lru_cache(maxsize=512)
-def _query_vector(query: str) -> tuple[float, ...]:
-    emb, _ = vector_backend()
+def _query_vector(query: str, project=None) -> tuple[float, ...]:
+    emb, _ = vector_backend(project)
     embed_query = getattr(emb, "embed_query", emb.embed)     # 질의용 임베딩을 따로 쓰는 모델(Cohere)은 그쪽으로
     return tuple(embed_query([query])[0])
 
@@ -163,14 +163,23 @@ def search_docs(query: str, baseline_id: str, top_k: int = 5, filters: dict | No
         allowed = {d for d in allowed if documents()[d]["doc_type"] in filters["doc_types"]}
     pool = [s for (d, _), s in sections().items() if d in allowed]
     lex = _lexical(query, pool)
+    project = b.get("project_id")
+    protected = settings.protects("embedding", project)
     if settings.dlp_embedding_enabled and settings.retrieval_mode != "lexical":
         from app.embed.protection import revision
-        project = b.get("project_id")
         if not pool:
             return []
         if any(s.get("project_id") != project for s in pool):
             raise ToolInputError("Mixed project candidates")
-        vb = vector_backend(project, revision(project))
+        from app.kb.vector_store import EmptyIndex
+        try:
+            vb = vector_backend(project, revision(project)) if protected else vector_backend(project)
+        except EmptyIndex:
+            if not protected or settings.retrieval_mode != "hybrid":
+                raise
+            # Do not cache a missing profile or query the previous raw index.
+            log.warning("Protected index empty. Using lexical retrieval for this request.")
+            vb = None
     else:
         vb = None if settings.retrieval_mode == "lexical" else vector_backend()
     if vb is None:
@@ -178,8 +187,8 @@ def search_docs(query: str, baseline_id: str, top_k: int = 5, filters: dict | No
     else:
         _, store = vb
         by_chunk = {s["chunk_id"]: s for s in pool}
-        vector = (vb[0].embed_query([query])[0] if settings.dlp_embedding_enabled
-                  else list(_query_vector(query)))
+        vector = (vb[0].embed_query([query])[0] if protected
+                  else list(_query_vector(query, project if settings.dlp_embedding_enabled else None)))
         vec = [(sc, by_chunk[cid]) for cid, sc in store.search(vector, set(by_chunk), top_k=max(top_k * 4, 20))]
         if settings.retrieval_mode == "vector":
             ranked = [(sc, s, "vector") for sc, s in vec]

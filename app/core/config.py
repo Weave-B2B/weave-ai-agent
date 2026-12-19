@@ -1,7 +1,9 @@
+from hashlib import sha256
+from uuid import UUID
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -170,6 +172,32 @@ class Settings(BaseSettings):
     # Agent1 출력 호환 (#183): true면 기능 확인·견적·알림 항목을 question, 일정·조건 항목 intent를 constraint로 내보낸다.
     # 백엔드(request_item.intent 저장)·화면이 새 item_type·intent를 받게 되면 false로 바꾼다
     agent1_legacy_item_types: bool = True
+    # Development pilot only. Without a pilot every enabled scope stays strict.
+    dlp_pilot_sha256: str = Field(default="", pattern=r"^(?:[a-f0-9]{64})?$")
+
+    @model_validator(mode="after")
+    def validate_pilot(self):
+        if self.dlp_pilot_sha256:
+            for purpose in ("agent1", "agent2", "agent3", "pdf", "embedding"):
+                if getattr(self, f"dlp_{purpose}_enabled"):
+                    approved = getattr(self, f"dlp_{purpose}_projects")
+                    if sha256(approved.strip().encode()).hexdigest() != self.dlp_pilot_sha256:
+                        raise ValueError(f"Missing pilot approval for {purpose}")
+        return self
+
+    def protects(self, purpose: str, project: str) -> bool:
+        if not getattr(self, f"dlp_{purpose}_enabled"):
+            return False
+        if not self.dlp_pilot_sha256:
+            return True
+        try:
+            canonical = str(UUID(str(project)))
+        except ValueError:
+            return True  # Invalid ownership must pass through strict validation.
+        if canonical != project:
+            return True
+        return sha256(canonical.encode()).hexdigest() == self.dlp_pilot_sha256
+
     dlp_agent1_enabled: bool = False
     dlp_agent1_projects: str = ""
     dlp_agent2_enabled: bool = False
