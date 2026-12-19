@@ -158,6 +158,16 @@ def _customer_pricing_lines(out) -> list[str]:
     return lines
 
 
+FREE_SUPPORT_SUBJECT = "변경 요청 지원 안내"
+DEFAULT_EMAIL_SUBJECT = "변경 요청 검토 및 협의 안내"
+
+
+def is_free_support(out) -> bool:
+    """산정 줄이 있고 모두 비청구면 무상 지원 (대응 전략 '무상 지원' 또는 PM이 전부 비청구로 바꾼 경우)"""
+    lines = [line for estimate in out.estimates for line in estimate.lines]
+    return bool(lines) and all(not line.billable for line in lines)
+
+
 def settled_status(out):
     """Status after needs were settled by the Gate: only reported needs may be relaxed.
     Blocking open questions and (policy v2) not_estimable rows keep NEEDS_INPUT."""
@@ -778,7 +788,12 @@ class Agent3Orchestration:
             parts.append("- 공수 및 금액: 미확정 항목 확인 후 안내 예정 (확정 견적 아님)")
             parts.extend(f"  · 미확정 사유: {r}" for r in dict.fromkeys(reasons) if not re.search(r"원가|마진|내부\s*단가|RC-SYNTH", r, re.I))
         elif out.estimates and all(estimate.totals is not None for estimate in out.estimates):
-            if out.pricing is not None:
+            if out.pricing is not None and is_free_support(out):
+                # 무상 지원: 금액 대신 추가 비용 없이 지원한다는 안내만 (공수·일정은 그대로 알린다)
+                parts.append(f"- 총 예상 공수: {float(out.pricing.total_md):g} MD")
+                parts.append("- 비용: 이번 요청은 추가 비용 없이 지원합니다.")
+                parts.extend(schedule_customer_lines(out.plan_detail))
+            elif out.pricing is not None:
                 parts.append(f"- 총 예상 공수: {float(out.pricing.total_md):g} MD")
                 parts.extend(_customer_pricing_lines(out))
             else:
@@ -823,8 +838,11 @@ class Agent3Orchestration:
             parts.extend(f"- {question}" for question in dict.fromkeys(questions))
         else:
             parts.append("- 추가로 확인이 필요한 사항이 있다면 회신 부탁드립니다.")
-        parts.append("- 적용일, 검수 기준 및 지급 조건은 별도 협의가 필요합니다.")
-        parts.append("\n※ 위 내용은 고객 협의 전 잠정 검토안입니다. 추가 작업·금액·일정은 양측의 정식 변경합의 전까지 확정되지 않으며, 본 메일 초안은 합의·서명·발송 기록이 아닙니다.")
+        free = is_free_support(out)
+        parts.append("- 적용일과 검수 기준은 별도 협의가 필요합니다." if free else "- 적용일, 검수 기준 및 지급 조건은 별도 협의가 필요합니다.")
+        parts.append("\n※ 위 내용은 고객 협의 전 잠정 검토안입니다. "
+                     + ("작업 범위와 일정은 양측 확인 전까지 확정되지 않으며" if free else "추가 작업·금액·일정은 양측의 정식 변경합의 전까지 확정되지 않으며")
+                     + ", 본 메일 초안은 합의·서명·발송 기록이 아닙니다.")
         return "\n".join(parts)
 
     _INTERNAL_FINANCE = INTERNAL_FINANCE_PATTERN
@@ -963,8 +981,10 @@ class Agent3Orchestration:
                     "검토 항목·계약 범위·근거·작업 내역·견적·일정·고객 질문은 서버가 번호와 글머리표로 정리하여 삽입하므로 반복하거나 별도로 요약하지 마세요. "
                     "[[APPROVED_FACTS]]를 문단 사이 단독 줄에 정확히 한 번 넣고, 앞뒤에는 빈 줄을 두세요. 표·추가 제목·마크다운 장식은 작성하지 마세요. "
                     "숫자·금액·날짜·기간·새로운 사실·내부 원가·마진을 쓰지 말고, 확정·보장·합의 완료·발송·계약 체결을 주장하지 마세요. "
+                    "support가 free_of_charge면 이번 요청을 추가 비용 없이 지원한다는 취지로 정중히 안내하고, 비용 협의·견적 검토를 요청하는 표현은 쓰지 마세요. "
                     "응답은 narrative 필드만 포함하는 JSON으로 반환하세요."),
-            user={"purpose": "변경 또는 범위 확인 협의", "kind": kind, "has_estimate": has_estimate})
+            user={"purpose": "변경 또는 범위 확인 협의", "kind": kind, "has_estimate": has_estimate,
+                  "support": "free_of_charge" if has_estimate and is_free_support(s["impact"]) else "standard"})
         with self._lock:
             s = self._load(sid, revision)
             documents = {}
@@ -974,7 +994,7 @@ class Agent3Orchestration:
             if redactions:
                 provenance["internal_cost_lines_dropped"] = redactions
             if kind in ("bundle", "email", "scope_reply"):
-                documents["email"] = {**provenance, "subject": "변경 요청 검토 및 협의 안내", "body": prose.replace("[[APPROVED_FACTS]]", email_facts)}
+                documents["email"] = {**provenance, "subject": FREE_SUPPORT_SUBJECT if is_free_support(s["impact"]) else DEFAULT_EMAIL_SUBJECT, "body": prose.replace("[[APPROVED_FACTS]]", email_facts)}
             if kind == "agreement" or (kind == "bundle" and s["impact"].estimates):
                 with progress_tool_call(
                     "draft_agreement",
