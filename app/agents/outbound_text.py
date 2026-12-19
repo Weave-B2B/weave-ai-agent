@@ -39,9 +39,12 @@ class Protection:
     def text(self, text, *, evidence=False):
         if not text.strip():
             return text
-        if text not in self.cache:
+        contract = evidence and self.purpose == "agent2"
+        cache_key = (text, contract)
+        if cache_key not in self.cache:
             try:
-                safe = mask_mail("", text, self.terms, self.detect, 6000, analysis=True)["body"]
+                safe = mask_mail("", text, self.terms, self.detect, 6000, analysis=True,
+                                 contract=contract)["body"]
             except MailHold as exc:
                 # Withhold the entire ambiguous financial field, including numbers.
                 # Never reuse this fallback for embedding a document or for risk errors.
@@ -49,8 +52,8 @@ class Protection:
                     raise
                 hidden("PRIVATE")
                 return "[PRIVATE]"
-            self.cache[text] = safe
-        return self.cache[text]
+            self.cache[cache_key] = safe
+        return self.cache[cache_key]
 
     def alias(self, value):
         if value not in self.aliases:
@@ -60,12 +63,25 @@ class Protection:
     def data(self, value, key="", *, evidence=False):
         if isinstance(value, dict):
             result = {}
+            section = "doc_id" in value and "section_id" in value
+            comparison = (self.purpose == "agent2" and "kind" in value
+                          and ("raw" in value or {"before", "after"} <= value.keys()))
             for k, v in value.items():
                 safe_key = k if re.fullmatch(r"[a-zA-Z_]{1,50}", k) else self.text(k)
                 if safe_key in result:
                     raise MailHold("KEY_COLLISION")
-                result[safe_key] = self.data(v, k, evidence=(
-                    "doc_id" in value and "section_id" in value and k in {"text", "heading", "quote"}))
+                # Tool context is clipped at both ends. A snippet may also
+                # stop mid-amount before the currency unit. Still check risks.
+                clipped = (section and self.purpose == "agent2" and k == "snippet"
+                           and isinstance(v, str) and v.rstrip(" \t\n.,，")[-1:].isdigit())
+                if clipped or (comparison and k == "context" and isinstance(v, str)):
+                    self.text(v, evidence=True)
+                    hidden("PRIVATE")
+                    result[safe_key] = "[PRIVATE]"
+                    continue
+                evidence_field = section and (
+                    k in {"text", "heading", "quote"} or (self.purpose == "agent2" and k == "snippet"))
+                result[safe_key] = self.data(v, k, evidence=evidence_field)
             return result
         if isinstance(value, list):
             return [self.data(v, key) for v in value]
