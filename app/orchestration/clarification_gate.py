@@ -11,7 +11,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.target_guard import required_target
+from app.orchestration.progress import progress_tool_call
 from app.orchestration.run_coordination import Assumption, PMQuestion, QuestionPolicy, UNKNOWN_ANSWERS, analysis_questions
+
 from schema.schemas import EvidenceRef
 from app.orchestration.question_wording import PM_WRITING_GUIDANCE, feature_names, pm_reason, reference_assumption, unresolved_text
 
@@ -979,10 +981,18 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
     def payload(group, investigated):
         return gate_payload(group, context=context, history=current_answers, sources=sources, item_text=item_text,
                             investigated=investigated, question_budget=max(0, MAX_QUESTIONS-len(analysis_questions(coord.questions))))
-    try:
-        raw = ClarificationGate(clarifier.gate_llm).decide(payload(pending, False))
-    except Exception:
-        raw = {g.key: _fallback(g) for g in pending}
+    with progress_tool_call(
+        "gate_decide",
+        "추가 확인이 필요한 항목인지 기준선과 이전 답변을 바탕으로 검토하고 있어요.",
+        icon_type="analysis",
+        event_prefix="gate_decide",
+        done_message="확인 필요 항목 1차 판단을 마쳤어요.",
+    ):
+        try:
+            raw = ClarificationGate(clarifier.gate_llm).decide(payload(pending, False))
+        except Exception:
+            raw = {g.key: _fallback(g) for g in pending}
+
     investigate = []
     for gap in pending:
         d = apply_policy(raw[gap.key], gap, sources=sources, prior=matching_question(coord, gap), all_item_ids=item_text)
@@ -1000,10 +1010,17 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
             context.setdefault("retrieval_status", {})[gap.key] = status
             candidates[gap.key] = found
             sources.extend({"ref": c["ref"], "source": c["source"], "text": c["snippet"], "verified": True} for c in found)
-        try:
-            raw2 = ClarificationGate(clarifier.gate_llm).decide(payload(investigate, True))
-        except Exception:
-            raw2 = {g.key: _fallback(g) for g in investigate}
+        with progress_tool_call(
+            "gate_decide_recheck",
+            "추가 조회한 근거를 반영해 질문·가정 처리 여부를 최종 정리하고 있어요.",
+            icon_type="analysis",
+            event_prefix="gate_decide_recheck",
+            done_message="추가 근거를 반영해 질문·가정 정리를 완료했어요.",
+        ):
+            try:
+                raw2 = ClarificationGate(clarifier.gate_llm).decide(payload(investigate, True))
+            except Exception:
+                raw2 = {g.key: _fallback(g) for g in investigate}
         for gap in investigate:
             decisions[gap.key] = apply_policy(raw2[gap.key], gap, sources=sources,
                 prior=matching_question(coord, gap), investigated=True, all_item_ids=item_text)
@@ -1118,10 +1135,17 @@ def reconcile_gated(clarifier, coord, gaps, *, item_text, evidence_context, ask_
     drafts = {}
     if ask:
         try:
-            result = clarifier.writer_llm.complete_structured(system=WRITER_SYSTEM, schema=ConfirmedQuestions,
-                tool_name="write_confirmed_questions", user=json.dumps(writer_payload(ask, decisions, sources, item_text), ensure_ascii=False))
-            allowed = {g.key for g in ask}
-            drafts = {q.gap_id: q for q in result.parsed.questions if q.gap_id in allowed}
+            with progress_tool_call(
+                "gate_writer",
+                "담당자에게 확인할 질문 문안과 선택지를 다듬고 있어요.",
+                icon_type="pen",
+                event_prefix="gate_writer",
+                done_message="확인 질문 문안과 선택지 정리를 마쳤어요.",
+            ):
+                result = clarifier.writer_llm.complete_structured(system=WRITER_SYSTEM, schema=ConfirmedQuestions,
+                    tool_name="write_confirmed_questions", user=json.dumps(writer_payload(ask, decisions, sources, item_text), ensure_ascii=False))
+                allowed = {g.key for g in ask}
+                drafts = {q.gap_id: q for q in result.parsed.questions if q.gap_id in allowed}
         except Exception:
             drafts = {}
     for gap in ask:

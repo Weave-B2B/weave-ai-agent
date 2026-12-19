@@ -100,6 +100,19 @@ class HttpCoordinatedRunStateClient(HttpRunStateClient):
         self._call("POST", f"/internal/v1/runs/{run_id}/worker-lease/release", run_id=run_id,
                    json={"holder_token": token})
 
+    def append_progress(self, run_id: str, events: list[dict]) -> None:
+        if not self._coordination_enabled or not events:
+            return
+        resp = self._http.post(
+            f"/internal/v1/runs/{run_id}/progress",
+            json={"events": events},
+            headers=self._headers,
+            timeout=1.5,
+        )
+        if resp.status_code >= 400:
+            raise RunRequestRejected(f"진행 이벤트 저장 실패: HTTP {resp.status_code}", run_id=run_id)
+
+
     def _coordinated_write(self, req, path):
         self._enabled()
         return self._write(req, path)

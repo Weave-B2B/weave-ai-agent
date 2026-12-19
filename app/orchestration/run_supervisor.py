@@ -3,11 +3,16 @@
 No authoritative local session/cache: each step reads committed results. The
 legacy prototype Supervisor remains available until its UI is explicitly moved.
 """
+from contextlib import nullcontext
 import logging
 import json
 import threading
 import time
 from uuid import uuid4
+
+from app.orchestration.progress import (
+    RunProgressReporter, current_progress_reporter, emit_progress, progress_scope, use_progress_reporter,
+)
 
 from app.agents.agent2.orchestrator_adapter import Agent2CaseSnapshot, Agent2OrchestratorAdapter
 from schema.schemas import is_scope_target
@@ -478,16 +483,33 @@ class RunSupervisorRuntime:
         if (not defer_targets and run.state.agents["agent1"].status == "COMPLETED"
                 and not run.state.agents["agent1"].stale):
             gaps.extend(target_gaps(a1))
-        coord = Clarifier(
-            self.llm,
-            search=search,
-            activity=activity,
-            gate_llm=self.gate_llm,
-            writer_llm=self.writer_llm,
-            search_llm=self.search_llm,
-        ).reconcile(
-            run.coordination.model_copy(deep=True), gaps,
-            item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
+        coord = run.coordination.model_copy(deep=True)
+        parent_stage = (
+            "estimate_impact"
+            if outputs.get("agent3") and not run.state.agents["agent3"].stale
+            else "assess_scope"
+            if outputs.get("agent2")
+            else "analyze_request"
+            if outputs.get("agent1")
+            else "accepted"
+        )
+        with progress_scope(
+            stage_id="clarifier_gate",
+            agent_id="clarifier",
+            agent_execution_id=f"gate-{run.state.state_revision}",
+            attempt=1,
+            parent_stage_id=parent_stage,
+        ):
+            coord = Clarifier(
+                self.llm,
+                search=search,
+                activity=activity,
+                gate_llm=self.gate_llm,
+                writer_llm=self.writer_llm,
+                search_llm=self.search_llm,
+            ).reconcile(
+                coord, gaps,
+                item_text=item_text, evidence_context=evidence_context, ask_new=ask_new)
         if settings.supervisor_draft_mode:
             coord = as_draft(run.coordination, coord)
         if any(q.blocking and q.status == "open" and required_estimation_slot("agent3", q.slot or q.field) for q in coord.questions):
@@ -536,21 +558,32 @@ class RunSupervisorRuntime:
                         time.sleep(_RESERVE_BACKOFF_SEC * (attempt + 1))
         return reserve
 
+    def _progress_context(self, run_id: str):
+        if current_progress_reporter() is not None:
+            return nullcontext()
+        appender = getattr(self.state, "append_progress", None)
+        if not callable(appender):
+            return nullcontext()
+        return use_progress_reporter(
+            RunProgressReporter(lambda batch: appender(run_id, batch), run_id=run_id)
+        )
+
     def step(self, run_id, *, expected_revision=None):
         from app.core.event_log import event_context
         from app.llm.attempts import account_attempts
-        with event_context(run_id=run_id):
-            with account_attempts(self._llm_attempt_reserver(run_id)):
-                try:
-                    return self._step(run_id, expected_revision=expected_revision)
-                except (AgentFailure, InvalidStateTransition):
-                    run = self.state.get_coordinated_run(run_id)
-                    if run.coordination.segment_llm_calls < 40 and run.coordination.llm_calls < 80:
-                        raise
-                    coord = run.coordination.model_copy(deep=True)
-                    coord.hold_reason = ("요청 전체 모델 호출 80회 한도에 도달했습니다. 새 요청으로 검토해 주세요."
-                                         if coord.llm_calls >= 80 else "연속 모델 호출 40회 한도에 도달했습니다. 결과 확인 후 명시적으로 재개해 주세요.")
-                    return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+        with self._progress_context(run_id):
+            with event_context(run_id=run_id):
+                with account_attempts(self._llm_attempt_reserver(run_id)):
+                    try:
+                        return self._step(run_id, expected_revision=expected_revision)
+                    except (AgentFailure, InvalidStateTransition):
+                        run = self.state.get_coordinated_run(run_id)
+                        if run.coordination.segment_llm_calls < 40 and run.coordination.llm_calls < 80:
+                            raise
+                        coord = run.coordination.model_copy(deep=True)
+                        coord.hold_reason = ("요청 전체 모델 호출 80회 한도에 도달했습니다. 새 요청으로 검토해 주세요."
+                                             if coord.llm_calls >= 80 else "연속 모델 호출 40회 한도에 도달했습니다. 결과 확인 후 명시적으로 재개해 주세요.")
+                        return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
 
     def _step(self, run_id, *, expected_revision=None):
         run = self.state.get_coordinated_run(run_id)
@@ -802,44 +835,93 @@ class RunSupervisorRuntime:
         run = self._save(run, coord)
         from app.core.event_log import emit_event
         decision_fallback = False
-        try:
-            choice = choose_action(self.llm, state_summary=summary, allowed_actions=allowed, item_ids=ids,
-                scope_item_ids=eligible, assessed_item_ids=assessed, estimate_item_ids=targets,
-                unlinked_quote_ids=unlinked, all_scope_item_ids=scope_ids)
-        except (InvalidDecision, AgentFailure):
-            # 모델 스키마/ToolUse 오류(예: Bedrock ModelErrorException)가 발생해도 RUNNING 상태로 방치하지 않고
-            # 결정적 fallback 또는 대기(waiting) 상태로 안전하게 전환한다.
-            decision_fallback = True
-            if "link_quote" in allowed and len(unlinked) == 1 and len(scope_ids) == 1:
-                choice = Decision(action="link_quote",
-                    args={"quote_item_id": next(iter(unlinked)), "item_ids": sorted(scope_ids)},
-                    reason="유일한 견적 요청과 기능 항목을 연결합니다.")
-            elif allowed == {"hold", "estimate_impact"} and not a3_current and targets:
-                choice = Decision(action="estimate_impact", args={"item_ids": sorted(targets)},
-                    reason="범위 검토 및 견적 연결이 완료되어 영향 산정을 진행합니다.")
-            elif allowed == {"hold", "draft_documents"}:
-                from app.orchestration.decision import agent3_document_kind
-                kind = agent3_document_kind(a3, policy=settings.clarification_policy_v2_enabled)
-                choice = Decision(action="draft_documents", args={"item_ids": sorted(ids), "kind": kind},
-                    reason="산정이 완료되어 고객 전달 문서 초안을 작성합니다." if kind == "bundle"
-                    else "산정 불가·미확정 범위와 사유를 알리는 초안을 작성합니다.")
-            else:
-                emit_event(
-                    "decision",
-                    {
-                        "action": "hold",
-                        "recovery_mode": "fallback_hold",
-                        "draft_ready": run.coordination.draft_ready,
-                        "pending_questions": len(run.coordination.questions),
-                        "allowed_actions": sorted(allowed),
-                        "reason": "총괄의 다음 작업 선택을 검증하지 못했습니다.",
-                    },
-                    run_id=run_id,
+        parent_stage = (
+            "estimate_impact"
+            if a3_current
+            else "assess_scope"
+            if a2_current
+            else "analyze_request"
+            if a1_current
+            else "accepted"
+        )
+        decision_started = time.perf_counter()
+        decision_call_id = f"decision-{run.state.state_revision}"
+        with progress_scope(
+            stage_id="supervisor_decision",
+            agent_id="supervisor",
+            agent_execution_id=f"decision-{run.state.state_revision}",
+            attempt=1,
+            parent_stage_id=parent_stage,
+        ):
+            emit_progress(
+                "decision_start",
+                "Zipper 에이전트가 지금까지의 결과를 바탕으로 다음 작업을 판단중이에요.",
+                icon_type="analysis",
+                status="running",
+                tool_call_id=decision_call_id,
+            )
+            try:
+                choice = choose_action(self.llm, state_summary=summary, allowed_actions=allowed, item_ids=ids,
+                    scope_item_ids=eligible, assessed_item_ids=assessed, estimate_item_ids=targets,
+                    unlinked_quote_ids=unlinked, all_scope_item_ids=scope_ids)
+            except (InvalidDecision, AgentFailure):
+                # 모델 스키마/ToolUse 오류(예: Bedrock ModelErrorException)가 발생해도 RUNNING 상태로 방치하지 않고
+                # 결정적 fallback 또는 대기(waiting) 상태로 안전하게 전환한다.
+                decision_fallback = True
+                emit_progress(
+                    "decision_retry",
+                    "Zipper 에이전트가 다음 작업 조건을 다시 검증하며 판단중이에요.",
+                    icon_type="analysis",
+                    status="retrying",
+                    tool_call_id=decision_call_id,
                 )
-                run = self.state.get_coordinated_run(run_id)
-                coord = run.coordination.model_copy(deep=True)
-                coord.hold_reason = "총괄의 다음 작업 선택을 검증하지 못했습니다. 진행 내용을 확인해 주세요."
-                return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+                if "link_quote" in allowed and len(unlinked) == 1 and len(scope_ids) == 1:
+                    choice = Decision(action="link_quote",
+                        args={"quote_item_id": next(iter(unlinked)), "item_ids": sorted(scope_ids)},
+                        reason="유일한 견적 요청과 기능 항목을 연결합니다.")
+                elif allowed == {"hold", "estimate_impact"} and not a3_current and targets:
+                    choice = Decision(action="estimate_impact", args={"item_ids": sorted(targets)},
+                        reason="범위 검토 및 견적 연결이 완료되어 영향 산정을 진행합니다.")
+                elif allowed == {"hold", "draft_documents"}:
+                    from app.orchestration.decision import agent3_document_kind
+                    kind = agent3_document_kind(a3, policy=settings.clarification_policy_v2_enabled)
+                    choice = Decision(action="draft_documents", args={"item_ids": sorted(ids), "kind": kind},
+                        reason="산정이 완료되어 고객 전달 문서 초안을 작성합니다." if kind == "bundle"
+                        else "산정 불가·미확정 범위와 사유를 알리는 초안을 작성합니다.")
+                else:
+                    emit_progress(
+                        "decision_done",
+                        "다음 작업을 자동 선택하지 못해 담당자 확인 대기로 전환했어요.",
+                        icon_type="analysis",
+                        status="failed",
+                        tool_call_id=decision_call_id,
+                        duration_ms=round((time.perf_counter() - decision_started) * 1000),
+                    )
+                    emit_event(
+                        "decision",
+                        {
+                            "action": "hold",
+                            "recovery_mode": "fallback_hold",
+                            "draft_ready": run.coordination.draft_ready,
+                            "pending_questions": len(run.coordination.questions),
+                            "allowed_actions": sorted(allowed),
+                            "reason": "총괄의 다음 작업 선택을 검증하지 못했습니다.",
+                        },
+                        run_id=run_id,
+                    )
+                    run = self.state.get_coordinated_run(run_id)
+                    coord = run.coordination.model_copy(deep=True)
+                    coord.hold_reason = "총괄의 다음 작업 선택을 검증하지 못했습니다. 진행 내용을 확인해 주세요."
+                    return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
+            emit_progress(
+                "decision_done",
+                "Zipper 에이전트가 다음 실행 단계를 결정했어요.",
+                icon_type="analysis",
+                status="completed",
+                tool_call_id=decision_call_id,
+                result_summary={"action": choice.action},
+                duration_ms=round((time.perf_counter() - decision_started) * 1000),
+            )
         emit_event(
             "decision",
             {
@@ -911,6 +993,10 @@ class RunSupervisorRuntime:
             coord.segment_steps += 1
             run = self._save(run, coord)
         stage = {"analyze_request": "agent1", "assess_scope": "agent2"}.get(action, "agent3")
+        is_recheck = action == "assess_scope" and bool(run.state.agents["agent2"].current_result_id)
+        stage_id = "assess_scope_retry" if is_recheck else action
+        execution_id = uuid4().hex
+        attempt = (run.state.agents[stage].result_revision or 0) + 1
         from app.orchestration.progress import record_activity
         activity = {"analyze_request": ("Agent 1", "고객 요청을 읽고 항목으로 정리하고 있습니다"),
                     "assess_scope": ("Agent 2", "요청 범위와 계약 근거를 검토하고 있습니다"),
@@ -923,21 +1009,50 @@ class RunSupervisorRuntime:
             {"phase": "start", "stage": stage, "action": action, "expected_revision": run.state.state_revision},
             run_id=run.state.run_id,
         )
-        try:
-            receipt = self.runner.execute(run.state.run_id, stage, worker, expected_revision=run.state.state_revision)
-        except BaseException as exc:
-            emit_event(
-                "step",
-                {
-                    "phase": "error",
-                    "stage": stage,
-                    "action": action,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-                    **error_payload(exc),
-                },
-                run_id=run.state.run_id,
+        start_meta = {
+            "analyze_request": ("document", "고객 요청 원문을 분석하고 있어요."),
+            "assess_scope": ("compare" if is_recheck else "search",
+                             "추가 근거를 바탕으로 계약 범위를 재검토하고 있어요." if is_recheck else "관련 계약 문서와 기준선 근거를 검토하고 있어요."),
+            "estimate_impact": ("analysis", "조회한 이력과 기준선을 바탕으로 영향·공수를 산정하고 있어요."),
+            "draft_documents": ("pen", "계약 검토 결과와 안내·합의 문서 초안을 정리하고 있어요."),
+        }[action]
+        with progress_scope(
+            stage_id=stage_id,
+            agent_id=stage,
+            agent_execution_id=execution_id,
+            attempt=attempt,
+            recheck=is_recheck,
+        ):
+            emit_progress("agent_start", start_meta[1], icon_type=start_meta[0], status="running")
+            try:
+                receipt = self.runner.execute(run.state.run_id, stage, worker, expected_revision=run.state.state_revision)
+            except BaseException as exc:
+                emit_progress(
+                    "agent_error",
+                    f"{stage} 단계 실행 중 오류가 발생했어요.",
+                    icon_type=start_meta[0],
+                    status="failed",
+                    duration_ms=round((time.perf_counter() - started) * 1000),
+                )
+                emit_event(
+                    "step",
+                    {
+                        "phase": "error",
+                        "stage": stage,
+                        "action": action,
+                        "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                        **error_payload(exc),
+                    },
+                    run_id=run.state.run_id,
+                )
+                raise
+            emit_progress(
+                "agent_done",
+                f"{start_meta[1].replace('있어요.', '완료했어요.')}",
+                icon_type=start_meta[0],
+                status="completed",
+                duration_ms=round((time.perf_counter() - started) * 1000),
             )
-            raise
         emit_event(
             "step",
             {
@@ -974,7 +1089,26 @@ class RunSupervisorRuntime:
             raise AgentFailure(output.error)
         if output.context != inp.context:
             raise InvalidStateTransition("Agent 1 returned a different request context")
-        return ensure_target_questions(inp, output)
+        guard_call_id = f"a1-guard-{uuid4().hex[:12]}"
+        guard_started = time.perf_counter()
+        emit_progress(
+            "agent1_target_guard",
+            "모호한 요청이나 추가 확인이 필요한 사항이 있는지 점검하고 있어요.",
+            icon_type="document",
+            status="running",
+            tool_call_id=guard_call_id,
+        )
+        checked = ensure_target_questions(inp, output)
+        emit_progress(
+            "agent1_target_guard",
+            f"검토할 요청 항목 {len(checked.items)}건을 추출했어요.",
+            icon_type="document",
+            status="completed",
+            tool_call_id=guard_call_id,
+            result_summary={"count": len(checked.items)},
+            duration_ms=round((time.perf_counter() - guard_started) * 1000),
+        )
+        return checked
 
     def _agent3_input(self, inp, a1, a2, rate, links, a1_id, calculation_context=None, pm_judgments=None,
                       conditional_item_ids=(), blocked_ids=()):
@@ -1095,7 +1229,8 @@ class RunSupervisorRuntime:
                 view = None
             if not view:
                 # 재사용할 산정이 없으면(복원 실패 포함) 현재 입력으로 다시 산정한 뒤 문서를 만든다
-                view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
+                with progress_scope(stage_id="estimate_impact"):
+                    view = tools.estimate_impact(current, previous_pricing=old.pricing if old else None)
             from app.orchestration.decision import agent3_document_kind
             view = tools.draft_documents(view["session_id"], DraftDocuments(state_revision=view["state_revision"],
                 kind=agent3_document_kind(view["impact"], policy=settings.clarification_policy_v2_enabled)))
@@ -1137,12 +1272,13 @@ class RunSupervisorRuntime:
     def run(self, run_id, *, expected_revision=None):
         """Continue automatically until a real question/review/hold or the step cap."""
         events = []
-        for index in range(13):
-            outcome = self.step(run_id, expected_revision=expected_revision if index == 0 else None)
-            if outcome.get("action"):
-                events.append({"action": outcome["action"], "status": outcome["status"]})
-            if outcome["status"] != "ready":
-                return {**outcome, "events": events}
+        with self._progress_context(run_id):
+            for index in range(13):
+                outcome = self.step(run_id, expected_revision=expected_revision if index == 0 else None)
+                if outcome.get("action"):
+                    events.append({"action": outcome["action"], "status": outcome["status"]})
+                if outcome["status"] != "ready":
+                    return {**outcome, "events": events}
         raise InvalidStateTransition("Supervisor failed to stop at its execution limit", run_id=run_id)
 
     @staticmethod

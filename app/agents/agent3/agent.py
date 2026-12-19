@@ -1,6 +1,8 @@
 """Agent3 impact proposals using the same structured client as Agent1."""
 
 from collections.abc import Callable
+import time
+from uuid import uuid4
 
 from app.agents.agent3.contracts import (ProvisionalAgent3Input, ProvisionalLine,
     ProvisionalEstimate, ProvisionalAgent3Output, Agent3Need, ScheduleHint)
@@ -26,6 +28,7 @@ from app.agents.base import AgentFailure
 from app.agents.outbound_text import guard, failure
 from app.llm.client import LlmClient
 from app.orchestration.preflight import preflight_a3
+from app.orchestration.progress import emit_progress, progress_tool_call
 from app.tools.errors import ToolInputError
 from app.tools.get_schedule import get_schedule
 from app.agents.gaps import gaps_from_output
@@ -220,73 +223,127 @@ class LlmAgent3:
         schedule_data = workbook["data"] if workbook and grade_rates else {}
         people = {row["name"]: row for row in schedule_data.get("people", [])}
         owners = {row["name"]: row.get("owner") for row in schedule_data.get("tasks", [])}
-        result = self.llm.complete_structured(
-            system=system, user=prompt, schema=schema, tool_name="submit_impact", **llm_options,
+        impact_call_id = uuid4().hex
+        impact_started = time.perf_counter()
+        emit_progress(
+            "agent3_impact_llm_start",
+            "조회한 이력과 기준선을 바탕으로 작업 분류와 예상 공수를 산정하고 있어요. (규모에 따라 30~60초 정도 소요될 수 있음)",
+            icon_type="analysis",
+            status="running",
+            tool_call_id=impact_call_id,
         )
-        proposal = result.parsed
-        effort_rules = None if use_wbs else load_effort_rules()
-        proposal, shared_problems, shared_conflicts = _prepare_and_validate_shared_works(
-            proposal, is_graded=bool(grade_rates)
-        )
-        first_rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
-        first_assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
-        first_activity_problems = review_activities(proposal, kinds, evidence) if by_activity else []
-        first_wbs_ref_retry = use_wbs and not by_activity and _retryable_non_wbs_ref_error(proposal)
+        try:
+            result = self.llm.complete_structured(
+                system=system, user=prompt, schema=schema, tool_name="submit_impact", **llm_options,
+            )
+            proposal = result.parsed
+            effort_rules = None if use_wbs else load_effort_rules()
+            proposal, shared_problems, shared_conflicts = _prepare_and_validate_shared_works(
+                proposal, is_graded=bool(grade_rates)
+            )
+            first_rule_retry = effort_rules is not None and _retryable_rule_error(proposal, inp, effort_rules["rules"])
+            first_assumption_retry = any(e.status == "not_estimable" for e in proposal.estimates)
+            first_activity_problems = review_activities(proposal, kinds, evidence) if by_activity else []
+            first_wbs_ref_retry = use_wbs and not by_activity and _retryable_non_wbs_ref_error(proposal)
 
-        for attempt in range(MAX_VALIDATION_RETRIES):
-            if attempt == 0:
-                rule_retry, assumption_retry = first_rule_retry, first_assumption_retry
-                activity_problems, wbs_ref_retry = first_activity_problems, first_wbs_ref_retry
-            else:
-                # Non-shared retries remain single-attempt; only shared_work conflicts retry up to MAX_VALIDATION_RETRIES.
-                rule_retry = assumption_retry = wbs_ref_retry = False
-                activity_problems = []
-            all_problems = list(shared_problems) + list(activity_problems)
-            if not (rule_retry or assumption_retry or wbs_ref_retry or all_problems):
-                break
-            if all_problems and not assumption_retry:
-                retry_instruction = "이전 응답의 다음 검증 오류만 고쳐 전체 결과를 다시 제출하세요. 근거 없이 시간을 바꾸지 마세요."
-            elif wbs_ref_retry and not assumption_retry:
-                retry_instruction = (
-                    "이전 응답의 evidence_refs에 WBS 행 ID('wbs-...')가 아닌 값(예: scope_evidence의 문서 chunk UUID)이 포함되었습니다. "
-                    "evidence_refs에는 각 작업의 item_numbers에 대해 wbs_evidence.candidates에 제공된 'wbs-...' ID만 넣거나, "
-                    "관련 WBS 행이 없으면 빈 배열([])을 반환하세요."
-                )
-            else:
-                retry_instruction = (
-                    "미산정 항목의 범위와 WBS 근거를 다시 확인하세요. 작업을 구체적으로 나눌 수 있으면 "
-                    "가정과 추가 공수 범위를 함께 제안하세요. 정말 필요한 정보가 부족하면 미산정을 유지하세요."
-                    if use_wbs else
-                    "이전 응답에 미산정 항목 또는 중복·잘못된 공수 기준 ID가 있습니다. 제공된 rules의 키와 직군만 사용하고, "
-                    "세부 조건을 합리적으로 가정해 작업 유형별 임시 기준으로 산정할 수 있는지 다시 확인하세요. "
-                    "확인되지 않은 내용은 각 작업의 assumption에 명시하고 PM 확인 질문으로 남기세요. "
-                    "가정으로도 규모를 판단할 수 없거나 기준이 없으면 미산정을 유지하세요. 같은 기준은 하나의 작업 행으로 합치세요."
-                )
-                if wbs_ref_retry:
-                    retry_instruction += (
-                        " 또한 evidence_refs에는 scope_evidence의 UUID가 아니라 wbs_evidence.candidates의 'wbs-...' ID만 넣으세요."
+            for attempt in range(MAX_VALIDATION_RETRIES):
+                if attempt == 0:
+                    rule_retry, assumption_retry = first_rule_retry, first_assumption_retry
+                    activity_problems, wbs_ref_retry = first_activity_problems, first_wbs_ref_retry
+                else:
+                    # Non-shared retries remain single-attempt; only shared_work conflicts retry up to MAX_VALIDATION_RETRIES.
+                    rule_retry = assumption_retry = wbs_ref_retry = False
+                    activity_problems = []
+                all_problems = list(shared_problems) + list(activity_problems)
+                if not (rule_retry or assumption_retry or wbs_ref_retry or all_problems):
+                    break
+                if all_problems and not assumption_retry:
+                    retry_instruction = "이전 응답의 다음 검증 오류만 고쳐 전체 결과를 다시 제출하세요. 근거 없이 시간을 바꾸지 마세요."
+                elif wbs_ref_retry and not assumption_retry:
+                    retry_instruction = (
+                        "이전 응답의 evidence_refs에 WBS 행 ID('wbs-...')가 아닌 값(예: scope_evidence의 문서 chunk UUID)이 포함되었습니다. "
+                        "evidence_refs에는 각 작업의 item_numbers에 대해 wbs_evidence.candidates에 제공된 'wbs-...' ID만 넣거나, "
+                        "관련 WBS 행이 없으면 빈 배열([])을 반환하세요."
                     )
-            if all_problems:
-                retry_instruction += "\n- " + "\n- ".join(all_problems[:12])
-            if policy:
+                else:
+                    retry_instruction = (
+                        "미산정 항목의 범위와 WBS 근거를 다시 확인하세요. 작업을 구체적으로 나눌 수 있으면 "
+                        "가정과 추가 공수 범위를 함께 제안하세요. 정말 필요한 정보가 부족하면 미산정을 유지하세요."
+                        if use_wbs else
+                        "이전 응답에 미산정 항목 또는 중복·잘못된 공수 기준 ID가 있습니다. 제공된 rules의 키와 직군만 사용하고, "
+                        "세부 조건을 합리적으로 가정해 작업 유형별 임시 기준으로 산정할 수 있는지 다시 확인하세요. "
+                        "확인되지 않은 내용은 각 작업의 assumption에 명시하고 PM 확인 질문으로 남기세요. "
+                        "가정으로도 규모를 판단할 수 없거나 기준이 없으면 미산정을 유지하세요. 같은 기준은 하나의 작업 행으로 합치세요."
+                    )
+                    if wbs_ref_retry:
+                        retry_instruction += (
+                            " 또한 evidence_refs에는 scope_evidence의 UUID가 아니라 wbs_evidence.candidates의 'wbs-...' ID만 넣으세요."
+                        )
+                if all_problems:
+                    retry_instruction += "\n- " + "\n- ".join(all_problems[:12])
+                if policy:
+                    try:
+                        retry_instruction = policy.text(retry_instruction)
+                    except Exception:
+                        raise failure("agent3") from None
+                retry_call_id = uuid4().hex
+                retry_started = time.perf_counter()
+                emit_progress(
+                    "agent3_impact_llm_retry",
+                    "산정된 작업 내역과 WBS·활동 규칙의 정합성을 다시 검증하며 보완하고 있어요.",
+                    icon_type="compare",
+                    status="retrying",
+                    tool_call_id=retry_call_id,
+
+                )
                 try:
-                    retry_instruction = policy.text(retry_instruction)
-                except Exception:
-                    raise failure("agent3") from None
-            try:
-                corrected = self.llm.complete_structured(
-                    system=system, user=prompt + "\n" + retry_instruction,
-                    schema=schema, tool_name="submit_impact", **llm_options,
-                )
-                corrected.usage.input_tokens += result.usage.input_tokens
-                corrected.usage.output_tokens += result.usage.output_tokens
-                corrected.latency_ms += result.latency_ms
-                result = corrected
-                proposal, shared_problems, shared_conflicts = _prepare_and_validate_shared_works(
-                    corrected.parsed, is_graded=bool(grade_rates)
-                )
-            except AgentFailure:
-                break
+                    corrected = self.llm.complete_structured(
+                        system=system, user=prompt + "\n" + retry_instruction,
+                        schema=schema, tool_name="submit_impact", **llm_options,
+                    )
+                    corrected.usage.input_tokens += result.usage.input_tokens
+                    corrected.usage.output_tokens += result.usage.output_tokens
+                    corrected.latency_ms += result.latency_ms
+                    result = corrected
+                    proposal, shared_problems, shared_conflicts = _prepare_and_validate_shared_works(
+                        corrected.parsed, is_graded=bool(grade_rates)
+                    )
+                    emit_progress(
+                        "agent3_impact_llm_retry_done",
+                        "작업 내역과 기준 정합성 보완을 마쳤어요.",
+                        icon_type="compare",
+                        status="completed",
+                        tool_call_id=retry_call_id,
+                        duration_ms=round((time.perf_counter() - retry_started) * 1000),
+                    )
+                except AgentFailure:
+                    emit_progress(
+                        "agent3_impact_llm_retry_done",
+                        "보완 검증이 중단되어 직전 결과를 기준으로 이어갑니다.",
+                        icon_type="compare",
+                        status="completed",
+                        tool_call_id=retry_call_id,
+                        duration_ms=round((time.perf_counter() - retry_started) * 1000),
+                    )
+                    break
+        except BaseException:
+            emit_progress(
+                "agent3_impact_llm_error",
+                "작업 분류 및 예상 공수 산정 중 오류가 발생했어요.",
+                icon_type="analysis",
+                status="failed",
+                tool_call_id=impact_call_id,
+                duration_ms=round((time.perf_counter() - impact_started) * 1000),
+            )
+            raise
+        emit_progress(
+            "agent3_impact_llm_done",
+            "작업 분류와 예상 공수 초안 산정을 마쳤어요.",
+            icon_type="analysis",
+            status="completed",
+            tool_call_id=impact_call_id,
+            duration_ms=round((time.perf_counter() - impact_started) * 1000),
+        )
 
         if shared_problems:
             err = AgentFailure(AgentError(
@@ -308,7 +365,14 @@ class LlmAgent3:
             self._invalid("impact must cover every selected item exactly once")
         basis = [i.item_id for i in inp.constraints]
         try:
-            schedule = self.schedule_reader(inp.context.project_id, inp.context.baseline_as_of)
+            with progress_tool_call(
+                "get_schedule",
+                "계약 시작일·종료일과 변경 이력을 확인하고 있어요.",
+                icon_type="calculator",
+                done_message="계약 일정과 변경 이력 확인을 완료했어요.",
+                error_message="계약 일정을 확인하지 못했어요. 프로젝트 일정 정보와 연결 상태를 확인해 주세요.",
+            ):
+                schedule = self.schedule_reader(inp.context.project_id, inp.context.baseline_as_of)
             basis.append(f"get_schedule:{inp.context.project_id}@{inp.context.baseline_as_of}")
             if schedule.get("contract_end_ref"):
                 basis.append(schedule["contract_end_ref"])

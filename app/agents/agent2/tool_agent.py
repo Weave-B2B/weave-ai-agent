@@ -20,7 +20,10 @@ from app.agents.agent2.agent import DocType, Judgment, LlmAgent2, _LlmOut, _sear
 from app.agents.agent2.guards import find_exclusion_phrase
 from app.core.config import settings
 from app.agents.agent2.prompts import AGENT_SYSTEM, FINAL_SYSTEM, MULTI_ACTION_NOTE, READ_BATCH_NOTE
-from app.kb.loader import sections
+from app.kb.loader import documents, sections
+from app.orchestration.progress import (
+    current_progress_scope, emit_progress, format_doc_display_name, format_doc_type_label, progress_tool_call,
+)
 from app.tools.doc_review import compare_values, extract_values, find_same_items
 from app.tools.doc_tools import get_section, search_docs
 from app.tools.errors import ToolInputError
@@ -103,13 +106,33 @@ class ToolAgent2(LlmAgent2):
             return self._observation(shared, item_desc, index, read, history, steps_left)
 
         pushed_back = False
+        recheck = bool(current_progress_scope().get("recheck"))
         for n in range(self.max_steps):
-            if self.multi_action:
-                multi = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentSteps, "choose_next_actions", usage)
-                thought, calls = multi.thought, multi.actions[:self.max_actions]
-            else:
-                step = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentStep, "choose_next_action", usage)
-                thought, calls = step.thought, [step]
+            start_msg = (
+                "추가 근거와 기존 판단을 대조하며 다음 조사를 결정하고 있어요." if recheck
+                else ("항목 내용과 계약 문서 목록을 읽고 조사 계획을 세우고 있어요." if n == 0
+                      else "확인한 조항을 바탕으로 추가 조사 또는 범위 판정을 진행하고 있어요.")
+            )
+            with progress_tool_call(
+                "agent2_step",
+                start_msg,
+                icon_type="analysis",
+                event_prefix="llm",
+                done_message="확인한 근거와 다음 조사 항목을 정리했어요.",
+            ) as tr:
+                if self.multi_action:
+                    multi = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentSteps, "choose_next_actions", usage)
+                    thought, calls = multi.thought, multi.actions[:self.max_actions]
+                else:
+                    step = self._ask(self._system(AGENT_SYSTEM), observe(self.max_steps - n), AgentStep, "choose_next_action", usage)
+                    thought, calls = step.thought, [step]
+                if any(c.action == "submit_judgment" and c.judgment is not None for c in calls):
+                    tr["message"] = (
+                        "보강된 근거를 반영해 계약 범위를 최종 판정했어요." if recheck
+                        else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판정했어요."
+                    )
+                else:
+                    tr["message"] = "추가로 확인할 계약 근거 항목을 정했어요."
             for i, call in enumerate(calls):
                 if call.action == "submit_judgment" and call.judgment is not None:
                     if i > 0:                            # 앞 호출 결과를 보지 않고 낸 판단은 받지 않는다 (#149)
@@ -118,6 +141,12 @@ class ToolAgent2(LlmAgent2):
                     gaps = [] if pushed_back or n == self.max_steps - 1 else self._precheck(item, hints, seen, read, allowed, call.judgment)
                     if gaps:                             # 제출 전 점검 — 한 번만 되돌려 빠진 조사를 하게 한다
                         pushed_back = True
+                        emit_progress(
+                            "agent2_precheck_retry",
+                            "기존 범위 판단 결과를 추가 근거로 재검토하고 있어요." if recheck else "빠진 계약서·과업지시서·변경합의서 조항이 없는지 다시 확인하고 있어요.",
+                            icon_type="compare",
+                            status="retrying",
+                        )
                         history.append({"action": "submit_judgment", "result": {"rejected": "제출 전 확인 필요", "gaps": gaps}})
                         break
                     judgment = call.judgment
@@ -131,7 +160,14 @@ class ToolAgent2(LlmAgent2):
             if judgment is not None:
                 break
         if judgment is None:                             # 상한 도달 — 본 것만으로 판단을 강제한다
-            judgment = self._ask(self._system(FINAL_SYSTEM), observe(0), Judgment, "submit_judgment", usage)
+            with progress_tool_call(
+                "agent2_final_judge",
+                "보강된 근거를 반영해 계약 범위를 최종 판정하고 있어요." if recheck else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판단하고 있어요.",
+                icon_type="analysis",
+                event_prefix="llm",
+                done_message="보강된 근거를 반영해 계약 범위 판정을 마쳤어요." if recheck else "확인한 근거를 바탕으로 계약 범위 판정을 마쳤어요.",
+            ):
+                judgment = self._ask(self._system(FINAL_SYSTEM), observe(0), Judgment, "submit_judgment", usage)
         # 되돌림은 한 번뿐이라 그대로 다시 제출하거나 상한까지 미루면 점검을 피할 수 있다 — 최종 판단에서 항상 다시 확인한다
         judgment = self._hold_unchecked_out_of_scope(judgment, read, allowed)
 
@@ -149,24 +185,41 @@ class ToolAgent2(LlmAgent2):
             return {"error": "doc_id·section_id 필요"}
         if len(keys) > self.read_batch:
             return {"error": f"한 번에 최대 {self.read_batch}개 섹션까지 읽을 수 있다"}
+        recheck = bool(current_progress_scope().get("recheck"))
+        first_doc, first_sec = keys[0]
+        doc_label, doc_badge = format_doc_display_name(documents().get(first_doc), first_doc)
+        sec_heading = sections().get((first_doc, first_sec), {}).get("heading") or first_sec
+        start_msg = (
+            f"{doc_label}의 '{sec_heading}' 조항을 다시 대조하고 있어요."
+            if recheck
+            else f"{doc_label}의 '{sec_heading}' 조항 원문을 확인하고 있어요."
+        )
         out, notes, errors = [], [], []
-        for key in keys:
-            if key[0] not in allowed:                # 다른 프로젝트·기준선 밖 문서는 열어 주지 않는다
-                errors.append(f"{key[0]}는 이 기준선 문서가 아님")
-                continue
-            if key in read:
-                notes.append(f"{key[0]}:{key[1]} 이미 읽음")
-                continue
-            try:
-                s = get_section(*key)
-            except ToolInputError as e:
-                errors.append(str(e))
-                continue
-            self._see(seen, key)
-            meta = sections()[key]
-            read[key] = {"doc_id": key[0], "section_id": key[1], "doc_type": meta["doc_type"],
-                         "priority_rank": meta["priority_rank"], "heading": meta["heading"], "text": s["text"]}
-            out.append(read[key])
+        with progress_tool_call(
+            "get_section",
+            start_msg,
+            icon_type="document",
+            args_summary={"document_name": doc_badge, "section_name": sec_heading},
+            done_message=lambda r: f"{doc_label} 조항 {r.get('count', 1)}건 원문을 확인했어요.",
+        ) as tr:
+            for key in keys:
+                if key[0] not in allowed:                # 다른 프로젝트·기준선 밖 문서는 열어 주지 않는다
+                    errors.append(f"{key[0]}는 이 기준선 문서가 아님")
+                    continue
+                if key in read:
+                    notes.append(f"{key[0]}:{key[1]} 이미 읽음")
+                    continue
+                try:
+                    s = get_section(*key)
+                except ToolInputError as e:
+                    errors.append(str(e))
+                    continue
+                self._see(seen, key)
+                meta = sections()[key]
+                read[key] = {"doc_id": key[0], "section_id": key[1], "doc_type": meta["doc_type"],
+                             "priority_rank": meta["priority_rank"], "heading": meta["heading"], "text": s["text"]}
+                out.append(read[key])
+            tr["result_summary"] = {"count": len(out) or len(keys), "document_name": doc_badge, "section_name": sec_heading}
         if len(keys) == 1:                               # 기존과 같은 모양
             if errors:
                 return {"error": errors[0]}
@@ -186,8 +239,47 @@ class ToolAgent2(LlmAgent2):
             if step.action == "search_docs":
                 if not step.query:
                     return {"error": "query 필요"}
-                res = _searching(lambda: search_docs(step.query, baseline_id, top_k=5,
-                                                     filters={"doc_types": step.doc_types} if step.doc_types else None))
+                recheck = bool(current_progress_scope().get("recheck"))
+                target_doc_labels = list(dict.fromkeys(
+                    format_doc_type_label(dt) for dt in (step.doc_types or [])
+                ))
+                scope_doc_text = "·".join(target_doc_labels) if target_doc_labels else "계약 문서"
+                start_msg = (
+                    f"{scope_doc_text}에서 '{step.query}' 관련 근거를 추가로 검색하고 있어요."
+                    if recheck
+                    else f"{scope_doc_text}에서 '{step.query}'를 검색하고 있어요."
+                )
+                found_doc_labels: list[str] = []
+                with progress_tool_call(
+                    "search_docs",
+                    start_msg,
+                    icon_type="search",
+                    args_summary={
+                        "query": step.query,
+                        **({"document_name": scope_doc_text} if target_doc_labels else {}),
+                    },
+                    done_message=lambda r: (
+                        (
+                            f"{(r.get('document_name') or '계약 문서')}에서 추가 근거 {r.get('count', 0)}건을 발견했어요."
+                            if recheck
+                            else f"{(r.get('document_name') or '계약 문서')}에서 관련 조항 {r.get('count', 0)}건을 발견했어요."
+                        )
+                        if (r.get("count") or 0) > 0
+                        else (f"추가 검색에서 일치 조항이 없어 다른 조건으로 확인하고 있어요." if recheck else f"'{step.query}' 조건으로는 일치하는 조항이 없어 다른 키워드로 찾고 있어요.")
+                    ),
+                ) as tr:
+                    res = _searching(lambda: search_docs(step.query, baseline_id, top_k=5,
+                                                         filters={"doc_types": step.doc_types} if step.doc_types else None))
+                    all_docs = documents()
+                    found_doc_labels = list(dict.fromkeys(
+                        format_doc_display_name(all_docs.get(r["doc_id"]), r["doc_id"])[0]
+                        for r in res
+                    ))
+                    found_doc_text = "·".join(found_doc_labels[:2]) if found_doc_labels else scope_doc_text
+                    tr["result_summary"] = {
+                        "count": len(res),
+                        **({"document_name": found_doc_text} if found_doc_labels else {}),
+                    }
                 for r in res:
                     self._see(seen, (r["doc_id"], r["section_id"]))
                 return {"results": [{"doc_id": r["doc_id"], "section_id": r["section_id"],
@@ -196,7 +288,13 @@ class ToolAgent2(LlmAgent2):
                                      **({"read": True} if (r["doc_id"], r["section_id"]) in read
                                         else {"snippet": r["text"][:self.snippet_chars]})} for r in res]}
             if step.action == "compare_values":
-                return self._compare(step.refs, read)
+                with progress_tool_call(
+                    "compare_values",
+                    "계약서와 과업지시서·변경합의서 조항을 비교하고 있어요.",
+                    icon_type="compare",
+                    done_message="문서 간 조항과 조건 비교를 마쳤어요.",
+                ):
+                    return self._compare(step.refs, read)
             if step.action == "get_section" and step.section_refs:
                 return self._read_many(step.section_refs, allowed, seen, read)
             if not step.doc_id or not step.section_id:
@@ -206,7 +304,13 @@ class ToolAgent2(LlmAgent2):
             if step.action == "get_section":
                 return self._read_many([f"{step.doc_id}:{step.section_id}"], allowed, seen, read)
             if step.action == "find_same_items":
-                return self._find_same((step.doc_id, step.section_id), allowed, seen, read)
+                with progress_tool_call(
+                    "find_same_items",
+                    "다른 기준선 문서에서 같은 기능·조항을 비교 탐색하고 있어요.",
+                    icon_type="compare",
+                    done_message="유사 조항 탐색을 마쳤어요.",
+                ):
+                    return self._find_same((step.doc_id, step.section_id), allowed, seen, read)
             return {"error": "judgment 없이 submit_judgment"}
         except ToolInputError as e:                      # 잘못된 섹션 ID 등 — 에이전트가 고칠 수 있게 결과로 돌려준다
             return {"error": str(e)}
