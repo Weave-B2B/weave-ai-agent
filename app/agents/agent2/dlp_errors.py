@@ -16,7 +16,9 @@ MESSAGES = {
     "DLP_NER_RESPONSE": "NER 응답 상태 또는 형식 검증에 실패했습니다.",
     "DLP_NER_UNAVAILABLE": "NER 검사 실패입니다. 서비스 상태를 확인하세요.",
     "DLP_INPUT_LIMIT": "검사 대상 필드의 길이 제한을 확인하세요.",
-    "DLP_FINANCIAL_REVIEW": "금융 정보 또는 금액 표기 검토가 필요합니다.",
+    "DLP_FINANCIAL_REVIEW": "민감한 금융 정보 또는 금융 문서 검토가 필요합니다.",
+    "DLP_ACCOUNT_REVIEW": "계좌 식별 정보 검토가 필요합니다.",
+    "DLP_PRICE_REVIEW": "안전하게 가릴 수 없는 금액 표기가 있습니다.",
     "DLP_CONTACT_REVIEW": "연락처 또는 식별 정보의 마스킹 결과를 확인하세요.",
     "DLP_CONTENT_POLICY": "입력 보안 규칙에 따라 외부 전송이 보류됐습니다.",
     "DLP_INSPECTION": "전송 전 보호 복사본 검증에 실패했습니다.",
@@ -41,7 +43,11 @@ def inspection_error(exc):
         rule = str(exc)
         if rule == "INPUT_LIMIT":
             return Agent2Hold("DLP_INPUT_LIMIT")
-        if rule in {"ACCOUNT", "PRICE_REVIEW", "FINANCIAL_REVIEW"}:
+        if rule == "ACCOUNT":
+            return Agent2Hold("DLP_ACCOUNT_REVIEW")
+        if rule == "PRICE_REVIEW":
+            return Agent2Hold("DLP_PRICE_REVIEW")
+        if rule == "FINANCIAL_REVIEW":
             return Agent2Hold("DLP_FINANCIAL_REVIEW")
         if rule in {"RESIDUAL_REVIEW", "UNSTRUCTURED_CONTACT", "AMBIGUOUS_CONTACT", "CONTEXT_REQUIRED"}:
             return Agent2Hold("DLP_CONTACT_REVIEW")
