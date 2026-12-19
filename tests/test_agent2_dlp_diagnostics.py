@@ -1,0 +1,116 @@
+"""Offline reproduction of a pilot hold through the Run supervisor and diagnostic store."""
+import json
+import ssl
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from app.agents import outbound_text
+from app.agents.agent2 import agent
+from app.agents.base import AgentFailure
+from app.core.config import settings
+from app.integrations import mail_ner
+from app.llm.fake import FakeLlm
+from app.orchestration.failure_diagnostics import failure_diagnostic
+from test_run_supervisor import runtime, setup
+from test_agent3_agent import a3_payload
+
+PROJECT = str(uuid4())
+SECRET = "private-test@example.test"
+
+
+@pytest.fixture(autouse=True)
+def pilot(monkeypatch):
+    monkeypatch.setattr(settings, "dlp_agent2_enabled", True)
+    monkeypatch.setattr(settings, "dlp_pilot_sha256", "")
+    monkeypatch.setattr(settings, "dlp_agent2_projects", PROJECT)
+    monkeypatch.setattr(settings, "dlp_private_terms", json.dumps({PROJECT: []}))
+    monkeypatch.setattr(settings, "retrieval_mode", "lexical")
+    monkeypatch.setattr(outbound_text, "detect", lambda *a, **kw: [])
+
+
+@pytest.mark.parametrize("case,code", [
+    ("policy", "DLP_PROJECT_POLICY"), ("dict", "DLP_DICTIONARY"),
+    ("tls", "DLP_NER_TLS"), ("timeout", "DLP_NER_TIMEOUT"),
+    ("connect", "DLP_NER_CONNECTION"), ("response", "DLP_NER_RESPONSE"),
+    ("input", "DLP_INPUT_LIMIT"), ("risk", "DLP_FINANCIAL_REVIEW"),
+    ("unknown", "DLP_INSPECTION"), ("baseline", "DLP_BASELINE_SCOPE"),
+    ("doc", "DLP_DOCUMENT_SCOPE"), ("section", "DLP_SECTION_SCOPE"),
+    ("embed", "DLP_EMBEDDING_POLICY"),
+])
+def test_supervisor_records_safe_reason(setup, monkeypatch, case, code):
+    state, workers, _, _ = setup
+    assert runtime(setup).step("run-1")["action"] == "analyze_request"
+    model = FakeLlm([])
+    target = agent.LlmAgent2(model)
+    if case == "policy":
+        monkeypatch.setattr(settings, "dlp_agent2_projects", "")
+    if case == "dict":
+        monkeypatch.setattr(settings, "dlp_private_terms", "{")
+    if case in {"tls", "timeout", "connect", "response"}:
+        monkeypatch.setattr(outbound_text, "detect", mail_ner.detect)
+        def fail(*a, **kw):
+            raise {"tls": ssl.SSLError, "timeout": TimeoutError, "connect": OSError,
+                   "response": ValueError}[case](SECRET)
+        monkeypatch.setattr(ssl.SSLContext, "load_verify_locations", fail if case == "tls" else lambda *a, **kw: None)
+        monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", lambda *a, **kw: None)
+        monkeypatch.setattr(mail_ner.http.client, "HTTPSConnection", fail)
+    if case == "unknown":
+        def broken(*args, **kw):
+            raise RuntimeError(SECRET)
+        monkeypatch.setattr(outbound_text, "detect", broken)
+
+    def run(inp, focus=None):
+        if case in {"baseline", "doc", "section", "embed"}:
+            ctx = SimpleNamespace(project_id=PROJECT, baseline_id="B")
+            if case == "embed":
+                monkeypatch.setattr(settings, "retrieval_mode", "hybrid")
+                monkeypatch.setattr(settings, "dlp_embedding_enabled", False)
+            monkeypatch.setattr(agent, "baselines", lambda: {"B": {
+                "project_id": None if case == "baseline" else PROJECT, "document_ids": ["D"]}})
+            monkeypatch.setattr(agent, "documents", lambda: {} if case == "doc" else {"D": {"project_id": PROJECT}})
+            monkeypatch.setattr(agent, "sections", lambda: {("D", "S"): {"project_id": None}})
+            return target.run(SimpleNamespace(context=ctx))
+        text = {"input": "x"*6001, "risk": "계좌번호 123456789012"}.get(case, SECRET)
+        return target._ask("test", json.dumps({"text": text}, ensure_ascii=False),
+                           agent.SearchPlan, "plan_search", agent._Usage(PROJECT))
+
+    monkeypatch.setattr(workers.agent2, "run", run)
+    with pytest.raises(Exception) as caught:
+        runtime(setup).step("run-1")
+    result_id = [e["result_id"] for e in state.history("run-1") if e["event"] == "result_committed"][-1]
+    payload = state.get_result("run-1", result_id).result_payload
+    assert not model.calls and SECRET not in json.dumps(payload)
+    assert payload["error"]["code"] == code
+    assert code in payload["error"]["diagnostic"]["message"]
+    assert payload["meta"]["debug"]["masking"]["status"] == "HELD"
+    assert isinstance(caught.value, AgentFailure)
+    assert not caught.value.error.retryable
+
+
+def test_unknown_message_never_echoed():
+    assert SECRET not in json.dumps(failure_diagnostic(ValueError(SECRET)))
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_only_agent2_switch_changes_outbound_copy(monkeypatch, on):
+    monkeypatch.setattr(settings, "dlp_agent2_enabled", on)
+    monkeypatch.setattr(settings, "dlp_enabled", not on)
+    model = FakeLlm([{"queries": ["검색"], "doc_types": []}])
+    agent.LlmAgent2(model)._ask("test", json.dumps({"text": SECRET}), agent.SearchPlan,
+                                "submit_search_plan", agent._Usage(PROJECT))
+    assert len(model.calls) == 1
+    assert (SECRET not in model.calls[0]["user"]) == on
+    assert ("[EMAIL]" in model.calls[0]["user"]) == on
+
+
+def test_legacy_adapter_contract():
+    from app.agents.agent2.dlp_errors import Agent2Hold
+    from app.agents.agent2.orchestrator_adapter import Agent2OrchestratorAdapter
+
+    hold = Agent2Hold("DLP_NER_TIMEOUT")
+    legacy = Agent2OrchestratorAdapter._error("test", hold)
+    assert legacy.error.code == "UPSTREAM_NOT_READY"
+    assert "DLP_NER_TIMEOUT" not in legacy.error.message
+    assert SECRET not in json.dumps(failure_diagnostic(Agent2Hold(SECRET)))
