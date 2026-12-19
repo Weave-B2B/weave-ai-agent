@@ -53,3 +53,17 @@ def test_confirmation_reply_has_answer_section(tools, provisional):
     assert email["subject"] == EMAIL_SUBJECTS[CONFIRMATION]
     assert "1. 문의 내용 및 확인 결과" in email["body"] and "기존 계약 범위에 포함되지 않습니다" in email["body"]
     assert "예상 견적" not in email["body"]
+    # 고객이 읽을 수 없는 근거 ID는 넣지 않고, 범위 밖이면 변경 요청 안내를 붙인다
+    assert "확인 근거" not in email["body"]
+    assert "별도 변경 요청으로 검토와 견적을 안내드리겠습니다" in email["body"]
+    # 확인할 질문이 없으면 추가 확인 사항 섹션을 넣지 않는다 (픽스처에 고객 질문이 있으면 섹션 유지)
+    system = tools.draft_llm.calls[-1]["system"]
+    assert "느낌표는 쓰지 마세요" in system and "담당자님!" not in system
+    assert "아래라고 가리키지 말고" in system
+
+
+def test_reply_section_goes_before_closing_when_no_question_section():
+    from app.orchestration.reply_draft import _after_inquiry_result
+    body = "안녕하세요, 담당자님.\n\n1. 문의 내용 및 확인 결과\n- A\n  · 답변: 네\n\n감사합니다."
+    out = _after_inquiry_result(body, "회신 사항\n- B: 참석")
+    assert out.index("회신 사항") < out.index("감사합니다.") and out.index("답변: 네") < out.index("회신 사항")

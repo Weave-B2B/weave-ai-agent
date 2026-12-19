@@ -17,6 +17,21 @@ CUSTOMER_SECTION = "\n5. 고객 확인 및 협의 사항"
 INQUIRY_CUSTOMER_SECTION = "\n2. 추가 확인 사항"
 
 
+# 문의 답장의 확인 결과 섹션 제목 (추가 확인 사항이 없을 때 회신 사항을 이 섹션 뒤, 마무리 문장 앞에 넣는다)
+INQUIRY_RESULT_TITLES = ("1. 문의 내용 및 확인 결과", "1. 접수 내용 및 확인 결과")
+
+
+def _after_inquiry_result(body, section):
+    for title in INQUIRY_RESULT_TITLES:
+        start = body.find(title)
+        if start >= 0:
+            end = body.find("\n\n", start)
+            if end < 0:
+                return f"{body.rstrip()}\n\n{section}"
+            return body[:end] + f"\n\n{section}" + body[end:]
+    return None
+
+
 def reply_section(a1, coordination) -> tuple[list[str], list[str]]:
     """회신 사항 줄과 아직 PM 회신이 없는 항목 ID. '모름' 답은 회신으로 보지 않는다."""
     answers = {q.question_id: q.answer for q in coordination.questions
@@ -53,8 +68,10 @@ def compose_documents(documents: dict, a1, coordination) -> dict:
     if email:
         body = email["body"]
         anchor = next((a for a in (CUSTOMER_SECTION, INQUIRY_CUSTOMER_SECTION) if a in body), None)
-        email["body"] = (body.replace(anchor, f"\n{section}\n{anchor}", 1)
-                         if anchor else f"{body.rstrip()}\n\n{section}")
+        if anchor:
+            email["body"] = body.replace(anchor, f"\n{section}\n{anchor}", 1)
+        else:
+            email["body"] = _after_inquiry_result(body, section) or f"{body.rstrip()}\n\n{section}"
     elif reply_only(a1):
         email = result["email"] = {
             "result_id": f"reply-draft-{a1.context.case_id}", "status": "customer_unagreed_draft",
