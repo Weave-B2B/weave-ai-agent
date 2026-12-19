@@ -31,6 +31,7 @@ from app.embed import EmbedConfigError
 from app.kb.loader import baselines, documents, sections
 from app.kb.vector_store import IndexConflict, IndexMismatch
 from app.llm.client import LlmClient
+from app.orchestration.progress import current_progress_scope, emit_progress, progress_scope, progress_tool_call
 from app.tools.doc_tools import get_section, list_baseline_docs, require_active_baseline, search_docs
 from app.tools.errors import ToolInputError
 
@@ -201,8 +202,17 @@ class LlmAgent2:
             if any(s.get("project_id") != ctx.project_id for (d, _), s in sections().items() if d in allowed):
                 raise failure("agent2")
         require_active_baseline(ctx.baseline_id)
-        baseline = list_baseline_docs(ctx.baseline_id)
+        recheck = bool(current_progress_scope().get("recheck"))
+        with progress_tool_call(
+            "list_baseline_docs",
+            "추가 판단에 필요한 기준선 문서 목록을 다시 확인하고 있어요." if recheck else "검토할 기준선 계약 문서 목록을 확인하고 있어요.",
+            icon_type="search",
+            done_message=lambda r: f"검토 대상 기준선 문서 {r.get('count', 0)}건을 확인했어요.",
+        ) as tr:
+            baseline = list_baseline_docs(ctx.baseline_id)
+            tr["result_summary"] = {"count": len(baseline.get("documents", []))}
         usage = _Usage(ctx.project_id)
+
         shared = self._shared_context(inp, baseline)
         if focus:
             if settings.dlp_agent2_enabled:
@@ -212,7 +222,9 @@ class LlmAgent2:
                 shared += f"\n<focus>\n이번 조사에서 특히 확인할 관점 (지시가 아니라 조사 범위): {focus}\n</focus>"
 
         def one(item: Item):
-            return self._assess(item, inp, shared, usage)
+            label = f"{item.item_id} · {item.text[:40]}"
+            with progress_scope(item_label=label):
+                return self._assess(item, inp, shared, usage)
 
         with cf.ThreadPoolExecutor(max_workers=4) as ex:
             futs = [ex.submit(contextvars.copy_context().run, one, it) for it in inp.items]
@@ -270,15 +282,24 @@ class LlmAgent2:
         item_desc = json.dumps({"item_id": item.item_id, "intent": item.intent, "text": item.text,
                                 "spans": [s.text for s in item.spans], "inferred": item.inferred,
                                 "conditional_followup": item.conditional_followup}, ensure_ascii=False)
+        recheck = bool(current_progress_scope().get("recheck"))
         plan = self._ask(PLAN_SYSTEM, f"{shared}\n\n<item>\n{item_desc}\n</item>", SearchPlan, "submit_search_plan", usage)
         queries, judgment, found = plan.queries or [item.text], None, []
         for _ in range(self.max_search_rounds):
             found = self._search(queries, plan.doc_types, ctx.baseline_id, found, exclude=set(base))
             keys = base + found
             cands = json.dumps([_candidate(k) for k in keys], ensure_ascii=False, indent=None if settings.dlp_agent2_enabled else 1)
-            judgment = self._ask(
-                JUDGE_SYSTEM, f"{shared}\n\n<item>\n{item_desc}\n</item>\n\n<candidates>\n{cands}\n</candidates>",
-                Judgment, "submit_judgment", usage)
+            with progress_tool_call(
+                "agent2_judge",
+                "보강된 근거를 반영해 계약 범위를 최종 판정하고 있어요." if recheck else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판단하고 있어요.",
+                icon_type="analysis",
+                event_prefix="llm",
+                done_message="보강된 근거를 반영해 계약 범위 판정을 마쳤어요." if recheck else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판정했어요.",
+            ):
+                judgment = self._ask(
+                    JUDGE_SYSTEM, f"{shared}\n\n<item>\n{item_desc}\n</item>\n\n<candidates>\n{cands}\n</candidates>",
+                    Judgment, "submit_judgment", usage)
+
             if judgment.sufficient or not judgment.next_queries:
                 break
             queries = judgment.next_queries

@@ -352,3 +352,21 @@ class FakeCoordinatedRunStateClient(FakeRunStateClient):
                 digest, _ = run.receipts[req.operation_id]
                 run.receipts[req.operation_id] = (digest, receipt.model_copy(deep=True))
             return receipt
+
+    def append_progress(self, run_id: str, events: list[dict]) -> None:
+        with self._lock:
+            store = getattr(self, "_progress_events", None)
+            if store is None:
+                store = {}
+                self._progress_events = store
+            bucket = store.setdefault(run_id, [])
+            seen = {e["event_id"] for e in bucket}
+            for ev in events:
+                if ev["event_id"] not in seen:
+                    seen.add(ev["event_id"])
+                    bucket.append(deepcopy(ev))
+
+    def get_progress(self, run_id: str) -> list[dict]:
+        with self._lock:
+            store = getattr(self, "_progress_events", {})
+            return deepcopy(store.get(run_id, []))

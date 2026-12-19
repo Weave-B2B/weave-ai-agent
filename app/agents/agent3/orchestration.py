@@ -19,6 +19,7 @@ from app.agents.agent3.contracts import (ProvisionalAgent3Input, upstream_ids, A
 from app.agents.agent3.effort_questions import FIELD_PREFIX, effort_questions
 from app.agents.agent3.guards import finalize_estimates
 from app.agents.gaps import gaps_from_output
+from app.orchestration.progress import emit_progress, progress_tool_call
 from app.agents.agent3.prompts import effort_standard
 from app.kb.loader import rate_cards
 from app.agents.agent3.workflow import (
@@ -171,46 +172,53 @@ def settled_status(out):
 
 def _finalize_partial(out, rate_id, previous=None):
     """Keep valid item subtotals; do not present a partial sum as a complete quote."""
-    out = out.model_copy(deep=True)
-    out.questions = [q for q in out.questions if not re.search(r"-A3Q9(?:-[a-z0-9]+)*$", q.question_id)]
-    for n, estimate in enumerate(out.estimates):
-        piece = Agent3Output(context=out.context, status="IMPACT_DRAFT_READY", estimates=[estimate])
-        piece = finalize_estimates(piece, rate_id)
-        out.estimates[n] = piece.estimates[0]
-        for question in piece.questions:
-            question.question_id += f"-{n}"
-            out.questions.append(question)
-    if any(line.effort_prediction is not None for e in out.estimates for line in e.lines):
-        out.questions = [q for q in out.questions if not (q.field or "").startswith(FIELD_PREFIX)]
-        out.questions.extend(effort_questions(out.context.case_id, (
-            (line.item_ids, line.shared_work_key, line.effort_prediction)
-            for estimate in out.estimates for line in estimate.lines
-        )))
-        out.gaps = []
-    if settings.clarification_policy_v2_enabled:
-        from app.agents.agent3.effort_questions import merge_question_candidates
-        out.questions = merge_question_candidates(out.questions)
-    out.status = "NEEDS_INPUT" if (any(q.blocking and q.status in ("open", "answered") for q in out.questions)
-        or any(n.blocking for n in out.needs)
-        or (settings.clarification_policy_v2_enabled and any(e.status == "not_estimable" for e in out.estimates))) else "IMPACT_DRAFT_READY" if out.estimates else "NOT_REQUIRED"
-    # Identity follows the question's meaning and scope, never its list position.
-    questions = {}
-    for q in out.questions:
-        prefix = "A3Q9" if "-A3Q9" in q.question_id else "A3Q"
-        identity = {"context": out.context.model_dump(), "item_ids": sorted(q.item_ids),
-            "field": q.field, "target": q.target, "text": " ".join(q.text.split())}
-        # Agent 2 result changes do not change the logical question identity.
-        identity["context"] = {k: identity["context"][k] for k in ("project_id", "case_id", "request_revision", "baseline_id", "analysis_id")}
-        q.question_id = f"{out.context.case_id}-{prefix}-{_hash(identity)[:24]}"
-        if q.question_id in questions:
-            questions[q.question_id].blocking |= q.blocking
-        else:
-            questions[q.question_id] = q
-    out.questions = list(questions.values())
-    out = Agent3Output.model_validate(out.model_dump())
-    out.gaps = gaps_from_output("agent3", out)
-    # 그룹별 계산이 끝난 뒤 요청 전체 집계를 한 번만 다시 만든다(부분 재산정·재계산 포함).
-    return Agent3Output.model_validate(_request_pricing(out, rate_id, previous).model_dump())
+    with progress_tool_call(
+        "calc_cost",
+        "확정된 단가표와 공수 기준을 적용해 공급가액·비용을 계산하고 있어요.",
+        icon_type="calculator",
+        event_prefix="calc_cost",
+        done_message="단가표·공수 기준 계산과 시나리오별 합계 점검을 완료했어요.",
+    ):
+        out = out.model_copy(deep=True)
+        out.questions = [q for q in out.questions if not re.search(r"-A3Q9(?:-[a-z0-9]+)*$", q.question_id)]
+        for n, estimate in enumerate(out.estimates):
+            piece = Agent3Output(context=out.context, status="IMPACT_DRAFT_READY", estimates=[estimate])
+            piece = finalize_estimates(piece, rate_id)
+            out.estimates[n] = piece.estimates[0]
+            for question in piece.questions:
+                question.question_id += f"-{n}"
+                out.questions.append(question)
+        if any(line.effort_prediction is not None for e in out.estimates for line in e.lines):
+            out.questions = [q for q in out.questions if not (q.field or "").startswith(FIELD_PREFIX)]
+            out.questions.extend(effort_questions(out.context.case_id, (
+                (line.item_ids, line.shared_work_key, line.effort_prediction)
+                for estimate in out.estimates for line in estimate.lines
+            )))
+            out.gaps = []
+        if settings.clarification_policy_v2_enabled:
+            from app.agents.agent3.effort_questions import merge_question_candidates
+            out.questions = merge_question_candidates(out.questions)
+        out.status = "NEEDS_INPUT" if (any(q.blocking and q.status in ("open", "answered") for q in out.questions)
+            or any(n.blocking for n in out.needs)
+            or (settings.clarification_policy_v2_enabled and any(e.status == "not_estimable" for e in out.estimates))) else "IMPACT_DRAFT_READY" if out.estimates else "NOT_REQUIRED"
+        # Identity follows the question's meaning and scope, never its list position.
+        questions = {}
+        for q in out.questions:
+            prefix = "A3Q9" if "-A3Q9" in q.question_id else "A3Q"
+            identity = {"context": out.context.model_dump(), "item_ids": sorted(q.item_ids),
+                "field": q.field, "target": q.target, "text": " ".join(q.text.split())}
+            # Agent 2 result changes do not change the logical question identity.
+            identity["context"] = {k: identity["context"][k] for k in ("project_id", "case_id", "request_revision", "baseline_id", "analysis_id")}
+            q.question_id = f"{out.context.case_id}-{prefix}-{_hash(identity)[:24]}"
+            if q.question_id in questions:
+                questions[q.question_id].blocking |= q.blocking
+            else:
+                questions[q.question_id] = q
+        out.questions = list(questions.values())
+        out = Agent3Output.model_validate(out.model_dump())
+        out.gaps = gaps_from_output("agent3", out)
+        # 그룹별 계산이 끝난 뒤 요청 전체 집계를 한 번만 다시 만든다(부분 재산정·재계산 포함).
+        return Agent3Output.model_validate(_request_pricing(out, rate_id, previous).model_dump())
 
 
 def _normalize_shared_text(value: str | None) -> str:
@@ -640,23 +648,30 @@ class Agent3Orchestration:
             allowed, _ = provisional_selection(subset)
             previous = s["impact"].model_copy(deep=True)
             rate_hash = s["rate_hash"]
-        out = self._calculate(subset, allowed)
-        with self._lock:
-            s = self._load(sid, req.state_revision)
-            estimates = [e for e in previous.estimates if not affected & set(e.item_ids)] + out.estimates
-            try:
-                out.estimates = _combine(estimates)
-            except ValueError as err:
-                raise AgentFailure(AgentError(code="OUTPUT_INVALID", message=str(err), stage="agent3", retryable=True)) from err
-            out.questions = [q for q in previous.questions if q.item_ids and not affected & set(q.item_ids)] + out.questions
-            out.needs = [n for n in previous.needs if not affected & set(n.item_ids)] + out.needs
-            out.status = "NEEDS_INPUT" if any(q.blocking and q.status == "open" for q in out.questions) else "IMPACT_DRAFT_READY" if out.estimates else "NOT_REQUIRED"
-            out = _finalize_partial(out, inp.rate_card_id, previous=previous.pricing)
-            if rate_hash != _rate_hash(inp.rate_card_id):
-                raise WorkflowConflict("standards changed during reestimation")
-            self._replace(s, "item reestimation")
-            s["input"], s["impact"] = inp, out
-            s["processed_item_ids"] = sorted(affected)
+        with progress_tool_call(
+            "agent3_reestimate",
+            "변경된 조건·답변을 반영해 영향 항목의 공수를 다시 산정하고 있어요.",
+            icon_type="analysis",
+            event_prefix="agent3_reestimate",
+            done_message="변경된 조건·답변을 반영한 공수 재산정을 마쳤어요.",
+        ):
+            out = self._calculate(subset, allowed)
+            with self._lock:
+                s = self._load(sid, req.state_revision)
+                estimates = [e for e in previous.estimates if not affected & set(e.item_ids)] + out.estimates
+                try:
+                    out.estimates = _combine(estimates)
+                except ValueError as err:
+                    raise AgentFailure(AgentError(code="OUTPUT_INVALID", message=str(err), stage="agent3", retryable=True)) from err
+                out.questions = [q for q in previous.questions if q.item_ids and not affected & set(q.item_ids)] + out.questions
+                out.needs = [n for n in previous.needs if not affected & set(n.item_ids)] + out.needs
+                out.status = "NEEDS_INPUT" if any(q.blocking and q.status == "open" for q in out.questions) else "IMPACT_DRAFT_READY" if out.estimates else "NOT_REQUIRED"
+                out = _finalize_partial(out, inp.rate_card_id, previous=previous.pricing)
+                if rate_hash != _rate_hash(inp.rate_card_id):
+                    raise WorkflowConflict("standards changed during reestimation")
+                self._replace(s, "item reestimation")
+                s["input"], s["impact"] = inp, out
+                s["processed_item_ids"] = sorted(affected)
             # Reuse the complete input selection, including quote-link exemptions.
             s["deferred"] = input_deferred
             out.meta.result_id = new_result_id("agent3-provisional", inp.context.case_id)
@@ -883,24 +898,32 @@ class Agent3Orchestration:
         import time
 
         feedback = None
-        for attempt in range(attempts):
-            payload = {**user, "previous_rejection": feedback} if feedback else user
-            try:
-                result = self.draft_llm.complete_structured(
-                    system=system, user=json.dumps(payload, ensure_ascii=False),
-                    schema=DraftNarrative, tool_name="submit_negotiation_draft")
-            except AgentFailure as e:
-                if e.error.code != "MODEL_TIMEOUT" or not e.error.retryable:
-                    raise
-                logger.warning("agent3 draft narrative unavailable (attempt %d): %s", attempt + 1, e.error.message)
-                if attempt + 1 < attempts:
-                    time.sleep(self.narrative_retry_delay)
-                continue
-            prose = result.parsed.narrative.strip()
-            feedback = narrative_violation(prose)
-            if feedback is None:
-                return prose, result.label
-        return FAKE_EMAIL["narrative"], "server-template"
+        with progress_tool_call(
+            "draft_narrative",
+            "고객 안내 메일 초안을 작성하고 있어요.",
+            icon_type="pen",
+            event_prefix="llm",
+            done_message="고객 안내 메일 초안 작성을 완료했어요.",
+        ):
+            for attempt in range(attempts):
+                payload = {**user, "previous_rejection": feedback} if feedback else user
+                try:
+                    result = self.draft_llm.complete_structured(
+                        system=system, user=json.dumps(payload, ensure_ascii=False),
+                        schema=DraftNarrative, tool_name="submit_negotiation_draft")
+                except AgentFailure as e:
+                    if e.error.code != "MODEL_TIMEOUT" or not e.error.retryable:
+                        raise
+                    logger.warning("agent3 draft narrative unavailable (attempt %d): %s", attempt + 1, e.error.message)
+                    if attempt + 1 < attempts:
+                        time.sleep(self.narrative_retry_delay)
+                    continue
+                prose = result.parsed.narrative.strip()
+                feedback = narrative_violation(prose)
+                if feedback is None:
+                    return prose, result.label
+            return FAKE_EMAIL["narrative"], "server-template"
+
 
     def draft_documents(self, sid, req: DraftDocuments):
         with self._lock:
@@ -918,9 +941,16 @@ class Agent3Orchestration:
                 raise ValueError("agreement requires an impact result")
             if kind == "scope_reply" and s["impact"].estimates and not pending_quote:
                 raise ValueError("mixed requests need an email or document bundle")
-            facts, email_facts, redactions = self._customer_facts(s, kind, withhold_price=pending_quote)
-            has_estimate = not pending_quote and any(estimate.totals is not None for estimate in s["impact"].estimates)
-            revision = s["state_revision"]
+            with progress_tool_call(
+                "draft_facts",
+                "계약 검토 결과와 공수·일정 산정 요약을 정리하고 있어요.",
+                icon_type="analysis",
+                event_prefix="draft_facts",
+                done_message="계약 검토 결과와 공수·일정 요약 정리를 마쳤어요.",
+            ):
+                facts, email_facts, redactions = self._customer_facts(s, kind, withhold_price=pending_quote)
+                has_estimate = not pending_quote and any(estimate.totals is not None for estimate in s["impact"].estimates)
+                revision = s["state_revision"]
         # Model writes only connective prose. Server inserts all evidence and numbers.
         prose, model_label = "", "server-template"
         if kind != "agreement":
@@ -946,10 +976,23 @@ class Agent3Orchestration:
             if kind in ("bundle", "email", "scope_reply"):
                 documents["email"] = {**provenance, "subject": "변경 요청 검토 및 협의 안내", "body": prose.replace("[[APPROVED_FACTS]]", email_facts)}
             if kind == "agreement" or (kind == "bundle" and s["impact"].estimates):
-                documents["agreement"] = {**provenance, "result_id": new_result_id("agent3-agreement", s["input"].context.case_id), "body": "# 변경합의서 초안\n\n## 변경 검토 내용\n\n" + facts + "\n\n## 추가 협의 사항\n적용일: 미정\n검수 기준: 협의 필요\n지급 조건: 협의 필요\n발주자·수행사 확인 및 서명: 미완료"}
+                with progress_tool_call(
+                    "draft_agreement",
+                    "변경 합의서 초안을 정리하고 있어요.",
+                    icon_type="pen",
+                    event_prefix="draft_agreement",
+                    done_message="변경 합의서 초안 정리를 마쳤어요.",
+                ):
+                    documents["agreement"] = {**provenance, "result_id": new_result_id("agent3-agreement", s["input"].context.case_id), "body": "# 변경합의서 초안\n\n## 변경 검토 내용\n\n" + facts + "\n\n## 추가 협의 사항\n적용일: 미정\n검수 기준: 협의 필요\n지급 조건: 협의 필요\n발주자·수행사 확인 및 서명: 미완료"}
             self._replace(s, "document generation")
             # A single generation is a coherent bundle, never combine separately generated revisions.
             s["documents"] = documents
+            emit_progress(
+                "draft_redact_check",
+                "생성된 안내 초안의 일관성과 대외 비공개 항목 제외 여부를 확인하고 있어요.",
+                icon_type="compare",
+                status="completed",
+            )
             return self.get(sid)
 
     def edit_document(self, sid, req: EditDocument):

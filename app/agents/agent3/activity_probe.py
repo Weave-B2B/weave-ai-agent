@@ -16,6 +16,7 @@ from app.integrations.work_activity.activity_analytics import (
 )
 from app.integrations.work_activity.base import WorkActivityError, WorkActivityTools
 from app.integrations.work_activity.models import JiraIssue, WorkActivitySnapshot
+from app.orchestration.progress import progress_tool_call
 
 ProbeAction = Literal[
     "search_jira_issues",
@@ -191,19 +192,84 @@ class ActivityProbe:
     def _lookup(self, lookup, history: list[dict], partial_warnings: list[str]) -> None:
         """조회 하나를 실행해 history에 남긴다. 조사를 멈춰야 하는 오류(budget·단일 소스 연결 실패)는 다시 던진다."""
         args = lookup.model_dump(include=set(LOOKUP_ARGS), exclude_none=True)
-        try:
-            result = self._run_tool(lookup)
-        except WorkActivityError as err:
-            if err.code == "budget":
-                raise
-            if err.code == "unavailable":
-                # 단일 소스만 연결된 경우 즉시 사유와 함께 종료 (불필요한 재호출 방지)
-                if not (self.tools.source.jira_projects and self.tools.source.github_repos):
+        action = lookup.action
+        icon = "github" if action in (
+            "search_pull_requests", "get_pull_request", "list_pr_files",
+            "find_github_activity_by_issue", "find_related_feature_activity", "analyze_change_footprint",
+        ) else "jira"
+        q = getattr(lookup, "query", None) or ""
+        issue_key = getattr(lookup, "key", None) or ""
+        repo = getattr(lookup, "repo", None) or ""
+        pr_number = getattr(lookup, "pull_number", None)
+        args_summary = {
+            k: v for k, v in {
+                "query": q or None,
+                "issue_key": issue_key or None,
+                "repository": repo or None,
+                "pr_number": pr_number,
+            }.items() if v is not None
+        } or None
+
+        if action == "search_jira_issues":
+            start_msg = f"Jira에서 '{q}' 관련 작업을 검색하고 있어요." if q else "Jira에서 관련 작업을 검색하고 있어요."
+        elif action == "get_jira_issue":
+            start_msg = f"{issue_key}의 작업 상태와 담당자·투입 이력을 확인하고 있어요." if issue_key else "Jira 이슈 상세와 투입 이력을 확인하고 있어요."
+        elif action == "get_epic_progress":
+            start_msg = f"{issue_key} 에픽의 전체 작업 진행 상황을 확인하고 있어요." if issue_key else "에픽의 전체 작업 진행 상황을 확인하고 있어요."
+        elif action == "list_project_components":
+            start_msg = "Jira 프로젝트의 컴포넌트와 에픽 목록을 확인하고 있어요."
+        elif action == "search_pull_requests":
+            start_msg = f"GitHub에서 '{q}' 관련 PR을 검색하고 있어요." if q else "GitHub에서 관련 PR을 검색하고 있어요."
+        elif action == "get_pull_request":
+            start_msg = f"PR #{pr_number}의 변경 내용을 확인하고 있어요." if pr_number else "GitHub PR의 변경 내용을 확인하고 있어요."
+        elif action == "list_pr_files":
+            start_msg = f"PR #{pr_number}의 변경 파일과 병합 여부를 확인하고 있어요." if pr_number else "GitHub PR의 변경 파일과 병합 여부를 확인하고 있어요."
+        elif action == "find_github_activity_by_issue":
+            start_msg = f"{issue_key}와 연결된 PR 및 커밋 이력을 찾고 있어요." if issue_key else "이슈와 연결된 PR 및 커밋 이력을 찾고 있어요."
+        elif action == "find_related_feature_activity":
+            start_msg = "Jira 작업과 GitHub 변경 이력을 비교하고 있어요."
+        elif action == "analyze_change_footprint":
+            start_msg = f"'{repo}'의 코드 변경 이력을 확인하고 있어요." if repo else "관련 기능의 코드 변경 이력을 분석하고 있어요."
+        else:
+            start_msg = "작업 진행 이력을 조회하고 있어요."
+
+        def _done_msg(res_summary: dict) -> str:
+            cnt = res_summary.get("count")
+            if action == "search_jira_issues":
+                return f"Jira에서 관련 이슈 {cnt}건을 발견했어요." if (cnt or 0) > 0 else "관련 Jira 이슈를 찾지 못해 조건을 바꿔 확인하고 있어요."
+            if action == "search_pull_requests":
+                return f"관련 PR {cnt}건을 발견했어요." if (cnt or 0) > 0 else "관련 GitHub 작업 이력을 찾지 못했어요."
+            if action == "list_pr_files" and pr_number:
+                return f"PR #{pr_number}의 변경 파일 {cnt or 0}건을 확인했어요."
+            if action == "get_jira_issue" and issue_key:
+                return f"{issue_key}의 작업 상태와 투입 이력을 확인했어요."
+            return start_msg.replace("하고 있어요.", "을 완료했어요.")
+
+        with progress_tool_call(
+            action,
+            start_msg,
+            icon_type=icon,
+            args_summary=args_summary,
+            done_message=_done_msg,
+        ) as tr:
+            try:
+                result = self._run_tool(lookup)
+            except WorkActivityError as err:
+                if err.code == "budget":
                     raise
-                partial_warnings.append(err.message)
-                result = {"unavailable": err.message}
-            else:
-                result = {"error": err.message}
+                if err.code == "unavailable":
+                    # 단일 소스만 연결된 경우 즉시 사유와 함께 종료 (불필요한 재호출 방지)
+                    if not (self.tools.source.jira_projects and self.tools.source.github_repos):
+                        raise
+                    partial_warnings.append(err.message)
+                    result = {"unavailable": err.message}
+                else:
+                    result = {"error": err.message}
+            if isinstance(result, dict):
+                if "results" in result and isinstance(result["results"], list):
+                    tr["result_summary"] = {"count": len(result["results"])}
+                elif "files" in result and isinstance(result["files"], list):
+                    tr["result_summary"] = {"count": len(result["files"])}
         history.append({"action": lookup.action, "args": args, "result": result})
 
     def _finish(self, step) -> None:

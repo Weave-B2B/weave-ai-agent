@@ -24,6 +24,7 @@ from app.core.config import settings
 from app.orchestration.question_wording import PM_WRITING_GUIDANCE
 from app.agents.target_guard import required_target
 from app.orchestration.evidence import parse_basis_refs
+from app.orchestration.progress import emit_progress, progress_tool_call
 from app.orchestration.run_coordination import (
     Assumption, MAX_QUESTION_CHOICES, PMQuestion, UNKNOWN_ANSWERS, clean_choices,
 )
@@ -456,7 +457,19 @@ class Clarifier:
         doc_query = (plan.doc_query or "").strip() if plan else ""
         statuses = []
         try:
-            found = (self.search(doc_query or query) or []) if self.search and "docs" in sources else []
+            if self.search and "docs" in sources:
+                q_str = (doc_query or query).strip()
+                with progress_tool_call(
+                    "gate_search_docs",
+                    f"확인에 필요한 기준선 문서('{q_str[:40]}')를 추가 조회하고 있어요." if q_str else "확인에 필요한 기준선 문서를 추가 조회하고 있어요.",
+                    icon_type="search",
+                    args_summary={"query": q_str} if q_str else None,
+                    done_message=lambda r: f"확인용 기준선 후보 {r.get('count', 0)}건을 찾았어요.",
+                ) as tr:
+                    found = self.search(doc_query or query) or []
+                    tr["result_summary"] = {"count": len(found)}
+            else:
+                found = []
             statuses.append({"source": "contract", "status": "ok" if found else "empty" if self.search and "docs" in sources else "not_queried"})
         except Exception as exc:  # Legacy path keeps its existing fallback; Gate receives the failure status.
             found = []
@@ -465,7 +478,19 @@ class Clarifier:
                      "snippet": " ".join(str(r.get("text", "")).split())[:240]} for r in found[:3]]
         jira_query = (plan.jira_query or "").strip() if plan else ""
         try:
-            activity = self.activity.for_query(query, preferred=jira_query or None) if self.activity and "jira" in sources else []
+            if self.activity and "jira" in sources:
+                jq = (jira_query or query).strip()
+                with progress_tool_call(
+                    "gate_search_jira",
+                    f"확인에 필요한 Jira 이력('{jq[:40]}')을 추가 조회하고 있어요." if jq else "확인에 필요한 Jira 이력을 추가 조회하고 있어요.",
+                    icon_type="jira",
+                    args_summary={"query": jq} if jq else None,
+                    done_message=lambda r: f"확인용 Jira 후보 {r.get('count', 0)}건을 확인했어요.",
+                ) as tr:
+                    activity = self.activity.for_query(query, preferred=jira_query or None)
+                    tr["result_summary"] = {"count": len(activity or [])}
+            else:
+                activity = []
             statuses.append({"source": "activity", "status": "ok" if activity else "empty" if self.activity and "jira" in sources else "not_queried"})
         except Exception as exc:
             if not with_status:
@@ -488,9 +513,16 @@ class Clarifier:
             **({"previous_question": rechecks[g.key].text, "previous_answer": rechecks[g.key].answer}
                if g.key in rechecks else {})} for g in gaps]}
         try:
-            result = self.writer_llm.complete_structured(system=WRITER_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
-                                                  schema=ClarifierDraft, tool_name="write_pm_questions")
-            return {q.gap_id: q for q in result.parsed.questions}
+            with progress_tool_call(
+                "gate_writer",
+                "담당자에게 확인할 질문 문안과 선택지를 다듬고 있어요.",
+                icon_type="pen",
+                event_prefix="gate_writer",
+                done_message="확인 질문 문안과 선택지 정리를 마쳤어요.",
+            ):
+                result = self.writer_llm.complete_structured(system=WRITER_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
+                                                      schema=ClarifierDraft, tool_name="write_pm_questions")
+                return {q.gap_id: q for q in result.parsed.questions}
         except Exception:  # 모델 실패 시 에이전트 질문으로 대체한다
             return {}
 
@@ -501,9 +533,16 @@ class Clarifier:
             "gap_id": g.key, "items": [item_text.get(i, i) for i in g.item_ids], "missing": g.lead.missing,
             "impact": g.lead.impact} for g in gaps]}
         try:
-            result = self.search_llm.complete_structured(system=SEARCH_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
-                                                  schema=ClarifierSearchPlan, tool_name="plan_evidence_search")
-            return {p.gap_id: p for p in result.parsed.searches}
+            with progress_tool_call(
+                "gate_search_plan",
+                "확인 후보를 찾기 위해 추가 검색 계획을 세우고 있어요.",
+                icon_type="search",
+                event_prefix="gate_search_plan",
+                done_message="추가 근거 검색 계획을 정리했어요.",
+            ):
+                result = self.search_llm.complete_structured(system=SEARCH_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
+                                                      schema=ClarifierSearchPlan, tool_name="plan_evidence_search")
+                return {p.gap_id: p for p in result.parsed.searches}
         except Exception:
             return {}
 

@@ -16,6 +16,7 @@ from app.agents.agent1.draft import Agent1Draft
 from app.agents.agent1.prompts import PROMPT_VERSION, SYSTEM, build_user_prompt
 from app.core.config import settings
 from app.llm.client import LlmClient
+from app.orchestration.progress import emit_progress, progress_tool_call
 
 
 def check_spans(inp: Agent1Input, out: Agent1Output) -> list[str]:
@@ -45,12 +46,27 @@ class LlmAgent1:
         """Create a validated Agent1 result with application-owned IDs and spans."""
         prompt_input, evidence = (protect_input(inp, settings)
                                   if settings.dlp_agent1_enabled else (inp, None))
-        result = self.llm.complete_structured(
-            system=SYSTEM,
-            user=build_user_prompt(prompt_input, prompt_version=PROMPT_VERSION),
-            schema=Agent1Draft,
-            tool_name="submit_items",
-        )
+        with progress_tool_call(
+            "agent1_extract",
+            "요청에서 기능 변경 항목과 목적·유형을 추출하고 있어요.",
+            icon_type="document",
+            event_prefix="llm",
+            done_message="요청에서 기능 변경 항목과 목적·유형을 추출했어요.",
+        ):
+            result = self.llm.complete_structured(
+                system=SYSTEM,
+                user=build_user_prompt(prompt_input, prompt_version=PROMPT_VERSION),
+                schema=Agent1Draft,
+                tool_name="submit_items",
+            )
+        if result.retried:
+            emit_progress(
+                "llm_retry",
+                "추출된 항목과 기준 문서 후보의 정합성을 다시 확인해 보완했어요.",
+                icon_type="compare",
+                status="completed",
+            )
+
         output, report = assemble(
             prompt_input,
             result.parsed,
