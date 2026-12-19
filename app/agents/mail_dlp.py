@@ -82,7 +82,13 @@ _COUNT = re.compile(r"(?<![\d.,])\d+(?:천만|백만|십만|억|천|만)[ \t]*(?
 _SCHEDULE = re.compile(r"(?<![\d.,])(?:0?[1-9]|1[0-2])월(?:[ \t]*(?:0?[1-9]|[12]\d|3[01])일)?")
 
 
-def _price_marks(value, counters, *, analysis=False):
+# Only for a contract line with a monetary span already fully covered.
+_CONTRACT_REFERENCE = re.compile(
+    r"제[ \t]*[0-9]{1,3}[ \t]*(?:조|항|호)|(?<![\d.,-])(?:100|[0-9]{1,2})(?:\.[0-9]{1,2})?[ \t]*%"
+)
+
+
+def _price_marks(value, counters, *, analysis=False, contract=False):
     if analysis:
         # Ignore only well-formed calendar dates and durations in the price
         # detector. Other detectors still see the entire original string.
@@ -123,6 +129,8 @@ def _price_marks(value, counters, *, analysis=False):
         if "[PRICE]" in line or _MONEY_HINT.search(line):
             if "[PRICE]" in line:
                 line = _SCHEDULE.sub("", line)
+                if contract and analysis and marks and "[PRICE]" not in scan:
+                    line = _CONTRACT_REFERENCE.sub("", line)
             rest = _EFFORT.sub("", _PHONE.sub("", _EMAIL.sub("", line)))
             if re.search(r"\d|[일이삼사오육칠팔구십백천만억]+[ \t]*원", unicodedata.normalize("NFKC", rest)):
                 raise MailHold("PRICE_REVIEW")
@@ -220,7 +228,7 @@ def _request_context(body):
     return body
 
 
-def mask_mail(subject, body, terms, detect, max_chars, *, body_boundaries=None, analysis=False):
+def mask_mail(subject, body, terms, detect, max_chars, *, body_boundaries=None, analysis=False, contract=False):
     subject, body = _normalize(subject), _normalize(body)
     if len(subject) > 500 or len(body) > min(max_chars, 6000) or not body.strip():
         raise MailHold("INPUT_LIMIT")
@@ -242,7 +250,7 @@ def mask_mail(subject, body, terms, detect, max_chars, *, body_boundaries=None, 
             return value
         marks = [(*m.span(), kind) for pattern, kind in ((_EMAIL, "EMAIL"), (_PHONE, "PHONE"))
                  for m in pattern.finditer(value)]
-        marks.extend(_price_marks(value, counters, analysis=analysis))
+        marks.extend(_price_marks(value, counters, analysis=analysis, contract=contract))
         marks.extend((*match.span("address"), "ADDRESS") for match in _ADDRESS.finditer(value))
         # Cover the full affiliation and signature even if NER returns no spans.
         for pattern in (_NAMED_CONTACT, _SIGNATURE, _INTRO, _AFFILIATED_LINE):
