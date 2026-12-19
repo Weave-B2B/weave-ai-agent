@@ -11,7 +11,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 # poppler-utils: 문서 색인의 PDF 텍스트 추출(pdftotext)에 사용
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils \
+    && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng \
+    && tesseract --list-langs | grep -qx kor \
+    && tesseract --list-langs | grep -qx eng \
     && rm -rf /var/lib/apt/lists/*
 
 # 코드가 저장소 루트를 기준으로 app·schema·prototype 패키지와 data 폴더를 찾으므로 루트 구조를 그대로 둔다
@@ -26,7 +28,7 @@ COPY requirements.txt ./
 RUN pip install -r requirements.txt
 
 # PDF 파서 모델(레이아웃·표 구조)을 빌드 때 받아 둔다. docling은 DOCLING_ARTIFACTS_PATH에서 읽고 실행 중 내려받지 않는다.
-# OCR은 쓰지 않는다 (텍스트 층이 없는 쪽은 이미지 전사로 처리, app/indexing/pdf_r2.py)
+# 보호 대상의 이미지 전사는 로컬 Tesseract를 사용한다.
 ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models
 RUN docling-tools models download layout tableformer -o ${DOCLING_ARTIFACTS_PATH} \
     && chmod -R a+rX ${DOCLING_ARTIFACTS_PATH}
