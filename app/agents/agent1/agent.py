@@ -45,7 +45,7 @@ class LlmAgent1:
     def run(self, inp: Agent1Input) -> Agent1Output:
         """Create a validated Agent1 result with application-owned IDs and spans."""
         prompt_input, evidence = (protect_input(inp, settings)
-                                  if settings.dlp_agent1_enabled else (inp, None))
+                                  if settings.protects("agent1", inp.context.project_id) else (inp, None))
         with progress_tool_call(
             "agent1_extract",
             "요청에서 기능 변경 항목과 목적·유형을 추출하고 있어요.",

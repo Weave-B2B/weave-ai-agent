@@ -191,7 +191,7 @@ class LlmAgent2:
         if not ctx.baseline_id:
             raise ToolInputError("baseline_id 필수")
         if guard(ctx.project_id, "agent2"):
-            if settings.retrieval_mode != "lexical" and not settings.dlp_embedding_enabled:
+            if settings.retrieval_mode != "lexical" and not settings.protects("embedding", inp.context.project_id):
                 raise failure("agent2")
             baseline_scope = baselines().get(ctx.baseline_id) or {}
             if baseline_scope.get("project_id") != ctx.project_id:
@@ -215,7 +215,7 @@ class LlmAgent2:
 
         shared = self._shared_context(inp, baseline)
         if focus:
-            if settings.dlp_agent2_enabled:
+            if settings.protects("agent2", inp.context.project_id):
                 focus = json.dumps({"text": focus}, ensure_ascii=False)
                 shared += f"\n<focus>\n{focus}\n</focus>"
             else:
@@ -288,7 +288,7 @@ class LlmAgent2:
         for _ in range(self.max_search_rounds):
             found = self._search(queries, plan.doc_types, ctx.baseline_id, found, exclude=set(base))
             keys = base + found
-            cands = json.dumps([_candidate(k) for k in keys], ensure_ascii=False, indent=None if settings.dlp_agent2_enabled else 1)
+            cands = json.dumps([_candidate(k) for k in keys], ensure_ascii=False, indent=None if settings.protects("agent2", inp.context.project_id) else 1)
             with progress_tool_call(
                 "agent2_judge",
                 "보강된 근거를 반영해 계약 범위를 최종 판정하고 있어요." if recheck else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판단하고 있어요.",
@@ -412,7 +412,7 @@ class LlmAgent2:
             f"<baseline id=\"{inp.context.baseline_id}\" as_of=\"{inp.context.baseline_as_of}\">",
             json.dumps(docs, ensure_ascii=False), "</baseline>",
             "<request_message>", (json.dumps({"text": inp.message_text}, ensure_ascii=False)
-                                  if settings.dlp_agent2_enabled else inp.message_text), "</request_message>",
+                                  if settings.protects("agent2", inp.context.project_id) else inp.message_text), "</request_message>",
             "<constraints>", json.dumps([c.text for c in inp.constraints], ensure_ascii=False), "</constraints>",
             "<answers>", json.dumps([{"question_id": a.question_id, "answered_by": a.answered_by, "text": a.text}
                                      for a in inp.answers], ensure_ascii=False), "</answers>",

@@ -59,7 +59,7 @@ def _policy(project, objects):
             owners.add((company, owner))
         if len(owners) != 1 or owners.pop()[1] != project:
             raise ValueError
-        return Protection(project, "pdf")
+        return Protection(project, "pdf") if settings.protects("pdf", project) else None
     except Exception:
         raise HTTPException(422, "문서 프로젝트와 보호 정책을 확인하세요.") from None
 
