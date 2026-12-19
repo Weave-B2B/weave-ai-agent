@@ -26,13 +26,22 @@ def _unique(pairs):
     return data
 
 
+class DictionaryHold(MailHold):
+    """Keep the existing public mail reason, distinguish configuration internally."""
+
+
 def project_terms(project, settings, *, inherited=False, approved_projects=None):
     try:
         if not project or str(UUID(project)) != project:
             raise ValueError
         scope = settings.dlp_mail_projects if approved_projects is None else approved_projects
         approved = {str(UUID(p.strip())) for p in scope.split(",") if p.strip()}
-        if (not inherited and project not in approved) or len(settings.dlp_private_terms) > 131072:
+        if not inherited and project not in approved:
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        raise MailHold("PROJECT_POLICY_REQUIRED") from None
+    try:
+        if len(settings.dlp_private_terms) > 131072:
             raise ValueError
         policies = json.loads(settings.dlp_private_terms, object_pairs_hook=_unique)
         if not isinstance(policies, dict):
@@ -46,7 +55,7 @@ def project_terms(project, settings, *, inherited=False, approved_projects=None)
             raise ValueError
         return terms
     except (ValueError, KeyError, TypeError, RecursionError):
-        raise MailHold("PROJECT_POLICY_REQUIRED") from None
+        raise DictionaryHold("PROJECT_POLICY_REQUIRED") from None
 
 
 def classify_protected(inp, settings, *, transport=None):
