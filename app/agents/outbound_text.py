@@ -35,6 +35,8 @@ class Protection:
         self.aliases = {}
         self.prefix = "ref" + uuid4().hex[:12].translate(str.maketrans("0123456789", "ghijklmnop")) + "_"
         self.cache = {}
+        self.reference_aliases = {}
+        self.sent_sections = {}
 
     def text(self, text, *, evidence=False):
         if not text.strip():
@@ -60,6 +62,13 @@ class Protection:
             self.aliases[value] = f"{self.prefix}{len(self.aliases):x}".translate(str.maketrans("0123456789", "ghijklmnop"))
         return self.aliases[value]
 
+    def _quote_reference(self, match):
+        # Terminate aliases explicitly so truncating a longer token cannot
+        # accidentally cite another reference with a shorter alias.
+        alias = self.alias(match[2]) + "_"
+        self.reference_aliases[alias] = match[2]
+        return match[1] + alias
+
     def data(self, value, key="", *, evidence=False):
         if isinstance(value, dict):
             result = {}
@@ -82,6 +91,10 @@ class Protection:
                 evidence_field = section and (
                     k in {"text", "heading", "quote"} or (self.purpose == "agent2" and k == "snippet"))
                 result[safe_key] = self.data(v, k, evidence=evidence_field)
+            if section and self.purpose == "agent2" and isinstance(result.get("text"), str):
+                ids = (result["doc_id"], result["section_id"])
+                if all(isinstance(part, str) for part in ids) and self.prefix in result["text"]:
+                    self.sent_sections.setdefault(ids, set()).add(result["text"])
             return result
         if isinstance(value, list):
             return [self.data(v, key) for v in value]
@@ -97,6 +110,11 @@ class Protection:
         if key in {"refs", "section_refs", "feature_hints"}:
             return ":".join(self.alias(part) for part in value.split(":"))
         value = UUID_PATTERN.sub(lambda m: self.alias(m[0]), value)
+        if evidence and self.purpose == "agent2":
+            # A quote reference next to a price can hide the entire section.
+            # Alias only the explicit short reference, never an arbitrary number.
+            value = re.sub(r"(견적서[ \t]+)(Q-[0-9]{1,4})(?=$|[ \t\n)]|과|와|의|에|를|을)",
+                           self._quote_reference, value)
         return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value), evidence=evidence)
 
     def prompt(self, user):
@@ -131,12 +149,22 @@ class Protection:
             raise failure(self.purpose) from None
 
     def restore(self, parsed):
-        # Only structured reference fields may resolve to private identifiers.
+        # Generic identifiers can only be restored in structured fields.
         reverse = {v: k for k, v in self.aliases.items()}
 
         def resolve(value, key=""):
             if isinstance(value, dict):
-                return {k: resolve(v, k) for k, v in value.items()}
+                resolved = {k: resolve(v, k) for k, v in value.items()}
+                # Only reattach Q references from a verbatim citation of a sent
+                # section. Never expand generic identifiers or monetary tokens.
+                quote = value.get("quote")
+                if self.reference_aliases and isinstance(quote, str) and self.prefix in quote:
+                    ids = (value.get("doc_id"), value.get("section_id"))
+                    if quote and any(quote in text for text in self.sent_sections.get(ids, ())):
+                        resolved["quote"] = re.sub(
+                            self.prefix + r"[a-p]+_",
+                            lambda m: self.reference_aliases.get(m[0], m[0]), quote)
+                return resolved
             if isinstance(value, list):
                 return [resolve(v, key) for v in value]
             if isinstance(value, str) and key in ID_KEYS | {"refs", "section_refs", "key", "relevant_keys", "relevant_prs"}:
