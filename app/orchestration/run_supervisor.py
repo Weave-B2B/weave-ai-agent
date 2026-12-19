@@ -1077,7 +1077,9 @@ class RunSupervisorRuntime:
             answers=scope_answers(inp.answers, run.coordination.questions), a2_result=previous,
             a2_item_hashes=a2.input_item_hashes if a2 else {})
         local = SharedToolState(snap, inp, self.state.get_inputs(run.state.run_id).rate_card_id)
-        result = Agent2OrchestratorAdapter(local.port("agent2"), lambda _: self.agents.agent2).execute(
+        result = Agent2OrchestratorAdapter(
+            local.port("agent2"), lambda _: self.agents.agent2, propagate_dlp_hold=True
+        ).execute(
             inp.context.case_id, 0, uuid4().hex, choice.model_dump())
         if result.status == "error":
             raise InvalidStateTransition(result.error.message if result.error else "Agent 2 tool failed")
