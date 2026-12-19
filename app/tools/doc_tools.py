@@ -191,6 +191,20 @@ def search_docs(query: str, baseline_id: str, top_k: int = 5, filters: dict | No
                   else list(_query_vector(query, project if settings.dlp_embedding_enabled else None)))
         vec = [(sc, by_chunk[cid]) for cid, sc in store.search(vector, set(by_chunk), top_k=max(top_k * 4, 20))]
         if settings.retrieval_mode == "vector":
+            if protected:
+                # Masked dictionary terms collapse to the same embedding token.
+                # Re-rank only returned, authorized candidates, never the raw index.
+                from app.agents.outbound_text import Protection
+                folded_query = query.casefold()
+                terms = {t.casefold() for t in Protection(project, "embedding").terms
+                         if t.casefold() in folded_query}
+                if terms:
+                    def matches(hit):
+                        section = hit[1]
+                        text = (section["heading"] + " " + section["text"]).casefold()
+                        return sum(term in text for term in terms)
+
+                    vec.sort(key=matches, reverse=True)
             ranked = [(sc, s, "vector") for sc, s in vec]
         else:
             ranked = _rrf_fuse(lex, vec)
