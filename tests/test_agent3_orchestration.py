@@ -165,7 +165,10 @@ def test_in_scope_confirmation_can_generate_scope_reply_without_estimation(tools
     assert all(e.verified for e in saved.a2_result.assessments[0].evidence)
     assert result["needs"][0]["kind"] == "not_required"
     result = documents(tools, result, kind="scope_reply")
-    assert "기존 범위 내" in result["documents"]["email"]["body"]
+    # 범위 확인 문의만이면 협의 메일이 아니라 확인 결과 답장 (#231)
+    assert result["documents"]["email"]["subject"] == "문의하신 내용 확인 결과 안내"
+    assert "기존 계약 범위에 포함됩니다" in result["documents"]["email"]["body"] or "답변:" in result["documents"]["email"]["body"]
+    assert "예상 견적" not in result["documents"]["email"]["body"]
     assert "agreement" not in result["documents"]
     assert "0 MD" not in result["documents"]["email"]["body"]
     assert tools.review(result["session_id"], review(result))["phase"] == "FINAL_APPROVED"

@@ -42,7 +42,7 @@ def test_unknown_answer_is_not_a_reply_and_no_reply_items_keep_documents():
 def test_reply_only_request_gets_template_email_and_waits_for_agent3_otherwise():
     reply_only = _a1(_item(1, "schedule", "deadline"), _item(2, "inform", "constraint"))
     out = compose_documents({}, reply_only, _coord(C_1=("참석합니다", "provided")))
-    assert out["email"]["subject"] == "문의 사항 회신" and "- 항목 1: 참석합니다" in out["email"]["body"]
+    assert out["email"]["subject"] == "미팅 일정 회신" and "- 항목 1: 참석합니다" in out["email"]["body"]
     assert out["email"]["reply_missing_item_ids"] == []
     mixed = _a1(_item(1, "change_request"), _item(2, "schedule", "deadline"))
     assert compose_documents({}, mixed, _coord()) == {}  # Agent 3 초안을 기다린다
