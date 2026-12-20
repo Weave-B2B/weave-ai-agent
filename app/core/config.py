@@ -208,6 +208,7 @@ class Settings(BaseSettings):
     dlp_embedding_projects: str = ""
     dlp_pdf_enabled: bool = False
     dlp_pdf_projects: str = ""
+    dlp_mail_probe_enabled: bool = False  # Only the exact synthetic mail fixture.
     dlp_mail_projects: str = ""
     dlp_enabled: bool = True
     dlp_private_terms: str = "{}"
