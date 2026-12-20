@@ -281,7 +281,8 @@ class LlmAgent2:
                              **({"steps": usage.steps} if usage.steps else {}),
                              **({"judgments": usage.notes} if usage.notes else {})}),
         )
-        guarded = apply_guards(out)
+        requests = {item.item_id: item.text for item in inp.items} if protected else None
+        guarded = apply_guards(out, requests=requests) if protected else apply_guards(out)
         cited, kept = (sum(len(a.evidence) for a in o.assessments) for o in (out, guarded))
         guarded.meta.debug["quotes"] = {"cited": cited, "verified": kept}   # 인용 통과율 = verified / cited
         # 힌트로 넣은 후보와 그중 최종 근거로 남은 것 — 힌트 덕분에 맞힌 것인지 평가에서 구분한다
