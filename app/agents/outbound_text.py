@@ -97,10 +97,18 @@ class Protection:
     def data(self, value, key="", *, evidence=False, section_line=False, approved=False):
         if self.purpose == "agent2":
             from app.agents.agent2.financial_guard import check_cells, check_fields, check_hidden
-            if MONEY_KEY.search(key) or key in {"rate", "selling_rate", "internal_rate"}:
+            financial_key = MONEY_KEY.search(key) is not None or key in {
+                "rate", "selling_rate", "internal_rate"
+            }
+            if financial_key:
                 check_hidden(value)
             if isinstance(value, dict):
                 check_fields(value)
+                # A child key must not lose its parent's financial classification.
+                # No schema has been approved for monetary objects. Lists recurse
+                # with the original key and reach this same check per element.
+                if financial_key:
+                    raise MailHold("PRICE_REVIEW")
             elif isinstance(value, list):
                 check_cells(value)
         if isinstance(value, dict):
