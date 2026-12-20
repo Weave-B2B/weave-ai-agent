@@ -184,7 +184,7 @@ def test_supervisor_run_emits_structured_progress_events_end_to_end():
     assert "analyze_request" in stage_ids
     assert "supervisor_decision" in stage_ids
     assert "assess_scope" in stage_ids
-    assert any("Zipper 에이전트가" in ev["message"] for ev in events)
+    assert any("Ziper 에이전트가" in ev["message"] for ev in events)
 
     # decision_start / decision_done 및 agent1_target_guard는 동일한 tool_call_id로 닫혀야 한다
     decisions = [ev for ev in events if ev["stage_id"] == "supervisor_decision"]

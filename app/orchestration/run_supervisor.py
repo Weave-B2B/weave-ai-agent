@@ -855,7 +855,7 @@ class RunSupervisorRuntime:
         ):
             emit_progress(
                 "decision_start",
-                "Zipper 에이전트가 지금까지의 결과를 바탕으로 다음 작업을 판단중이에요.",
+                "Ziper 에이전트가 지금까지의 결과를 바탕으로 다음 작업을 판단중이에요.",
                 icon_type="analysis",
                 status="running",
                 tool_call_id=decision_call_id,
@@ -870,7 +870,7 @@ class RunSupervisorRuntime:
                 decision_fallback = True
                 emit_progress(
                     "decision_retry",
-                    "Zipper 에이전트가 다음 작업 조건을 다시 검증하며 판단중이에요.",
+                    "Ziper 에이전트가 다음 작업 조건을 다시 검증하며 판단중이에요.",
                     icon_type="analysis",
                     status="retrying",
                     tool_call_id=decision_call_id,
@@ -915,7 +915,7 @@ class RunSupervisorRuntime:
                     return {"status": "waiting", "reason": coord.hold_reason, "run": self._save(run, coord)}
             emit_progress(
                 "decision_done",
-                "Zipper 에이전트가 다음 실행 단계를 결정했어요.",
+                "Ziper 에이전트가 다음 실행 단계를 결정했어요.",
                 icon_type="analysis",
                 status="completed",
                 tool_call_id=decision_call_id,

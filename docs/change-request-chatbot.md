@@ -49,7 +49,7 @@ LangGraph Chat Workflow (app/agents/chat/workflow.py)
 
 ## 4. 전체 개발 로드맵 (Phase 1 ~ Phase 5)
 
-- **Phase 1**: Basic Conversational RAG 및 Zipper AI 답변 UX *(완료)*
+- **Phase 1**: Basic Conversational RAG 및 Ziper AI 답변 UX *(완료)*
 - **Phase 2-1**: Jira Tool Integration 및 Multi-source Agentic Workflow *(완료)*
 - **Phase 2-2**: GitHub Integration 및 공용 개발 활동 분석 Tool *(완료)*
 - **Phase 3**: Conversational Advanced RAG (Reranking, Ragas 평가) 및 통합 성능 평가 *(예정)*
@@ -62,5 +62,5 @@ LangGraph Chat Workflow (app/agents/chat/workflow.py)
 
 ### Phase 2-2: GitHub Integration 및 공용 개발 활동 분석 Tool
 - `weave-msa`: GitHub App User-to-Server OAuth(`GithubIntegrationController`), 복수 저장소 매핑(`project_github_repository_mapping`), AI 내부 조회 API(`InternalGithubIntegrationController`), `ChatService` GitHub 권한 마스킹.
-- `weave-ai-agent`: `BackendGithubSource`, `CompositeWorkActivitySource`, `activity_matching`, `effort_quality`, 공용 분석 Tool 8종(`activity_analytics`), Agent 3 `ActivityProbe`/Clarifier/Zipper AI `github` 소스 및 7종 시각화 연동.
+- `weave-ai-agent`: `BackendGithubSource`, `CompositeWorkActivitySource`, `activity_matching`, `effort_quality`, 공용 분석 Tool 8종(`activity_analytics`), Agent 3 `ActivityProbe`/Clarifier/Ziper AI `github` 소스 및 7종 시각화 연동.
 - `weave-frontend`: 설정 화면 GitHub 연결 및 복수 저장소 매핑 UI, `ChatEvidenceCard` GitHub 출처 카드, `ChatPresentationCards` 7종 시각화.
