@@ -38,22 +38,47 @@ class Protection:
         self.reference_aliases = {}
         self.sent_sections = {}
 
-    def text(self, text, *, evidence=False):
+    # Opt in on a fresh, single-call instance only. No logger or public field.
+    collect_financial_hint = False
+    financial_hint = None
+
+    def text(self, text, *, evidence=False, _slot="OTHER", approved=False):
         if not text.strip():
             return text
         contract = evidence and self.purpose == "agent2"
-        cache_key = (text, contract)
+        cache_key = (text, contract, approved)
         if cache_key not in self.cache:
             try:
-                safe = mask_mail("", text, self.terms, self.detect, 6000, analysis=True,
+                detector = self.detect
+                if self.purpose == "agent2":
+                    from app.agents.agent2.financial_guard import extra_span, verify_payment
+                    span = extra_span(text)
+                    if span:
+                        def detector(value):
+                            return [*self.detect(value), span]
+                safe = mask_mail("", text, self.terms, detector, 6000, analysis=True,
                                  contract=contract)["body"]
             except MailHold as exc:
+                if (self.purpose == "agent2" and self.collect_financial_hint is True
+                        and exc.args == ("FINANCIAL_REVIEW",)):
+                    try:
+                        from app.agents.agent2.financial_hint import describe
+                        self.financial_hint = describe(text, _slot, evidence, error=exc)
+                    except Exception:
+                        # A broken observer can never replace the original hold.
+                        self.financial_hint = ("OTHER", "UNKNOWN")
                 # Withhold the entire ambiguous financial field, including numbers.
                 # Never reuse this fallback for embedding a document or for risk errors.
+                if self.purpose == "agent2" and str(exc) == "PRICE_REVIEW":
+                    from app.agents.agent2.financial_guard import payment_label
+                    if payment_label(text):
+                        raise
                 if not evidence or self.purpose not in {"agent2", "agent3"} or str(exc) != "PRICE_REVIEW":
                     raise
                 hidden("PRIVATE")
                 return "[PRIVATE]"
+            if self.purpose == "agent2":
+                verify_payment(text, safe, span, approved=contract and approved)
             self.cache[cache_key] = safe
         return self.cache[cache_key]
 
@@ -69,13 +94,38 @@ class Protection:
         self.reference_aliases[alias] = match[2]
         return match[1] + alias
 
-    def data(self, value, key="", *, evidence=False):
+    def data(self, value, key="", *, evidence=False, section_line=False, approved=False):
+        if self.purpose == "agent2":
+            from app.agents.agent2.financial_guard import check_cells, check_fields, check_hidden
+            financial_key = MONEY_KEY.search(key) is not None or key in {
+                "rate", "selling_rate", "internal_rate"
+            }
+            if financial_key:
+                check_hidden(value)
+            if isinstance(value, dict):
+                check_fields(value)
+                # A child key must not lose its parent's financial classification.
+                # No schema has been approved for monetary objects. Lists recurse
+                # with the original key and reach this same check per element.
+                if financial_key:
+                    raise MailHold("PRICE_REVIEW")
+            elif isinstance(value, list):
+                check_cells(value)
         if isinstance(value, dict):
             result = {}
             section = "doc_id" in value and "section_id" in value
             comparison = (self.purpose == "agent2" and "kind" in value
                           and ("raw" in value or {"before", "after"} <= value.keys()))
             for k, v in value.items():
+                if self.purpose == "agent2":
+                    if comparison and k in {"raw", "before", "after"}:
+                        check_hidden(v)
+                        if value.get("kind") == "amount" and v is not None:
+                            if isinstance(v, str):
+                                self.text(v, evidence=True, _slot="comparison")
+                            hidden("AMOUNT")
+                            result[k] = "[PRIVATE]"
+                            continue
                 safe_key = k if re.fullmatch(r"[a-zA-Z_]{1,50}", k) else self.text(k)
                 if safe_key in result:
                     raise MailHold("KEY_COLLISION")
@@ -84,26 +134,36 @@ class Protection:
                 clipped = (section and self.purpose == "agent2" and k == "snippet"
                            and isinstance(v, str) and v.rstrip(" \t\n.,，")[-1:].isdigit())
                 if clipped or (comparison and k == "context" and isinstance(v, str)):
-                    self.text(v, evidence=True)
+                    self.text(v, evidence=True, _slot="clipped" if clipped else "comparison")
                     hidden("PRIVATE")
                     result[safe_key] = "[PRIVATE]"
                     continue
                 evidence_field = section and (
                     k in {"text", "heading", "quote"} or (self.purpose == "agent2" and k == "snippet"))
-                result[safe_key] = self.data(v, k, evidence=evidence_field)
+                complete = (section_line and section and k == "text"
+                            and all(isinstance(value.get(field), str) for field in ("doc_id", "section_id", "text"))
+                            and (value["doc_id"], value["section_id"], v) in self.approved_sections)
+                result[safe_key] = self.data(v, k, evidence=evidence_field, approved=complete)
             if section and self.purpose == "agent2" and isinstance(result.get("text"), str):
                 ids = (result["doc_id"], result["section_id"])
                 if all(isinstance(part, str) for part in ids) and self.prefix in result["text"]:
                     self.sent_sections.setdefault(ids, set()).add(result["text"])
             return result
         if isinstance(value, list):
-            return [self.data(v, key) for v in value]
+            if self.purpose == "agent2" and key in {"score", "priority_rank"}:
+                raise MailHold("PRICE_REVIEW")
+            return [self.data(v, key, section_line=section_line and isinstance(v, dict)) for v in value]
         if value is None or isinstance(value, bool):
             return value
         if MONEY_KEY.search(key) or key in {"rate", "selling_rate", "internal_rate"}:
             hidden("AMOUNT")
             return "[PRIVATE]"
         if not isinstance(value, str):
+            if self.purpose == "agent2" and not (
+                key == "priority_rank" and type(value) is int and 0 <= value <= 100
+                or key == "score" and 0 <= value <= 1
+            ):
+                raise MailHold("PRICE_REVIEW")
             return value
         if key in ID_KEYS | {"github_repos", "jira_projects", "key", "ref"} and value:
             return self.alias(value)
@@ -115,16 +175,22 @@ class Protection:
             # Alias only the explicit short reference, never an arbitrary number.
             value = re.sub(r"(견적서[ \t]+)(Q-[0-9]{1,4})(?=$|[ \t\n)]|과|와|의|에|를|을)",
                            self._quote_reference, value)
-        return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value), evidence=evidence)
+        return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value),
+                         evidence=evidence, _slot=key, approved=approved)
 
     def prompt(self, user):
+        self.financial_hint = None
         try:
             if self.purpose != "agent2":
                 return json.dumps(self.data(json.loads(user)), ensure_ascii=False)
             # Agent 2 embeds JSON blocks in a text prompt. Decode escaped newlines
             # before detection. Do not interpret customer text as prompt syntax.
+            from app.agents.agent2.financial_guard import strict_pairs
             result = []
-            for line in user.split("\n"):
+            for i, line in enumerate(user.split("\n")):
+                origins = getattr(self, "line_origins", ())
+                if self.collect_financial_hint is True:
+                    self.origin = origins[i] if i < len(origins) else "OTHER"
                 if line.startswith('<baseline id="'):
                     line = re.sub(r'(?<=id=")[^"]+', lambda m: self.alias(m[0]), line, count=1)
                 if re.fullmatch(r'<baseline id="ref[a-p]+_[a-p]+" as_of="(?:None|\d{4}-\d{2}-\d{2})">', line):
@@ -134,17 +200,30 @@ class Protection:
                     result.append(line)
                     continue
                 try:
-                    obj = json.loads(line)
+                    obj = json.loads(line, object_pairs_hook=strict_pairs)
                 except ValueError:
+                    if line.lstrip().startswith(("{", "[", '"')):
+                        raise MailHold("INVALID_STRUCTURE") from None
                     obj = None
                 if isinstance(obj, (list, dict)):
-                    result.append(json.dumps(self.data(obj), ensure_ascii=False))
+                    section_line = (isinstance(obj, list) and i < len(origins) and origins[i] == "SECTION")
+                    result.append(json.dumps(self.data(obj, section_line=section_line), ensure_ascii=False))
+                elif obj is not None:
+                    raise MailHold("INVALID_STRUCTURE")
                 else:
                     result.append(self.data(line))
             return "\n".join(result)
         except Exception as exc:
             if self.purpose == "agent2":
                 from app.agents.agent2.dlp_errors import inspection_error
+                if (self.collect_financial_hint is True and self.financial_hint is None
+                        and isinstance(exc, MailHold) and exc.args == ("FINANCIAL_REVIEW",)):
+                    # Structural guards can reject before Protection.text is called.
+                    try:
+                        from app.agents.agent2.financial_hint import tagged_rule
+                        self.financial_hint = ("OTHER", tagged_rule(exc) or "UNKNOWN")
+                    except Exception:
+                        self.financial_hint = ("OTHER", "UNKNOWN")
                 raise inspection_error(exc) from None
             raise failure(self.purpose) from None
 

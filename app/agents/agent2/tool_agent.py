@@ -16,6 +16,7 @@ from typing import Literal, Optional
 from pydantic import Field
 from schema.schemas import Agent2Input, Assessment, Item, Question
 
+from app.agents.agent2.hold_counts import Prompt
 from app.agents.agent2.agent import DocType, Judgment, LlmAgent2, _LlmOut, _searching, _Usage
 from app.agents.agent2.guards import find_exclusion_phrase
 from app.core.config import settings
@@ -153,6 +154,9 @@ class ToolAgent2(LlmAgent2):
                     history.append({"action": "submit_judgment"})
                     break
                 obs = self._run_tool(call, ctx.baseline_id, allowed, seen, read)
+                if call.action in {"search_docs", "find_same_items"} and settings.protects("agent2", usage.project):
+                    self._check_excerpts(obs, allowed, usage, "choose_next_actions" if self.multi_action
+                                         else "choose_next_action")
                 history.append({**({"thought": thought} if i == 0 else {}), "action": call.action,
                                 "args": call.model_dump(include={"query", "doc_types", "doc_id", "section_id", "section_refs"},
                                                         exclude_none=True),
@@ -233,6 +237,37 @@ class ToolAgent2(LlmAgent2):
         if errors:
             result["error"] = errors
         return result
+
+    @staticmethod
+    def _check_excerpts(obs, allowed, usage, tool):
+        """Inspect the local source before accepting a truncated tool result."""
+        from app.agents.agent2.dlp_errors import Agent2Hold, inspection_error
+        from app.agents.outbound_text import guard
+
+        policy = None
+        try:
+            for row in obs.get("results", []):
+                if "snippet" not in row:
+                    continue
+                key = row["doc_id"], row["section_id"]
+                source = sections().get(key)
+                if (key[0] not in allowed or not source
+                        or source.get("project_id") != usage.project
+                        or not source["text"].startswith(row["snippet"])):
+                    raise Agent2Hold("DLP_SECTION_SCOPE")
+                if source["text"] == row["snippet"]:
+                    continue  # The whole field goes through the normal prompt guard.
+                if policy is None:
+                    policy = guard(usage.project, "agent2")
+                    policy.collect_financial_hint = usage.diagnostics is not None
+                protected = policy.text(source["text"], evidence=True, _slot="clipped")
+                # A cut through a protected span could expose a partial token.
+                if protected != source["text"]:
+                    row["snippet"] = "[PRIVATE]"
+        except Exception as exc:
+            failure = exc if isinstance(exc, Agent2Hold) else inspection_error(exc)
+            usage.record_hold(tool, failure, policy, "SECTION")
+            raise failure from None
 
     def _run_tool(self, step: "AgentStep | ActionCall", baseline_id: str, allowed: set[str], seen: list, read: dict) -> dict:
         try:
@@ -461,4 +496,5 @@ class ToolAgent2(LlmAgent2):
         dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))
         head = [shared, "", "<item>", item_desc, "</item>", "", "<contract_sections>", dump(index), "</contract_sections>", ""]
         body = ["<read_sections>", dump(list(read.values())), "</read_sections>", "", "<history>", dump(history), "</history>"]
-        return "\n".join(head + body + [f"<steps_left>{steps_left}</steps_left>"])
+        return Prompt(head + body + [f"<steps_left>{steps_left}</steps_left>"],
+                      {3: "ITEM", 7: "SECTION", 11: "SECTION", 15: "HISTORY"})

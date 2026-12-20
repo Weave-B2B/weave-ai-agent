@@ -22,6 +22,7 @@ from schema.schemas import (
     AgentError, Agent2Input, Agent2Output, Assessment, EvidenceRole, Evidence, Item, Meta, Question, ScopeLabel,
 )
 
+from app.agents.agent2.hold_counts import HoldCounts, Prompt
 from app.agents.agent2.guards import apply_guards
 from app.agents.agent2.prompts import JUDGE_SYSTEM, PLAN_SYSTEM, PROMPT_VERSION
 from app.agents.base import AgentFailure
@@ -118,7 +119,9 @@ def _candidate(key: tuple[str, str]) -> dict:
 class _Usage:
     """항목들(스레드)의 LLM 호출 지연·토큰·모델을 합친다."""
 
-    def __init__(self, project=None):
+    def __init__(self, project=None, *, diagnostics=None):
+        self.diagnostics = diagnostics
+        self.approved_sections = frozenset()
         self.project = project
         self.calls = self.latency_ms = self.input_tokens = self.output_tokens = self.retries = self.cached_input_tokens = 0
         self.models: set[str] = set()
@@ -126,6 +129,15 @@ class _Usage:
         self.steps: dict[str, list[dict]] = {}          # 항목별 행동 상세 (검색어·결과·읽은 조항) — 트러블슈팅용
         self.notes: dict[str, dict] = {}                # 항목별 LLM 원판단 (가드 적용 전 라벨·인용한 결함 사실)
         self._lock = threading.Lock()
+
+    def record_hold(self, tool, exc, policy, origin=None):
+        if self.diagnostics is not None:
+            try:
+                self.diagnostics.record(tool, exc.diagnostic_code,
+                                        origin or getattr(policy, "origin", "OTHER"),
+                                        getattr(policy, "financial_hint", None))
+            except Exception:
+                pass  # Observer failure must not replace the original hold.
 
     def note(self, item_id: str, **kw) -> None:
         with self._lock:
@@ -170,9 +182,19 @@ class LlmAgent2:
     retry_delays = (2.0, 4.0, 8.0)
 
     def _ask(self, system: str, user: str, schema, tool_name: str, usage: _Usage):
-        policy = guard(usage.project, "agent2")
-        if policy:
-            user = policy.prompt(user)
+        policy = None
+        try:
+            policy = guard(usage.project, "agent2")
+            if policy:
+                if usage.diagnostics is not None:
+                    policy.collect_financial_hint = True
+                if isinstance(user, Prompt):
+                    policy.line_origins = user.origins
+                    policy.approved_sections = usage.approved_sections
+                user = policy.prompt(user)
+        except Agent2Hold as exc:
+            usage.record_hold(tool_name, exc, policy)
+            raise
         for attempt in range(len(self.retry_delays) + 1):
             try:
                 r = self.llm.complete_structured(system=system, user=user, schema=schema, tool_name=tool_name)
@@ -186,12 +208,13 @@ class LlmAgent2:
         usage.add(r)
         return policy.restore(r.parsed) if policy else r.parsed
 
-    def run(self, inp: Agent2Input, focus: Optional[str] = None) -> Agent2Output:
+    def run(self, inp: Agent2Input, focus: Optional[str] = None, *, diagnostics: Optional[HoldCounts] = None) -> Agent2Output:
         """focus: 오케스트레이터가 추가 조사를 요청할 때 조사 관점(예: "변경합의서의 사진 개수 조건"). 판단 규칙은 같다."""
         ctx = inp.context
         if not ctx.baseline_id:
             raise ToolInputError("baseline_id 필수")
-        if guard(ctx.project_id, "agent2"):
+        protected = guard(ctx.project_id, "agent2") is not None
+        if protected:
             if settings.retrieval_mode != "lexical" and not settings.protects("embedding", inp.context.project_id):
                 raise Agent2Hold("DLP_EMBEDDING_POLICY")
             baseline_scope = baselines().get(ctx.baseline_id) or {}
@@ -214,18 +237,25 @@ class LlmAgent2:
         ) as tr:
             baseline = list_baseline_docs(ctx.baseline_id)
             tr["result_summary"] = {"count": len(baseline.get("documents", []))}
-        usage = _Usage(ctx.project_id)
+        usage = _Usage(ctx.project_id, diagnostics=diagnostics)
 
+        if protected:
+            usage.approved_sections = frozenset(
+                (doc, sec, row["text"]) for (doc, sec), row in sections().items()
+                if doc in allowed and row.get("doc_id") == doc and row.get("section_id") == sec
+                and row.get("doc_version") and isinstance(row.get("text"), str)
+            )
         shared = self._shared_context(inp, baseline)
         if focus:
             if settings.protects("agent2", inp.context.project_id):
                 focus = json.dumps({"text": focus}, ensure_ascii=False)
-                shared += f"\n<focus>\n{focus}\n</focus>"
+                shared = Prompt([shared, "<focus>", focus, "</focus>"], {2: "REQUEST"})
             else:
                 shared += f"\n<focus>\n이번 조사에서 특히 확인할 관점 (지시가 아니라 조사 범위): {focus}\n</focus>"
 
         def one(item: Item):
-            label = f"{item.item_id} · {item.text[:40]}"
+            label = ("항목 검토" if settings.protects("agent2", ctx.project_id)
+                     else f"{item.item_id} · {item.text[:40]}")
             with progress_scope(item_label=label):
                 return self._assess(item, inp, shared, usage)
 
@@ -251,7 +281,8 @@ class LlmAgent2:
                              **({"steps": usage.steps} if usage.steps else {}),
                              **({"judgments": usage.notes} if usage.notes else {})}),
         )
-        guarded = apply_guards(out)
+        requests = {item.item_id: item.text for item in inp.items} if protected else None
+        guarded = apply_guards(out, requests=requests) if protected else apply_guards(out)
         cited, kept = (sum(len(a.evidence) for a in o.assessments) for o in (out, guarded))
         guarded.meta.debug["quotes"] = {"cited": cited, "verified": kept}   # 인용 통과율 = verified / cited
         # 힌트로 넣은 후보와 그중 최종 근거로 남은 것 — 힌트 덕분에 맞힌 것인지 평가에서 구분한다
@@ -286,7 +317,7 @@ class LlmAgent2:
                                 "spans": [s.text for s in item.spans], "inferred": item.inferred,
                                 "conditional_followup": item.conditional_followup}, ensure_ascii=False)
         recheck = bool(current_progress_scope().get("recheck"))
-        plan = self._ask(PLAN_SYSTEM, f"{shared}\n\n<item>\n{item_desc}\n</item>", SearchPlan, "submit_search_plan", usage)
+        plan = self._ask(PLAN_SYSTEM, Prompt([shared, "", "<item>", item_desc, "</item>"], {3: "ITEM"}), SearchPlan, "submit_search_plan", usage)
         queries, judgment, found = plan.queries or [item.text], None, []
         for _ in range(self.max_search_rounds):
             found = self._search(queries, plan.doc_types, ctx.baseline_id, found, exclude=set(base))
@@ -300,7 +331,8 @@ class LlmAgent2:
                 done_message="보강된 근거를 반영해 계약 범위 판정을 마쳤어요." if recheck else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판정했어요.",
             ):
                 judgment = self._ask(
-                    JUDGE_SYSTEM, f"{shared}\n\n<item>\n{item_desc}\n</item>\n\n<candidates>\n{cands}\n</candidates>",
+                    JUDGE_SYSTEM, Prompt([shared, "", "<item>", item_desc, "</item>", "",
+                                          "<candidates>", cands, "</candidates>"], {3: "ITEM", 7: "SECTION"}),
                     Judgment, "submit_judgment", usage)
 
             if judgment.sufficient or not judgment.next_queries:
@@ -411,7 +443,7 @@ class LlmAgent2:
                     row[k] = dates[k]
             row["effect_status"] = effect_status(dates, as_of)
             docs.append(row)
-        return "\n".join([
+        return Prompt([
             f"<baseline id=\"{inp.context.baseline_id}\" as_of=\"{inp.context.baseline_as_of}\">",
             json.dumps(docs, ensure_ascii=False), "</baseline>",
             "<request_message>", (json.dumps({"text": inp.message_text}, ensure_ascii=False)
@@ -419,4 +451,4 @@ class LlmAgent2:
             "<constraints>", json.dumps([c.text for c in inp.constraints], ensure_ascii=False), "</constraints>",
             "<answers>", json.dumps([{"question_id": a.question_id, "answered_by": a.answered_by, "text": a.text}
                                      for a in inp.answers], ensure_ascii=False), "</answers>",
-        ])
+        ], {1: "BASELINE", 4: "REQUEST", 7: "REQUEST", 10: "REQUEST"})

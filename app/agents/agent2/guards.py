@@ -1,6 +1,7 @@
 """② 가드 규칙 (코드가 정하는 것): 인용 검증, 기준선 밖 근거 제거, 근거 없음 → unclear 강제."""
 from schema.schemas import Agent2Output
 
+from app.agents.agent2.quote_context import consistent
 from app.kb.loader import baselines, documents
 from app.orchestration.progress import current_progress_scope, progress_tool_call
 from app.tools.doc_tools import verify_quote
@@ -28,7 +29,7 @@ def _valid_change_order(ref: str | None, kept: list[dict], allowed: set[str]) ->
             and any(ev["doc_id"] == ref for ev in kept))
 
 
-def apply_guards(out: Agent2Output) -> Agent2Output:
+def apply_guards(out: Agent2Output, *, requests: dict[str, str] | None = None) -> Agent2Output:
     """verify_quote로 Evidence.verified를 채우고, 검증 실패·기준선 밖 근거는 버린다.
     근거가 남지 않은 판단은 unclear로 내리고 이유를 missing_info에 적는다. (공통기준 7장 3·7항)"""
     ctx = out.context
@@ -48,6 +49,9 @@ def apply_guards(out: Agent2Output) -> Agent2Output:
             for ev in a["evidence"]:
                 in_baseline = ev["doc_id"] in allowed and documents().get(ev["doc_id"], {}).get("project_id") == ctx.project_id
                 ok = in_baseline and verify_quote(ev["quote"], ev["doc_id"], ev["section_id"])["verified"]
+                if ok and requests is not None:
+                    ok = (bl.get("project_id") == ctx.project_id
+                          and consistent(ev, ctx.project_id, requests.get(a["item_id"], ""), a["label"]))
                 if ok:
                     verified_total += 1
                 (kept if ok else dropped).append({**ev, "verified": True} if ok else ev)
