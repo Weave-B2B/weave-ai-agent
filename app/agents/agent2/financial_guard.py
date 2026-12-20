@@ -20,6 +20,13 @@ def compact(text):
     return unicodedata.normalize("NFKC", "".join(text.split())).casefold()
 
 
+def _financial_hold(reason):
+    # Only constant internal tags. Keep MailHold type, args and public mapping.
+    error = MailHold("FINANCIAL_REVIEW")
+    error._a2_rule = reason
+    return error
+
+
 def check_spacing(text):
     folded = unicodedata.normalize("NFKC", text)
     dense = compact(text)
@@ -27,9 +34,9 @@ def check_spacing(text):
     # whitespace, but never join arbitrary text from different documents.
     for term in _SENSITIVE:
         if term in dense and (term not in folded or term in {"내부단가", "인력별단가"}):
-            raise MailHold("FINANCIAL_REVIEW")
+            raise _financial_hold("COMPACT_MATCH")
     if any(word in dense for word in _ENGLISH):
-        raise MailHold("FINANCIAL_REVIEW")
+        raise _financial_hold("COMPACT_MATCH")
     if re.search(r"(?:계좌|입금처)[:=]?(?:[가-힣]{2,9})?[0-9.-]{6,}", dense):
         raise MailHold("ACCOUNT")
 
@@ -101,14 +108,19 @@ def check_cells(values):
         for term in _SENSITIVE:
             if any(fragments.endswith(term[:i]) and cell.startswith(term[i:])
                    for i in range(1, len(term))):
-                raise MailHold("FINANCIAL_REVIEW")
+                raise _financial_hold("CELL_JOIN")
         fragments = (fragments + cell)[-8:]
 
 
 def check_hidden(value):
     """A structured price key must not downgrade mixed high-risk content."""
     if isinstance(value, str):
-        extra_span(value)
+        try:
+            extra_span(value)
+        except MailHold as exc:
+            if exc.args == ("FINANCIAL_REVIEW",) and not hasattr(exc, "_a2_rule"):
+                exc._a2_rule = "HIDDEN_VALUE"
+            raise
     elif isinstance(value, list):
         check_cells(value)
         for part in value:

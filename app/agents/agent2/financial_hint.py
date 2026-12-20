@@ -5,7 +5,14 @@ import unicodedata
 from app.agents import mail_dlp
 
 
-def describe(text, slot, evidence):
+def tagged_rule(error):
+    value = getattr(error, "_a2_rule", None)
+    if type(value) is str and value in {"COMPACT_MATCH", "CELL_JOIN", "HIDDEN_VALUE"}:
+        return value
+    return None
+
+
+def describe(text, slot, evidence, *, error=None):
     # These are untrusted field shapes, never document provenance.
     shape = "OTHER"
     if evidence is True:
@@ -16,6 +23,9 @@ def describe(text, slot, evidence):
         }.get(slot, "OTHER")
     elif slot == "text":
         shape = "TEXT"
+    tag = tagged_rule(error)
+    if tag:
+        return shape, tag
     normalized = unicodedata.normalize("NFKC", mail_dlp._normalize(text))
     if mail_dlp._FINANCIAL_DOC.search(normalized):
         return shape, "DOCUMENT"
@@ -45,6 +55,14 @@ def describe(text, slot, evidence):
             found.add("PAYMENT")
         else:
             found.add("UNKNOWN")
+    # A lexical overlap does not prove it was the only risk in this field.
+    # Observe another detector only after the existing decision to hold.
+    if found in ({"JOIN_OVERLAP"}, {"GUIDE_OVERLAP"}):
+        from app.agents.agent2.financial_guard import check_spacing
+        try:
+            check_spacing(text)
+        except mail_dlp.MailHold:
+            return shape, "MULTIPLE"
     if len(found) > 1:
         return shape, "MULTIPLE"
     return shape, next(iter(found), "UNKNOWN")

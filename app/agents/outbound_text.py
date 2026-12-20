@@ -63,7 +63,7 @@ class Protection:
                         and exc.args == ("FINANCIAL_REVIEW",)):
                     try:
                         from app.agents.agent2.financial_hint import describe
-                        self.financial_hint = describe(text, _slot, evidence)
+                        self.financial_hint = describe(text, _slot, evidence, error=exc)
                     except Exception:
                         # A broken observer can never replace the original hold.
                         self.financial_hint = ("OTHER", "UNKNOWN")
@@ -205,6 +205,14 @@ class Protection:
         except Exception as exc:
             if self.purpose == "agent2":
                 from app.agents.agent2.dlp_errors import inspection_error
+                if (self.collect_financial_hint is True and self.financial_hint is None
+                        and isinstance(exc, MailHold) and exc.args == ("FINANCIAL_REVIEW",)):
+                    # Structural guards can reject before Protection.text is called.
+                    try:
+                        from app.agents.agent2.financial_hint import tagged_rule
+                        self.financial_hint = ("OTHER", tagged_rule(exc) or "UNKNOWN")
+                    except Exception:
+                        self.financial_hint = ("OTHER", "UNKNOWN")
                 raise inspection_error(exc) from None
             raise failure(self.purpose) from None
 
