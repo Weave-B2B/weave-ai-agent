@@ -11,6 +11,7 @@ from app.agents.mail_intent import CompanyMailInput, CompanyMailOutput, MailInte
 from app.integrations.mail_ner import detect
 from app.llm.base import _parse_payload
 from app.llm.local import _request_schema
+from app.llm.mail_probe import select_probe
 from app.llm.openai_responses import OpenAIResponsesLlm
 
 URL = "https://api.openai.com/v1/responses"
@@ -64,6 +65,7 @@ def classify_protected(inp, settings, *, transport=None):
     model = settings.mail_intent_model or settings.llm_model
     if settings.llm_provider != "openai" or model != MODEL or not settings.llm_api_key:
         raise MailHold("DESTINATION_DENIED")
+    probe = select_probe(inp, settings, injected=transport is not None)
     payload = mask_mail(inp.subject, inp.body, terms,
                         lambda value: detect(value, folder=settings.dlp_ner_tls_dir),
                         settings.mail_intent_max_body_chars)
@@ -83,12 +85,17 @@ def classify_protected(inp, settings, *, transport=None):
         if (request.method != "POST" or str(request.url) != URL or actual != expected
                 or actual["store"] is not False):
             raise MailHold("DISPATCH_DENIED")
+        if probe is not None:
+            probe.check_input(actual, "" if expected_input == user else RETRY)
 
     # Use only request-local state. The shared retry logger can include raw
     # provider errors and output, so this route parses and retries locally.
+    hooks = {"request": [guard]}
+    if probe is not None:
+        hooks["response"] = [probe.response]
     with httpx.Client(transport=transport, trust_env=False, follow_redirects=False,
                       timeout=httpx.Timeout(5, connect=2),
-                      event_hooks={"request": [guard]}) as client:
+                      event_hooks=hooks) as client:
         llm = OpenAIResponsesLlm(model_id=model, api_key=settings.llm_api_key, client=client)
         for expected_input in (user, user + RETRY):
             raw = llm._call(system=SYSTEM, user=expected_input, schema=MailIntentJudgment,
@@ -97,9 +104,13 @@ def classify_protected(inp, settings, *, transport=None):
                 result = _parse_payload(raw.payload, MailIntentJudgment)
             except (ValidationError, TypeError, ValueError):
                 continue
-            return CompanyMailOutput(masked_body=payload["body"] if isinstance(inp, CompanyMailInput) and masking_status == "MASKED" else None,
-                                    intent=result.intent, confidence=result.confidence,
-                                    reason=result.reason.strip(),
-                                    review_required=result.confidence < settings.mail_intent_min_confidence,
-                                    model=f"openai:{model}", masking_status=masking_status)
+            output = CompanyMailOutput(
+                masked_body=payload["body"] if isinstance(inp, CompanyMailInput) and masking_status == "MASKED" else None,
+                intent=result.intent, confidence=result.confidence, reason=result.reason.strip(),
+                review_required=result.confidence < settings.mail_intent_min_confidence,
+                model=f"openai:{model}", masking_status=masking_status,
+            )
+            if probe is not None:
+                probe.validated(output)
+            return output
     raise MailHold("OUTPUT_INVALID")
