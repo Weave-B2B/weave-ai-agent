@@ -1,0 +1,7 @@
+{
+  "synthetic": true,
+  "request": "목록 정렬 추가",
+  "section": "목록 정렬은 포함한다.",
+  "quote": "목록 정렬은 포함한다.",
+  "expected": "in_scope"
+}
