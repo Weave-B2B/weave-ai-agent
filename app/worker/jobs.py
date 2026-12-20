@@ -23,6 +23,7 @@ def _otel_job_span(job_kind: str, key: str):
 
         return trace.get_tracer(__name__).start_as_current_span(
             f"worker.{job_kind}",
+            record_exception=False, set_status_on_exception=False,
             attributes={"weave.job_kind": job_kind, "weave.job_key": key},
         )
     except Exception:
@@ -32,7 +33,7 @@ def _otel_job_span(job_kind: str, key: str):
 def _wrap_job(job_kind: str, key: str, fn, *, run_id: str | None = None, operation_id: str | None = None):
     def _run():
         started = time.perf_counter()
-        with _otel_job_span(job_kind, key):
+        with _otel_job_span(job_kind, key) as span:
             with event_context(run_id=run_id, operation_id=operation_id):
                 emit_event("job", {"job_kind": job_kind, "key": key, "phase": "worker_start"})
                 try:
@@ -41,6 +42,9 @@ def _wrap_job(job_kind: str, key: str, fn, *, run_id: str | None = None, operati
                     emit_event("job", {"job_kind": job_kind, "key": key, "phase": "worker_deferred", "delay_seconds": deferred.seconds})
                     raise
                 except BaseException as exc:
+                    if span is not None:
+                        from opentelemetry.trace import StatusCode
+                        span.set_status(StatusCode.ERROR)
                     emit_event(
                         "job",
                         {
@@ -73,8 +77,8 @@ def index_job(body: dict) -> Job:
 
     try:
         req = ingest.IndexRequest.model_validate(body)
-    except ValidationError as e:
-        raise Unprocessable(f"색인 요청 형식 오류: {e.errors()[:3]}") from None
+    except ValidationError:
+        raise Unprocessable("색인 요청 형식 오류") from None
 
     def give_up() -> None:
         ingest._report(req.document_version_id, IndexResult(
@@ -92,8 +96,8 @@ def analysis_job(body: dict) -> Job:
         return orchestration_job(body)
     try:
         req = analysis.AnalysisRequest.model_validate(body)
-    except ValidationError as e:
-        raise Unprocessable(f"분석 요청 형식 오류: {e.errors()[:3]}") from None
+    except ValidationError:
+        raise Unprocessable("분석 요청 형식 오류") from None
     key = f"analysis:{req.ai_analysis_id}"
     try:
         task, inp = analysis.resolve(req)
@@ -111,8 +115,8 @@ def orchestration_job(body: dict) -> Job:
 
     try:
         req = OrchestrationRequest.model_validate(body)
-    except ValidationError as e:
-        raise Unprocessable(f"오케스트레이션 요청 형식 오류: {e.errors()[:3]}") from None
+    except ValidationError:
+        raise Unprocessable("오케스트레이션 요청 형식 오류") from None
     def run():
         status = continue_run(req, defer_running=True)
         if status == "skipped":

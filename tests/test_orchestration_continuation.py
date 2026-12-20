@@ -225,7 +225,7 @@ def test_conflict_even_from_latest_state_ends_quietly(runtime):
     assert continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY)) == "skipped"
 
 
-def test_agent_failure_log_keeps_message_and_stage(runtime, caplog):
+def test_agent_failure_log_keeps_code_and_stage_without_message(runtime, caplog):
     """#128: 원인 메시지가 저장되지 않으므로 로그에 code·stage·message를 남긴다."""
     failure = AgentFailure(AgentError(code="OUTPUT_INVALID", message="impact must cover each selected item exactly once",
                                       stage="agent3", retryable=False))
@@ -233,7 +233,8 @@ def test_agent_failure_log_keeps_message_and_stage(runtime, caplog):
     with caplog.at_level("WARNING", logger="app.orchestration.continuation"):
         continuation.continue_run(continuation.OrchestrationRequest.model_validate(BODY))
     record = next(r for r in caplog.records if "에이전트 실패로 멈춤" in r.getMessage())
-    assert "agent3" in record.getMessage() and "exactly once" in record.getMessage() and record.exc_info
+    assert "agent3" in record.getMessage() and "OUTPUT_INVALID" in record.getMessage()
+    assert "exactly once" not in caplog.text and not record.exc_info
 
 
 class LeaseBackend:

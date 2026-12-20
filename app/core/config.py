@@ -229,7 +229,7 @@ class Settings(BaseSettings):
     event_log_enabled: bool = True
     event_log_sink: Literal["file", "stdout", "none"] = "file"
     event_log_dir: Path = ROOT / "logs" / "runs"
-    event_log_include_llm_payload: bool = True
+    event_log_include_llm_payload: bool = False
     event_log_llm_payload_max_chars: int = Field(default=0, ge=0)
 
 

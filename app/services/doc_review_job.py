@@ -50,8 +50,11 @@ def check_limits(inp: DocReviewJobInput) -> None:
         raise ValueError(f"문서는 {MAX_DOCUMENTS}개까지입니다.")
     if sum(int(d.get("pageCount") or 0) for d in inp.documents) > MAX_PAGES:
         raise ValueError(f"합계 {MAX_PAGES}쪽까지입니다.")
-    if not inp.source_path.startswith("/internal/v1/document-reviews/"):
-        raise ValueError("source_path가 올바르지 않습니다.")   # 다른 내부 API를 읽게 하지 않는다
+    # 조회 전에 요청의 검토 ID와 경로를 함께 확인한다. DLP 설정과 무관한 입력 검증이다.
+    review_id = inp.document_review_id
+    if (not re.fullmatch(r"[A-Za-z0-9_-]+", review_id)
+            or inp.source_path != f"/internal/v1/document-reviews/{review_id}/source"):
+        raise ValueError("source_path가 올바르지 않습니다.")
 
 
 def fetch_source(path: str, http: Optional[httpx.Client] = None) -> dict:
@@ -144,6 +147,40 @@ def to_backend_output(result, documents: list[dict]) -> dict:
             "coverage": result.coverage, "usage": result.usage}
 
 
+def _review_copy(inp, source, agent_input):
+    """Only the request-local model copy is redacted. Keep evidence keys stable."""
+    from app.agents.outbound_text import Protection
+
+    if not settings.dlp_pdf_enabled:
+        return agent_input
+    if (source.get("projectId") != inp.project_id
+            or source.get("documentReviewId") != inp.document_review_id
+            or inp.source_path != f"/internal/v1/document-reviews/{inp.document_review_id}/source"):
+        raise DocReviewSourceError("문서 검토 소속 불일치", retryable=False)
+    if not settings.protects("pdf", inp.project_id):
+        return agent_input
+    try:
+        policy = Protection(inp.project_id, "pdf")
+        safe = agent_input.model_copy(deep=True)
+
+        def clean(row, *fields):
+            for key in fields:
+                if row.get(key):
+                    row[key] = policy.text(row[key])
+
+        for doc in safe.documents:
+            clean(doc, "title")
+            for item in doc["items"]:
+                clean(item, "heading", "text")
+        for prior in safe.prior_judgments:
+            clean(prior, "change_request_title", "item")
+            for ref in prior["evidence"]:
+                clean(ref, "quote")
+        return safe
+    except Exception:
+        raise DocReviewSourceError("문서 검토 보호 검사 보류", retryable=False) from None
+
+
 def run(inp: DocReviewJobInput) -> dict:
     from app.agents.doc_review import DocReviewAgent
     from app.llm.factory import build_llm
@@ -151,5 +188,6 @@ def run(inp: DocReviewJobInput) -> dict:
     check_limits(inp)
     source = fetch_source(inp.source_path)
     agent_input = to_agent_input(inp, source)
-    result = DocReviewAgent(build_llm(settings)).run(agent_input)
+    safe = _review_copy(inp, source, agent_input)
+    result = DocReviewAgent(build_llm(settings)).run(safe)
     return to_backend_output(result, agent_input.documents)

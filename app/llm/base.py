@@ -178,7 +178,7 @@ class StructuredLlm(ABC):
                 )
                 if will_retry_tool_format:
                     # 모델이 도구 호출 형식을 깨뜨려 Bedrock이 거절했다. 스키마 불일치와 같은 출력 문제라 1회 다시 시도한다 (#130)
-                    log.warning("도구 호출 형식 오류로 다시 시도: %s", exc)
+                    log.warning("도구 호출 형식 오류로 다시 시도: %s", type(exc).__name__)
                     retried = True
                     retry_user = f"{user}\n이전 응답이 도구 호출 형식에 맞지 않았다. {tool_name} 도구 인자로 스키마에 맞는 JSON 하나만 출력하라."
                     continue
@@ -340,15 +340,9 @@ def _agent_failure(error: Exception) -> AgentFailure:
         }:
             reason = "provider rejected the request"
 
-    # 사용자·저장소에는 일반 사유만 남기므로, 원래 예외(Bedrock 오류 코드·메시지)는 로그로 남긴다 (#128)
-    detail = str(error)
-    if isinstance(error, ClientError):
-        err = error.response.get("Error", {})
-        detail = f"{err.get('Code', '')}: {err.get('Message', '')}"
-    elif provider_code:
-        detail = f"{provider_code}: {detail}"
-    log.warning("모델 호출 실패: %s (%s) code=%s detail=%s", type(error).__name__, reason, error_code,
-                detail[:500], exc_info=error)
+    # Provider bodies and tracebacks can echo the original request.
+    log.warning("모델 호출 실패: %s (%s) code=%s", type(error).__name__,
+                "insufficient_quota" if error_code == "MODEL_QUOTA_EXCEEDED" else reason, error_code)
     return AgentFailure(
         AgentError(
             code=error_code,

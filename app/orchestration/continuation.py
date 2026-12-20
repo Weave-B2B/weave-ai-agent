@@ -103,25 +103,22 @@ def continue_run(req: OrchestrationRequest, *, defer_running: bool = False) -> s
                 raise
             # 변경 요청이 완전히 삭제되었거나 존재하지 않는 Run이다. 재시도나 DLQ 없이 조용히 끝낸다
             log.info("존재하지 않거나 완전히 삭제된 Run이라 실행을 끝냄 run=%s", req.run_id)
-            emit_event("job", {"phase": "continuation", "outcome": "cancelled", **error_payload(exc)})
+            emit_event("job", {"phase": "continuation", "outcome": "cancelled", "code": "RUN_NOT_FOUND", **error_payload(exc)})
             return "cancelled"
         except InvalidStateTransition as exc:
-            log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, exc, exc_info=True)
+            log.warning("실행할 수 없는 상태라 끝냄 run=%s: %s", req.run_id, type(exc).__name__)
             emit_event("job", {"phase": "continuation", "outcome": "invalid_state", **error_payload(exc)})
             return "invalid_state"
         except AgentFailure as exc:
             # 실패는 run 상태에 기록된다. 사용자가 재개하면 다시 실행한다.
             err_stage = getattr(exc.error, "stage", None)
             err_code = getattr(exc.error, "code", None)
-            err_message = getattr(exc.error, "message", None)
             err_retryable = getattr(exc.error, "retryable", None)
             log.warning(
-                "에이전트 실패로 멈춤 run=%s stage=%s code=%s message=%s",
+                "에이전트 실패로 멈춤 run=%s stage=%s code=%s",
                 req.run_id,
                 err_stage,
                 err_code,
-                err_message,
-                exc_info=True,
             )
             emit_event(
                 "job",

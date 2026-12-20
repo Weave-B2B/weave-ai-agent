@@ -81,7 +81,7 @@ def test_emit_event_fail_safe_does_not_interrupt_execution(monkeypatch):
     assert event_log.get_failure_count() == 1
 
 
-def test_llm_event_preserves_raw_error_and_retry_and_truncates_payload(monkeypatch):
+def test_llm_event_preserves_error_type_and_retry_and_truncates_payload(monkeypatch):
     monkeypatch.setattr(settings, "event_log_enabled", False)
     monkeypatch.setattr(settings, "event_log_include_llm_payload", True)
     monkeypatch.setattr(settings, "event_log_llm_payload_max_chars", 10)
@@ -98,7 +98,7 @@ def test_llm_event_preserves_raw_error_and_retry_and_truncates_payload(monkeypat
     assert data["model_id"] == "nova-micro"
     assert data["schema_name"] == "_SampleOut"
     assert data["raw_error_type"] == "RuntimeError"
-    assert "ToolUse" in data["raw_message"]
+    assert "ToolUse" not in str(data)
     assert "truncated" in data["system"]
 
     monkeypatch.setattr(settings, "event_log_include_llm_payload", False)
@@ -152,4 +152,4 @@ def test_continuation_logs_agent_failure_details(monkeypatch):
     assert job_events[0]["operation_id"] == "op-9"
     assert job_events[0]["data"]["stage"] == "agent3"
     assert job_events[0]["data"]["code"] == "OUTPUT_INVALID"
-    assert "bad schema" in job_events[0]["data"]["raw_message"]
+    assert "bad schema" not in str(job_events[0]["data"])

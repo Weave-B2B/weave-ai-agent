@@ -16,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from app.api.internal_analysis_routes import REPORT_BACKOFF_SEC, REPORT_RETRIES, _require_token
+from app.api.internal_analysis_routes import AnalysisRoute, REPORT_BACKOFF_SEC, REPORT_RETRIES, _require_token
 from app.core.config import settings
 from app.agents.mail_dlp import MailHold
 from app.indexing.backend import IngestReportError, build_client
@@ -24,7 +24,7 @@ from app.indexing.messages import IndexRequest, IndexResult
 from app.indexing.pipeline import extraction_version_for
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/internal/v1", tags=["Internal (Backend → AI)"])
+router = APIRouter(route_class=AnalysisRoute, prefix="/internal/v1", tags=["Internal (Backend → AI)"])
 
 
 class IngestAccepted(BaseModel):
