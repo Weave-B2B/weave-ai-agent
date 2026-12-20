@@ -129,6 +129,15 @@ class _Usage:
         self.notes: dict[str, dict] = {}                # 항목별 LLM 원판단 (가드 적용 전 라벨·인용한 결함 사실)
         self._lock = threading.Lock()
 
+    def record_hold(self, tool, exc, policy, origin=None):
+        if self.diagnostics is not None:
+            try:
+                self.diagnostics.record(tool, exc.diagnostic_code,
+                                        origin or getattr(policy, "origin", "OTHER"),
+                                        getattr(policy, "financial_hint", None))
+            except Exception:
+                pass  # Observer failure must not replace the original hold.
+
     def note(self, item_id: str, **kw) -> None:
         with self._lock:
             self.notes.setdefault(item_id, {}).update(kw)
@@ -182,13 +191,7 @@ class LlmAgent2:
                         policy.line_origins = user.origins
                 user = policy.prompt(user)
         except Agent2Hold as exc:
-            if usage.diagnostics is not None:
-                try:
-                    usage.diagnostics.record(tool_name, exc.diagnostic_code,
-                                             getattr(policy, "origin", "OTHER"),
-                                             getattr(policy, "financial_hint", None))
-                except Exception:
-                    pass  # Observer failure must not replace the original hold.
+            usage.record_hold(tool_name, exc, policy)
             raise
         for attempt in range(len(self.retry_delays) + 1):
             try:

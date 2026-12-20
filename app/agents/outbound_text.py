@@ -49,7 +49,14 @@ class Protection:
         cache_key = (text, contract)
         if cache_key not in self.cache:
             try:
-                safe = mask_mail("", text, self.terms, self.detect, 6000, analysis=True,
+                detector = self.detect
+                if self.purpose == "agent2":
+                    from app.agents.agent2.financial_guard import extra_span, verify_payment
+                    span = extra_span(text)
+                    if span:
+                        def detector(value):
+                            return [*self.detect(value), span]
+                safe = mask_mail("", text, self.terms, detector, 6000, analysis=True,
                                  contract=contract)["body"]
             except MailHold as exc:
                 if (self.purpose == "agent2" and self.collect_financial_hint is True
@@ -62,10 +69,16 @@ class Protection:
                         self.financial_hint = ("OTHER", "UNKNOWN")
                 # Withhold the entire ambiguous financial field, including numbers.
                 # Never reuse this fallback for embedding a document or for risk errors.
+                if self.purpose == "agent2" and str(exc) == "PRICE_REVIEW":
+                    from app.agents.agent2.financial_guard import payment_label
+                    if payment_label(text):
+                        raise
                 if not evidence or self.purpose not in {"agent2", "agent3"} or str(exc) != "PRICE_REVIEW":
                     raise
                 hidden("PRIVATE")
                 return "[PRIVATE]"
+            if self.purpose == "agent2":
+                verify_payment(text, safe, span)
             self.cache[cache_key] = safe
         return self.cache[cache_key]
 
@@ -82,12 +95,30 @@ class Protection:
         return match[1] + alias
 
     def data(self, value, key="", *, evidence=False):
+        if self.purpose == "agent2":
+            from app.agents.agent2.financial_guard import check_cells, check_hidden
+            if MONEY_KEY.search(key) or key in {"rate", "selling_rate", "internal_rate"}:
+                check_hidden(value)
+            if isinstance(value, dict):
+                check_cells(value.keys())
+                check_cells(value.values())
+            elif isinstance(value, list):
+                check_cells(value)
         if isinstance(value, dict):
             result = {}
             section = "doc_id" in value and "section_id" in value
             comparison = (self.purpose == "agent2" and "kind" in value
                           and ("raw" in value or {"before", "after"} <= value.keys()))
             for k, v in value.items():
+                if self.purpose == "agent2":
+                    if comparison and k in {"raw", "before", "after"}:
+                        check_hidden(v)
+                        if value.get("kind") == "amount" and v is not None:
+                            if isinstance(v, str):
+                                self.text(v, evidence=True, _slot="comparison")
+                            hidden("AMOUNT")
+                            result[k] = "[PRIVATE]"
+                            continue
                 safe_key = k if re.fullmatch(r"[a-zA-Z_]{1,50}", k) else self.text(k)
                 if safe_key in result:
                     raise MailHold("KEY_COLLISION")
@@ -109,6 +140,8 @@ class Protection:
                     self.sent_sections.setdefault(ids, set()).add(result["text"])
             return result
         if isinstance(value, list):
+            if self.purpose == "agent2" and key in {"score", "priority_rank"}:
+                raise MailHold("PRICE_REVIEW")
             return [self.data(v, key) for v in value]
         if value is None or isinstance(value, bool):
             return value
@@ -116,6 +149,11 @@ class Protection:
             hidden("AMOUNT")
             return "[PRIVATE]"
         if not isinstance(value, str):
+            if self.purpose == "agent2" and not (
+                key == "priority_rank" and type(value) is int and 0 <= value <= 100
+                or key == "score" and 0 <= value <= 1
+            ):
+                raise MailHold("PRICE_REVIEW")
             return value
         if key in ID_KEYS | {"github_repos", "jira_projects", "key", "ref"} and value:
             return self.alias(value)
@@ -137,6 +175,7 @@ class Protection:
                 return json.dumps(self.data(json.loads(user)), ensure_ascii=False)
             # Agent 2 embeds JSON blocks in a text prompt. Decode escaped newlines
             # before detection. Do not interpret customer text as prompt syntax.
+            from app.agents.agent2.financial_guard import strict_pairs
             result = []
             for i, line in enumerate(user.split("\n")):
                 if self.collect_financial_hint is True:
@@ -151,11 +190,15 @@ class Protection:
                     result.append(line)
                     continue
                 try:
-                    obj = json.loads(line)
+                    obj = json.loads(line, object_pairs_hook=strict_pairs)
                 except ValueError:
+                    if line.lstrip().startswith(("{", "[", '"')):
+                        raise MailHold("INVALID_STRUCTURE") from None
                     obj = None
                 if isinstance(obj, (list, dict)):
                     result.append(json.dumps(self.data(obj), ensure_ascii=False))
+                elif obj is not None:
+                    raise MailHold("INVALID_STRUCTURE")
                 else:
                     result.append(self.data(line))
             return "\n".join(result)
