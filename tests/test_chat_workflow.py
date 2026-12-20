@@ -1,4 +1,4 @@
-"""Tests for LangGraph Multi-source Zipper AI Chat workflow and internal chat API."""
+"""Tests for LangGraph Multi-source Ziper AI Chat workflow and internal chat API."""
 
 from __future__ import annotations
 

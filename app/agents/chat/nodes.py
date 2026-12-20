@@ -1,4 +1,4 @@
-"""LangGraph workflow nodes for the Multi-source Zipper AI Chatbot."""
+"""LangGraph workflow nodes for the Multi-source Ziper AI Chatbot."""
 
 from __future__ import annotations
 

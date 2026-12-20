@@ -1,4 +1,4 @@
-"""Agent 3 ActivityProbe, Clarifier, Zipper AI 챗봇의 GitHub 연동 테스트."""
+"""Agent 3 ActivityProbe, Clarifier, Ziper AI 챗봇의 GitHub 연동 테스트."""
 from types import SimpleNamespace
 
 from app.agents.agent3.activity_probe import ActivityProbe, ProbeStep

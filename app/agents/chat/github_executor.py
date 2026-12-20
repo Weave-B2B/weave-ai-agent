@@ -1,4 +1,4 @@
-"""Dynamic GitHub tool execution loop for the Zipper AI Chatbot."""
+"""Dynamic GitHub tool execution loop for the Ziper AI Chatbot."""
 
 from __future__ import annotations
 
