@@ -133,7 +133,7 @@ class Worker:
                 messages = self._receive(queue_url)
             except Exception:
                 slots.release()
-                log.exception("메시지 수신 실패 queue=%s", queue_url)
+                log.error("메시지 수신 실패 queue=%s", queue_url)
                 self.stop.wait(RECEIVE_ERROR_BACKOFF_SEC)
                 continue
             if not messages:
@@ -143,7 +143,7 @@ class Worker:
                 self._pool.submit(self._handle_and_release, queue_url, messages[0])
             except Exception:
                 slots.release()
-                log.exception("작업 제출 실패 — 메시지를 지우지 않고 수신 중단 queue=%s", queue_url)
+                log.error("작업 제출 실패 — 메시지를 지우지 않고 수신 중단 queue=%s", queue_url)
                 self.stop.set()
 
     def _receive(self, queue_url: str) -> list[dict]:
@@ -172,7 +172,7 @@ class Worker:
         try:
             job = self.queues[queue_url](json.loads(message["Body"]))
         except (Unprocessable, ValueError, ValidationError) as e:
-            log.error("처리할 수 없는 메시지라 지움 queue=%s: %s", queue_url, e)
+            log.error("처리할 수 없는 메시지라 지움 queue=%s: %s", queue_url, type(e).__name__)
             self._delete(queue_url, receipt)
             return
         claim = self.recent.claim(job.key)
@@ -195,7 +195,7 @@ class Worker:
                 self._defer(queue_url, message, receive_count, deferred.seconds)
                 return
             except Exception:
-                log.exception("메시지 처리 실패 key=%s receive=%d/%d", job.key, receive_count, self.max_receive_count)
+                log.error("메시지 처리 실패 key=%s receive=%d/%d", job.key, receive_count, self.max_receive_count)
                 heartbeat.stop()
                 self._after_failure(queue_url, receipt, job, receive_count)
                 return
@@ -222,7 +222,7 @@ class Worker:
             try:
                 self.client.send_message(**request)
             except Exception:
-                log.exception("대기 메시지 재등록 실패 — 원본 보존 queue=%s", queue_url)
+                log.error("대기 메시지 재등록 실패 — 원본 보존 queue=%s", queue_url)
             else:
                 self._delete(queue_url, receipt)
                 return
@@ -235,7 +235,7 @@ class Worker:
         try:                                                 # 마지막 시도 — 실패를 알리고 끝낸다
             job.give_up()
         except Exception:
-            log.exception("실패 결과도 보내지 못함 — DLQ로 넘어감 key=%s", job.key)
+            log.error("실패 결과도 보내지 못함 — DLQ로 넘어감 key=%s", job.key)
             return
         self.recent.add(job.key)
         self._delete(queue_url, receipt)
@@ -244,13 +244,13 @@ class Worker:
         try:
             self.client.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
         except Exception:                                    # 지우지 못하면 다시 오지만 중복 확인으로 건너뛴다
-            log.exception("메시지 삭제 실패 queue=%s", queue_url)
+            log.error("메시지 삭제 실패 queue=%s", queue_url)
 
     def _change_visibility(self, queue_url: str, receipt: str, seconds: int) -> None:
         try:
             self.client.change_message_visibility(QueueUrl=queue_url, ReceiptHandle=receipt, VisibilityTimeout=seconds)
         except Exception:
-            log.exception("Visibility 변경 실패 queue=%s", queue_url)
+            log.error("Visibility 변경 실패 queue=%s", queue_url)
 
 
 class _Heartbeat:
@@ -276,4 +276,4 @@ class _Heartbeat:
             try:
                 self._client.change_message_visibility(**self._args)
             except Exception:
-                log.exception("Visibility 연장 실패 queue=%s", self._args["QueueUrl"])
+                log.error("Visibility 연장 실패 queue=%s", self._args["QueueUrl"])

@@ -17,14 +17,14 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import ValidationError
 
 from app.agents.base import AgentFailure
-from app.api.internal_analysis_routes import _require_token
+from app.api.internal_analysis_routes import AnalysisRoute, _require_token
 from app.core.config import settings
 from app.llm.factory import LlmConfigError, build_llm
 from app.registration.baseline_recommend import RecommendRequest, RecommendResponse, assess
 from app.registration.judge import JudgeRequest, JudgeResponse, first_page_text, judge
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/internal/v1", tags=["Internal (Backend → AI)"])
+router = APIRouter(route_class=AnalysisRoute, prefix="/internal/v1", tags=["Internal (Backend → AI)"])
 
 
 @lru_cache

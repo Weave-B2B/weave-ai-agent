@@ -15,6 +15,8 @@ import time
 from typing import Literal, Optional
 from uuid import UUID
 
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic.alias_generators import to_camel
@@ -32,7 +34,23 @@ from app.services.doc_review_job import DocReviewJobInput, DocReviewSourceError
 from app.tools.errors import BaselineSuperseded, ToolInputError
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/internal/v1", tags=["Internal (Backend → AI)"])
+
+
+class AnalysisRoute(APIRoute):
+    """Do not echo invalid request bodies in framework validation errors."""
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def validated(request):
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                raise HTTPException(422, "INVALID_ANALYSIS_INPUT") from None
+
+        return validated
+
+
+router = APIRouter(route_class=AnalysisRoute, prefix="/internal/v1", tags=["Internal (Backend → AI)"])
 
 REPORT_RETRIES = 3
 REPORT_BACKOFF_SEC = 2.0
@@ -81,7 +99,7 @@ def request_orchestration(body: dict, background: BackgroundTasks,
     try:
         req = OrchestrationRequest.model_validate(body)
     except ValidationError as exc:
-        raise HTTPException(422, str(exc.errors()[:3])) from None
+        raise HTTPException(422, "오케스트레이션 입력 형식 오류") from None
     background.add_task(continue_run, req)
     return {"runId": req.run_id, "status": "ACCEPTED"}
 
@@ -95,7 +113,7 @@ def resolve(req: AnalysisRequest):
     try:
         inp = INPUT_MODELS[req.analysis_type].model_validate(req.input)
     except ValidationError as exc:
-        raise InvalidAnalysisRequest(f"input이 {req.analysis_type} 입력 스키마와 맞지 않습니다: {exc.errors()[:3]}") from None
+        raise InvalidAnalysisRequest(f"input이 {req.analysis_type} 입력 스키마와 맞지 않습니다.") from None
     # 항목 분해는 요청 원문만 보므로 기준선이 없어도 된다. 범위 분석·영향 산정은 기준선 문서로 판단한다
     if req.analysis_type == "DOC_REVIEW":                   # 문서 검토는 기준선이 아니라 고른 문서 버전을 본다 (#93)
         from app.services.doc_review_job import check_limits
@@ -134,7 +152,7 @@ def run_decomposition(ai_analysis_id: UUID, inp: Agent1Input) -> None:
     except (ValueError, KeyError):                          # 빈 원문, fixture에 없는 case 등 입력 문제
         failure = ("INVALID_INPUT", False)
     except Exception:
-        log.exception("항목 분해 실패 ai_analysis_id=%s", ai_analysis_id)
+        log.error("항목 분해 실패 ai_analysis_id=%s", ai_analysis_id)
         failure = ("INTERNAL_ERROR", True)
     if failure:
         log.warning("항목 분해 실패 ai_analysis_id=%s code=%s retryable=%s", ai_analysis_id, *failure)
@@ -171,7 +189,7 @@ def run_scope_analysis(ai_analysis_id: UUID, inp: Agent2Input) -> None:
     except (ToolInputError, ValueError, KeyError):          # 없는 기준선 등 입력 문제
         failure = ("INVALID_INPUT", False)
     except Exception:                                       # 예상 못 한 오류도 백엔드에 알려 QUEUED로 남지 않게 한다
-        log.exception("범위 분석 실패 ai_analysis_id=%s", ai_analysis_id)
+        log.error("범위 분석 실패 ai_analysis_id=%s", ai_analysis_id)
         failure = ("INTERNAL_ERROR", True)
     if failure:
         log.warning("범위 분석 실패 ai_analysis_id=%s code=%s retryable=%s", ai_analysis_id, *failure)
@@ -207,10 +225,10 @@ def run_impact_analysis(ai_analysis_id: UUID, inp: Agent3Input) -> None:
     except ValidationError:
         failure = ("OUTPUT_INVALID", True)
     except (ToolInputError, ValueError, KeyError):                  # 없는 단가표·직군 등 입력 문제
-        log.exception("영향 산정 입력 오류 ai_analysis_id=%s", ai_analysis_id)
+        log.error("영향 산정 입력 오류 ai_analysis_id=%s", ai_analysis_id)
         failure = ("INVALID_INPUT", False)
     except Exception:
-        log.exception("영향 산정 실패 ai_analysis_id=%s", ai_analysis_id)
+        log.error("영향 산정 실패 ai_analysis_id=%s", ai_analysis_id)
         failure = ("INTERNAL_ERROR", True)
     if failure:
         log.warning("영향 산정 실패 ai_analysis_id=%s code=%s retryable=%s", ai_analysis_id, *failure)
@@ -226,7 +244,7 @@ def run_doc_review(ai_analysis_id: UUID, inp: DocReviewJobInput) -> None:
     try:
         output = doc_review_job.run(inp)
     except DocReviewSourceError as exc:                     # 원문을 못 읽음 — 일시 장애면 재시도 가능
-        log.warning("문서 검토 원문 조회 실패 ai_analysis_id=%s: %s", ai_analysis_id, exc)
+        log.warning("문서 검토 원문 조회 실패 ai_analysis_id=%s: %s", ai_analysis_id, type(exc).__name__)
         failure = ("RETRIEVAL_UNAVAILABLE", exc.retryable)
     except AgentFailure as exc:
         failure = (exc.error.code, exc.error.retryable)
@@ -235,10 +253,10 @@ def run_doc_review(ai_analysis_id: UUID, inp: DocReviewJobInput) -> None:
     except ValidationError:
         failure = ("OUTPUT_INVALID", True)
     except (ValueError, KeyError):
-        log.exception("문서 검토 입력 오류 ai_analysis_id=%s", ai_analysis_id)
+        log.error("문서 검토 입력 오류 ai_analysis_id=%s", ai_analysis_id)
         failure = ("INVALID_INPUT", False)
     except Exception:
-        log.exception("문서 검토 실패 ai_analysis_id=%s", ai_analysis_id)
+        log.error("문서 검토 실패 ai_analysis_id=%s", ai_analysis_id)
         failure = ("INTERNAL_ERROR", True)
     if failure:
         log.warning("문서 검토 실패 ai_analysis_id=%s code=%s retryable=%s", ai_analysis_id, *failure)
@@ -264,11 +282,11 @@ def _report(ai_analysis_id: UUID, output: Optional[dict], failure: Optional[tupl
                 return
             except AnalysisReportError as e:
                 if not failure and not e.retryable:      # 백엔드가 결과를 거부함 (검증 실패 등) — QUEUED로 남지 않게 실패로 알린다
-                    log.error("분석 결과가 거부됨 ai_analysis_id=%s status=%s: %s", ai_analysis_id, e.status_code, e)
+                    log.error("분석 결과가 거부됨 ai_analysis_id=%s status=%s: %s", ai_analysis_id, e.status_code, type(e).__name__)
                     failure = ("OUTPUT_INVALID", False)
                     continue
                 if not e.retryable or attempt == REPORT_RETRIES:
-                    log.error("분석 결과 전달 실패 ai_analysis_id=%s status=%s: %s", ai_analysis_id, e.status_code, e)
+                    log.error("분석 결과 전달 실패 ai_analysis_id=%s status=%s: %s", ai_analysis_id, e.status_code, type(e).__name__)
                     return
                 time.sleep(REPORT_BACKOFF_SEC * attempt)
     finally:
@@ -283,6 +301,6 @@ def _publish(ai_analysis_id: UUID, output: Optional[dict], failure: Optional[tup
     try:
         sqs.publish(client, settings.sqs_analysis_result_url, sqs.analysis_result(ai_analysis_id, output, failure))
     except sqs.MessageTooLarge as e:                  # 결과가 너무 크면 QUEUED로 남지 않게 실패로 알린다
-        log.error("분석 결과가 큐 한도를 넘음 ai_analysis_id=%s: %s", ai_analysis_id, e)
+        log.error("분석 결과가 큐 한도를 넘음 ai_analysis_id=%s: %s", ai_analysis_id, type(e).__name__)
         sqs.publish(client, settings.sqs_analysis_result_url,
                     sqs.analysis_result(ai_analysis_id, None, ("OUTPUT_INVALID", False)))
