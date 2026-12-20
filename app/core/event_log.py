@@ -99,23 +99,11 @@ def _current_otel_ids() -> tuple[str | None, str | None]:
 
 
 def error_payload(exc: BaseException) -> dict[str, Any]:
-    """상위 계층에서 메시지를 추상화하더라도 원본 예외 타입과 메시지를 보존한다."""
-    payload: dict[str, Any] = {
-        "raw_error_type": type(exc).__name__,
-        "raw_message": str(exc),
-    }
-    err_obj = getattr(exc, "error", None)
-    if err_obj is not None:
-        code = getattr(err_obj, "code", None)
-        msg = getattr(err_obj, "message", None)
-        if code is not None:
-            payload["error_code"] = str(code)
-        if msg is not None:
-            payload["error_detail"] = str(msg)
-    for attr in ("code", "stage", "status_code"):
-        val = getattr(exc, attr, None)
-        if val is not None and attr not in payload:
-            payload[attr] = val
+    """Record type and bounded metadata only, even in debug mode."""
+    payload = {"raw_error_type": type(exc).__name__}
+    status = getattr(exc, "status_code", None)
+    if type(status) is int and 100 <= status <= 599:
+        payload["status_code"] = status
     return payload
 
 

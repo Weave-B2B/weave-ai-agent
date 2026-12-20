@@ -38,14 +38,15 @@ def test_schema_retry_tells_the_broken_rule_without_input_values():
     assert "n must be positive" in llm.users[1] and "-7" not in llm.users[1]
 
 
-def test_provider_error_detail_is_logged_but_not_exposed(caplog):
+def test_provider_error_detail_is_not_logged_or_exposed(caplog):
     error = ClientError({"Error": {"Code": "ModelErrorException", "Message": "Model produced invalid sequence"},
                          "ResponseMetadata": {"HTTPStatusCode": 424}}, "Converse")
     with caplog.at_level("WARNING", logger="app.llm.base"), pytest.raises(AgentFailure) as raised:
         Scripted([error]).complete_structured(system="s", user="u", schema=Rule)
     assert "invalid sequence" not in raised.value.error.message
     record = next(r for r in caplog.records if "모델 호출 실패" in r.getMessage())
-    assert "ModelErrorException: Model produced invalid sequence" in record.getMessage() and record.exc_info
+    assert "ClientError" in record.getMessage() and not record.exc_info
+    assert "invalid sequence" not in caplog.text
 
 
 
