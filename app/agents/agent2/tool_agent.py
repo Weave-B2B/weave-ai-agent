@@ -16,6 +16,7 @@ from typing import Literal, Optional
 from pydantic import Field
 from schema.schemas import Agent2Input, Assessment, Item, Question
 
+from app.agents.agent2.hold_counts import Prompt
 from app.agents.agent2.agent import DocType, Judgment, LlmAgent2, _LlmOut, _searching, _Usage
 from app.agents.agent2.guards import find_exclusion_phrase
 from app.core.config import settings
@@ -461,4 +462,5 @@ class ToolAgent2(LlmAgent2):
         dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))
         head = [shared, "", "<item>", item_desc, "</item>", "", "<contract_sections>", dump(index), "</contract_sections>", ""]
         body = ["<read_sections>", dump(list(read.values())), "</read_sections>", "", "<history>", dump(history), "</history>"]
-        return "\n".join(head + body + [f"<steps_left>{steps_left}</steps_left>"])
+        return Prompt(head + body + [f"<steps_left>{steps_left}</steps_left>"],
+                      {3: "ITEM", 7: "SECTION", 11: "SECTION", 15: "HISTORY"})

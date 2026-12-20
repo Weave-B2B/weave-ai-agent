@@ -38,7 +38,11 @@ class Protection:
         self.reference_aliases = {}
         self.sent_sections = {}
 
-    def text(self, text, *, evidence=False):
+    # Opt in on a fresh, single-call instance only. No logger or public field.
+    collect_financial_hint = False
+    financial_hint = None
+
+    def text(self, text, *, evidence=False, _slot="OTHER"):
         if not text.strip():
             return text
         contract = evidence and self.purpose == "agent2"
@@ -48,6 +52,14 @@ class Protection:
                 safe = mask_mail("", text, self.terms, self.detect, 6000, analysis=True,
                                  contract=contract)["body"]
             except MailHold as exc:
+                if (self.purpose == "agent2" and self.collect_financial_hint is True
+                        and exc.args == ("FINANCIAL_REVIEW",)):
+                    try:
+                        from app.agents.agent2.financial_hint import describe
+                        self.financial_hint = describe(text, _slot, evidence)
+                    except Exception:
+                        # A broken observer can never replace the original hold.
+                        self.financial_hint = ("OTHER", "UNKNOWN")
                 # Withhold the entire ambiguous financial field, including numbers.
                 # Never reuse this fallback for embedding a document or for risk errors.
                 if not evidence or self.purpose not in {"agent2", "agent3"} or str(exc) != "PRICE_REVIEW":
@@ -84,7 +96,7 @@ class Protection:
                 clipped = (section and self.purpose == "agent2" and k == "snippet"
                            and isinstance(v, str) and v.rstrip(" \t\n.,，")[-1:].isdigit())
                 if clipped or (comparison and k == "context" and isinstance(v, str)):
-                    self.text(v, evidence=True)
+                    self.text(v, evidence=True, _slot="clipped" if clipped else "comparison")
                     hidden("PRIVATE")
                     result[safe_key] = "[PRIVATE]"
                     continue
@@ -115,16 +127,21 @@ class Protection:
             # Alias only the explicit short reference, never an arbitrary number.
             value = re.sub(r"(견적서[ \t]+)(Q-[0-9]{1,4})(?=$|[ \t\n)]|과|와|의|에|를|을)",
                            self._quote_reference, value)
-        return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value), evidence=evidence)
+        return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value),
+                         evidence=evidence, _slot=key)
 
     def prompt(self, user):
+        self.financial_hint = None
         try:
             if self.purpose != "agent2":
                 return json.dumps(self.data(json.loads(user)), ensure_ascii=False)
             # Agent 2 embeds JSON blocks in a text prompt. Decode escaped newlines
             # before detection. Do not interpret customer text as prompt syntax.
             result = []
-            for line in user.split("\n"):
+            for i, line in enumerate(user.split("\n")):
+                if self.collect_financial_hint is True:
+                    origins = getattr(self, "line_origins", ())
+                    self.origin = origins[i] if i < len(origins) else "OTHER"
                 if line.startswith('<baseline id="'):
                     line = re.sub(r'(?<=id=")[^"]+', lambda m: self.alias(m[0]), line, count=1)
                 if re.fullmatch(r'<baseline id="ref[a-p]+_[a-p]+" as_of="(?:None|\d{4}-\d{2}-\d{2})">', line):
