@@ -42,11 +42,11 @@ class Protection:
     collect_financial_hint = False
     financial_hint = None
 
-    def text(self, text, *, evidence=False, _slot="OTHER"):
+    def text(self, text, *, evidence=False, _slot="OTHER", approved=False):
         if not text.strip():
             return text
         contract = evidence and self.purpose == "agent2"
-        cache_key = (text, contract)
+        cache_key = (text, contract, approved)
         if cache_key not in self.cache:
             try:
                 detector = self.detect
@@ -78,7 +78,7 @@ class Protection:
                 hidden("PRIVATE")
                 return "[PRIVATE]"
             if self.purpose == "agent2":
-                verify_payment(text, safe, span)
+                verify_payment(text, safe, span, approved=contract and approved)
             self.cache[cache_key] = safe
         return self.cache[cache_key]
 
@@ -94,14 +94,13 @@ class Protection:
         self.reference_aliases[alias] = match[2]
         return match[1] + alias
 
-    def data(self, value, key="", *, evidence=False):
+    def data(self, value, key="", *, evidence=False, section_line=False, approved=False):
         if self.purpose == "agent2":
-            from app.agents.agent2.financial_guard import check_cells, check_hidden
+            from app.agents.agent2.financial_guard import check_cells, check_fields, check_hidden
             if MONEY_KEY.search(key) or key in {"rate", "selling_rate", "internal_rate"}:
                 check_hidden(value)
             if isinstance(value, dict):
-                check_cells(value.keys())
-                check_cells(value.values())
+                check_fields(value)
             elif isinstance(value, list):
                 check_cells(value)
         if isinstance(value, dict):
@@ -133,7 +132,10 @@ class Protection:
                     continue
                 evidence_field = section and (
                     k in {"text", "heading", "quote"} or (self.purpose == "agent2" and k == "snippet"))
-                result[safe_key] = self.data(v, k, evidence=evidence_field)
+                complete = (section_line and section and k == "text"
+                            and all(isinstance(value.get(field), str) for field in ("doc_id", "section_id", "text"))
+                            and (value["doc_id"], value["section_id"], v) in self.approved_sections)
+                result[safe_key] = self.data(v, k, evidence=evidence_field, approved=complete)
             if section and self.purpose == "agent2" and isinstance(result.get("text"), str):
                 ids = (result["doc_id"], result["section_id"])
                 if all(isinstance(part, str) for part in ids) and self.prefix in result["text"]:
@@ -142,7 +144,7 @@ class Protection:
         if isinstance(value, list):
             if self.purpose == "agent2" and key in {"score", "priority_rank"}:
                 raise MailHold("PRICE_REVIEW")
-            return [self.data(v, key) for v in value]
+            return [self.data(v, key, section_line=section_line and isinstance(v, dict)) for v in value]
         if value is None or isinstance(value, bool):
             return value
         if MONEY_KEY.search(key) or key in {"rate", "selling_rate", "internal_rate"}:
@@ -166,7 +168,7 @@ class Protection:
             value = re.sub(r"(견적서[ \t]+)(Q-[0-9]{1,4})(?=$|[ \t\n)]|과|와|의|에|를|을)",
                            self._quote_reference, value)
         return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value),
-                         evidence=evidence, _slot=key)
+                         evidence=evidence, _slot=key, approved=approved)
 
     def prompt(self, user):
         self.financial_hint = None
@@ -178,8 +180,8 @@ class Protection:
             from app.agents.agent2.financial_guard import strict_pairs
             result = []
             for i, line in enumerate(user.split("\n")):
+                origins = getattr(self, "line_origins", ())
                 if self.collect_financial_hint is True:
-                    origins = getattr(self, "line_origins", ())
                     self.origin = origins[i] if i < len(origins) else "OTHER"
                 if line.startswith('<baseline id="'):
                     line = re.sub(r'(?<=id=")[^"]+', lambda m: self.alias(m[0]), line, count=1)
@@ -196,7 +198,8 @@ class Protection:
                         raise MailHold("INVALID_STRUCTURE") from None
                     obj = None
                 if isinstance(obj, (list, dict)):
-                    result.append(json.dumps(self.data(obj), ensure_ascii=False))
+                    section_line = (isinstance(obj, list) and i < len(origins) and origins[i] == "SECTION")
+                    result.append(json.dumps(self.data(obj, section_line=section_line), ensure_ascii=False))
                 elif obj is not None:
                     raise MailHold("INVALID_STRUCTURE")
                 else:

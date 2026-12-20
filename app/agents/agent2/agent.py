@@ -121,6 +121,7 @@ class _Usage:
 
     def __init__(self, project=None, *, diagnostics=None):
         self.diagnostics = diagnostics
+        self.approved_sections = frozenset()
         self.project = project
         self.calls = self.latency_ms = self.input_tokens = self.output_tokens = self.retries = self.cached_input_tokens = 0
         self.models: set[str] = set()
@@ -187,8 +188,9 @@ class LlmAgent2:
             if policy:
                 if usage.diagnostics is not None:
                     policy.collect_financial_hint = True
-                    if isinstance(user, Prompt):
-                        policy.line_origins = user.origins
+                if isinstance(user, Prompt):
+                    policy.line_origins = user.origins
+                    policy.approved_sections = usage.approved_sections
                 user = policy.prompt(user)
         except Agent2Hold as exc:
             usage.record_hold(tool_name, exc, policy)
@@ -211,7 +213,8 @@ class LlmAgent2:
         ctx = inp.context
         if not ctx.baseline_id:
             raise ToolInputError("baseline_id 필수")
-        if guard(ctx.project_id, "agent2"):
+        protected = guard(ctx.project_id, "agent2") is not None
+        if protected:
             if settings.retrieval_mode != "lexical" and not settings.protects("embedding", inp.context.project_id):
                 raise Agent2Hold("DLP_EMBEDDING_POLICY")
             baseline_scope = baselines().get(ctx.baseline_id) or {}
@@ -236,6 +239,12 @@ class LlmAgent2:
             tr["result_summary"] = {"count": len(baseline.get("documents", []))}
         usage = _Usage(ctx.project_id, diagnostics=diagnostics)
 
+        if protected:
+            usage.approved_sections = frozenset(
+                (doc, sec, row["text"]) for (doc, sec), row in sections().items()
+                if doc in allowed and row.get("doc_id") == doc and row.get("section_id") == sec
+                and row.get("doc_version") and isinstance(row.get("text"), str)
+            )
         shared = self._shared_context(inp, baseline)
         if focus:
             if settings.protects("agent2", inp.context.project_id):
