@@ -98,7 +98,7 @@ Slack·비회원 정책 사유: “고객과 이번에 반영할 기능의 범�
 
 ## 로컬 증거
 
-`/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-pm-wording-20261217/`
+`clarifier-pm-wording-20261217` (저장소 외부 검증 산출물)
 
 - `before-clarification_gate.py`, `before-clarifier.py`: 수정 전 구현 보존
 - `dev20-writer-comparison.json`: 기존 Dev 기록 40개 단위의 검증기 비교

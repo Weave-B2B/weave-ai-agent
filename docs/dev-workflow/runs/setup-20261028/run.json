@@ -139,7 +139,7 @@
     {
       "name": "skill_frontmatter_validation",
       "status": "passed",
-      "command": "python3 /Users/mac/.codex/skills/.system/skill-creator/scripts/quick_validate.py .agents/skills/manager-dev-workflow",
+      "command": "외부 skill-creator의 quick_validate.py로 .agents/skills/manager-dev-workflow 검증 (개인 도구 설치 경로 삭제)",
       "result": "Skill is valid!"
     },
     {

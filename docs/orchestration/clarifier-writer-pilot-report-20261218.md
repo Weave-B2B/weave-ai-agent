@@ -146,7 +146,7 @@ Slack·비회원의 이후 최종 사유:
 
 ## 증거
 
-`/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-pm-writer-pilot-20261217/`
+`clarifier-pm-writer-pilot-20261217` (저장소 외부 검증 산출물)
 
 - `preflight.json`: 유료 실행 전 범위·비용·소스·입력·요청 hash 동결
 - `fixed-cases.json`: 모델에 전달한 3개 고정 사례. 기대 질문 문장은 주입하지 않음

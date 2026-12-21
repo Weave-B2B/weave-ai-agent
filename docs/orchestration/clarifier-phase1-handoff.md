@@ -1,5 +1,7 @@
 # Clarifier 1차 모델 비교 중간 상태 및 중단 보고서
 
+> 경로 안내: 저장소 외부의 검증 산출물은 파일명만 표시하며 개인 로컬 경로·링크는 공개하지 않습니다. 저장소에 있는 파일만 상대 링크로 연결합니다.
+
 작성일: 2026-12-16  
 상태: **외부 계정 크레딧 소진으로 중단 (`credit_balance_exhausted` / `insufficient_quota`)**  
 평가 환경 버전: `v0.1.3-calc-bridge` (보완 전 `v0.1.2-snapshot-only`)  
@@ -10,16 +12,15 @@
 ## 1. 확인된 중단 원인 및 예산 장부 상태
 
 ### 1.1 정확한 429 원인 확인 (`CL-DEV-004.retry-1` 및 충전 후 프로브 `supervisor/luna/CL-DEV-002`)
-- 개선된 `GuardedPost` 진단 로깅으로 [CL-DEV-004.retry-1.attempts.jsonl](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-phase1-20261216/agent3/terra/CL-DEV-004.retry-1.attempts.jsonl) 및 충전 확인용 소규모 프로브([supervisor/luna/CL-DEV-002.attempts.jsonl](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-phase1-20261216/supervisor/luna/CL-DEV-002.attempts.jsonl)) 모두에서 동일한 OpenAI 오류 응답이 기록됨:
+- 개선된 `GuardedPost` 진단 로깅으로 `CL-DEV-004.retry-1.attempts.jsonl` 및 충전 확인용 소규모 프로브(`supervisor/luna/CL-DEV-002.attempts.jsonl`) 모두에서 동일한 OpenAI 오류 응답이 기록됨:
   - `status_code`: `429`
   - `error.code`: **`credit_balance_exhausted`**
   - `error.type`: **`insufficient_quota`**
   - `error.message`: `"You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/."`
-  - `request_id`: `req_fedd3d6ac5e742c2b7eb6cadb11e91e1` (`CL-DEV-004.retry-1`), `req_841e4115df524fa9a11c1aa4e7d43b7f` (`supervisor/luna/CL-DEV-002`)
-  - `.env`의 `LLM_API_KEY`가 `GET /v1/models` 호출 시 반환한 `openai-organization` 헤더: **`user-ccvucrpyx41pcf9miqoflrhu`**
+  - 요청 ID와 계정·조직 식별자는 공개 문서에서 제외함. 오류 코드·미과금 여부와 집계 결과는 유지함.
 - 분류 결과: 일시적 RPM/TPM 속도 제한(`TRANSIENT_RATE_LIMIT`)이 아닌 **계정 잔액 소진(`QUOTA_EXHAUSTED`)**으로 즉시 분류되어 불필요한 backoff 재시도를 실행하지 않았음. 두 실패 시도는 모두 미과금(`has_usage: false`)이 확인되어 `0`원 정산(`actual=0`)하고 장부를 `stopped=True`로 안전 잠금함.
 
-### 1.2 공유 Budget Ledger 상태 ([budget-ledger.sqlite3](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-eval-stage2-20261216/budget-ledger.sqlite3))
+### 1.2 공유 Budget Ledger 상태 (`budget-ledger.sqlite3`)
 | 항목 | 값 | 비고 |
 |---|---:|---|
 | 전체 상한(`cap_micro_krw`) | `50,000.000000`원 | `50,000,000,000` micro-KRW |
@@ -41,11 +42,11 @@
    - `RatePacer` + header 기반 선제 대기 + 제한된 exponential backoff(`max_rate_limit_retries=4`) 적용. 매 실제 재시도마다 `Ledger.reserve()`로 별도 비용을 예약함.
 2. **안전 복구 & 감사 이력 보존 (`eval/clarifier/budget.py`, `eval/clarifier/phase1.py`)**
    - `approve_preserved_recovery`: 미과금 증빙이 없는 `unknown` 예약을 임의 0원 정산하지 않고 `preserved_unknown`으로 보존(`_used` 합계 및 한도 차감 유지)한 채 `recovery_events`를 기록하고 재개 가능하도록 구현.
-   - `claim_case_retry`: 기존 `case_claims`와 오류 `.result.json`/`.attempts.jsonl`을 삭제하지 않고 `.retry-{N}.*` 및 [recovery-history.jsonl](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-phase1-20261216/recovery-history.jsonl)에 이력을 분리 기록함.
+   - `claim_case_retry`: 기존 `case_claims`와 오류 `.result.json`/`.attempts.jsonl`을 삭제하지 않고 `.retry-{N}.*` 및 `recovery-history.jsonl`에 이력을 분리 기록함.
 3. **Weave Backend Java 계산 엔진 연동 & 무과금 재처리 (`eval/clarifier/dependencies.py`, `eval/clarifier/phase1.py`)**
-   - `BackendBridgeCalculator`: `weave-backend`의 컴파일된 Java `com.weave.estimate.calc.CalculationFixtureBridge`(`PricingCalculator` + `EstimateCalculationService.laborTotals` + `BusinessDayCalculator`)를 stdin/stdout 브리지로 호출하고 결과를 [backend-calc-cache.json](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-phase1-20261216/backend-calc-cache.json)에 캐시함.
+   - `BackendBridgeCalculator`: `weave-backend`의 컴파일된 Java `com.weave.estimate.calc.CalculationFixtureBridge`(`PricingCalculator` + `EstimateCalculationService.laborTotals` + `BusinessDayCalculator`)를 stdin/stdout 브리지로 호출하고 결과를 `backend-calc-cache.json`에 캐시함.
    - `Calculator._request`: `grade_rates`(`role_rate_id`) 및 `billable`을 `EstimateCalculationService.snapshotRateCard`와 동일 규칙으로 매핑해 등급제 단가표(`RC-WV-EVAL-v1`, `RC-TB-EVAL-v1`, `RC-EVAL-SYNTH-WBS`, `RC-EVAL-SYNTH-GRADED`)를 정상 계산함.
-   - **기존 정상 LLM 응답 무과금 재처리 (`reprocess_agent3_saved_results`)**: `SavedResponseTransport`를 사용해 이미 정상 완료된 `agent3` **23건**(`agent3/luna` 20건 + `agent3/terra` 3건, 유료 API 호출 **0회**)을 `v0.1.3-calc-bridge`로 재후처리함. 기존 파일은 `.pre-v0.1.2-snapshot-only.result.json`으로 백업하고 [reprocessing-history.jsonl](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-phase1-20261216/reprocessing-history.jsonl)에 23건을 모두 기록함.
+   - **기존 정상 LLM 응답 무과금 재처리 (`reprocess_agent3_saved_results`)**: `SavedResponseTransport`를 사용해 이미 정상 완료된 `agent3` **23건**(`agent3/luna` 20건 + `agent3/terra` 3건, 유료 API 호출 **0회**)을 `v0.1.3-calc-bridge`로 재후처리함. 기존 파일은 `.pre-v0.1.2-snapshot-only.result.json`으로 백업하고 `reprocessing-history.jsonl`에 23건을 모두 기록함.
 4. **오프라인 검증 완료**
    - `python -m eval.clarifier.dataset` -> `v0.1.2`, `cases: 20`, `blind_count: 0`, `paid_calls: 0`
    - `pytest` (Clarifier/Agent3/Supervisor/Eval 11개 테스트 파일) -> **367 passed, 1 warning**
@@ -88,6 +89,6 @@
 
 ## 4. OpenAI 크레딧 충전 후 재개 방법
 
-1. OpenAI Platform에서 `.env`의 `LLM_API_KEY`가 속한 Organization(`user-ccvucrpyx41pcf9miqoflrhu`)과 크레딧이 충전된 Organization이 일치하는지 확인하고(불일치 시 해당 Org의 프로젝트 키를 `.env`에 반영), 반영을 완료함.
+1. OpenAI Platform에서 `.env`의 `LLM_API_KEY`가 속한 Organization과 크레딧이 충전된 Organization이 일치하는지 확인하고(불일치 시 해당 Org의 프로젝트 키를 `.env`에 반영), 반영을 완료함.
 2. 장부의 `stopped=True`만 안전하게 해제(`approve_preserved_recovery`, 기존 `preserved_unknown` 3,829.5원 보존)한 뒤 `execute_phase1(..., retry_error_cases=True)` 재실행:
    - 완료된 26건(`agent3/luna` 20건, `agent3/terra` 3건, `supervisor` 3건)은 자동 스킵되고, 기존 오류 상태인 `agent3/terra/CL-DEV-004`(`.retry-2.*`)와 `supervisor/luna/CL-DEV-002`(`.retry-1.*`)를 포함해 나머지 134건만 이어서 실행됨.
