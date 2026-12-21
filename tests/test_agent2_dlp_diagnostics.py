@@ -118,17 +118,32 @@ def test_legacy_adapter_contract():
     assert SECRET not in json.dumps(failure_diagnostic(Agent2Hold(SECRET)))
 
 
+def _approved_usage(sources):
+    usage = agent._Usage(PROJECT)
+    versions = {}
+    for row in sources:
+        assert row["project_id"] == PROJECT and row["doc_id"] in {"doc", "D"}
+        assert row["text"].strip() and row["doc_version"].strip()
+        versions[row["doc_id"], row["section_id"], row["text"]] = row["doc_version"]
+    usage.approved_versions = versions
+    usage.approved_sections = frozenset(versions)
+    return usage
+
+
 def _contract_call(model, text, *, compare=False):
     from app.agents.agent2.tool_agent import ToolAgent2
 
     section = {"doc_id": "doc", "section_id": "s", "heading": "대금 지급"}
-    read = {("doc", "s"): {**section, "text": text},
-            ("doc", "t"): {**section, "section_id": "t", "text": "계약금 7,654,321원"}}
+    sources = [dict(section, project_id=PROJECT, doc_version="v1", section_id=sec, text=body)
+               for sec, body in (("s", text), ("t", "계약금 7,654,321원"))]
+    usage = _approved_usage(sources)
+    read = {(row["doc_id"], row["section_id"]): {k: row[k] for k in ("doc_id", "section_id", "heading", "text")}
+            for row in sources}
     result = (ToolAgent2._compare(["doc:s", "doc:t"], read) if compare else
-              {"results": [{**section, "snippet": text}]})
+              {"results": [{**section, "snippet": sources[0]["text"]}]})
     history = [{"action": "compare_values" if compare else "search_docs", "result": result}]
     prompt = ToolAgent2._observation("", "{}", [section], read if compare else {}, history, 2)
-    ToolAgent2(model)._ask("test", prompt, agent.SearchPlan, "submit_search_plan", agent._Usage(PROJECT))
+    ToolAgent2(model)._ask("test", prompt, agent.SearchPlan, "submit_search_plan", usage)
 
 
 @pytest.mark.parametrize("compare", [False, True])
@@ -194,7 +209,12 @@ def test_contract_price_cannot_bypass_ner(monkeypatch):
 def test_contract_payment_reference_does_not_hide_requirement():
     policy = outbound_text.guard(PROJECT, "agent2")
     clause = "계약금액 60,000,000원, 착수금 30%, 중도금 40%, 잔금 30%, 견적서 Q-03과 검수기준에 따른다."
-    safe = policy.data({"doc_id": "D", "section_id": "S", "text": clause})["text"]
+    source = dict(doc_id="D", section_id="S", text=clause, project_id=PROJECT, doc_version="v1")
+    usage = _approved_usage([source])
+    policy.approved_sections = usage.approved_sections
+    policy.approved_versions = usage.approved_versions
+    policy.line_origins = ("SECTION",)
+    safe = json.loads(policy.prompt(json.dumps([source])))[0]["text"]
     assert "[AMOUNT_1]" in safe and "30%" in safe and "검수기준" in safe
     assert "60,000" not in safe and "Q-03" not in safe
     assert policy.alias("Q-03") in safe
@@ -209,7 +229,12 @@ def test_reference_quote_is_scoped_to_sent_section(monkeypatch):
 
     policy = outbound_text.guard(PROJECT, "agent2")
     clause = "계약금액 60,000,000원, 견적서 Q-03과 검수기준에 따른다."
-    safe = policy.data({"doc_id": "D", "section_id": "S", "text": clause})
+    source = dict(doc_id="D", section_id="S", text=clause, project_id=PROJECT, doc_version="v1")
+    usage = _approved_usage([source])
+    policy.approved_sections = usage.approved_sections
+    policy.approved_versions = usage.approved_versions
+    policy.line_origins = ("SECTION",)
+    safe = json.loads(policy.prompt(json.dumps([source])))[0]
     quote = safe["text"].split(", ")[-1]
     assert "Q-03" not in quote and "검수기준" in quote
     cite = agent.Cite(doc_id=safe["doc_id"], section_id=safe["section_id"], quote=quote,
@@ -219,9 +244,34 @@ def test_reference_quote_is_scoped_to_sent_section(monkeypatch):
     assert doc_tools.verify_quote(restored.quote, restored.doc_id, restored.section_id)["verified"]
     assert "60,000" not in restored.quote
     partial = quote.split("과 검수기준")[0][:-1]
-    assert policy.restore(cite.model_copy(update={"quote": partial})).quote == partial
+    assert (restored.doc_id, restored.section_id) == (source["doc_id"], source["section_id"])
+    assert restored.quote == clause.split(", ")[-1]
+    assert safe["text"].startswith("계약금액 [AMOUNT_1]")
+
+    def assert_rejected(request_policy, invalid_cite):
+        with pytest.raises(agent.Agent2Hold) as caught:
+            request_policy.restore(invalid_cite)
+        assert type(caught.value) is agent.Agent2Hold
+        assert caught.value.diagnostic_code == "DLP_INSPECTION"
+
+    # Only restore() may satisfy the negative assertion.
+    assert_rejected(policy, cite.model_copy(update={"quote": partial}))
     for edit in ({"section_id": policy.alias("other")}, {"doc_id": policy.alias("other")},
                  {"quote": quote + "미확인"}, {"doc_id": "D", "section_id": "S"}):
         changed = cite.model_copy(update=edit)
-        assert policy.restore(changed).quote == changed.quote
-    assert policy.restore(cite.model_copy(update={"quote": safe["text"]})).quote.startswith("계약금액 [AMOUNT_1]")
+        assert_rejected(policy, changed)
+    assert_rejected(policy, cite.model_copy(update={"quote": safe["text"]}))
+
+    # The same approved text in a new request must acquire new aliases.
+    current = outbound_text.guard(PROJECT, "agent2")
+    current.approved_sections = usage.approved_sections
+    current.approved_versions = usage.approved_versions
+    current.line_origins = ("SECTION",)
+    row, = json.loads(current.prompt(json.dumps([source])))
+    current_quote = row["text"].split(", ")[-1]
+    assert current_quote != quote
+    fresh = cite.model_copy(update={"doc_id": row["doc_id"], "section_id": row["section_id"],
+                                    "quote": current_quote})
+    assert current.restore(fresh) == restored
+    assert_rejected(current, cite)
+    assert_rejected(current, fresh.model_copy(update={"quote": quote}))

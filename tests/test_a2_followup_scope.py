@@ -54,6 +54,12 @@ def test_conservative_excerpt(contract, monkeypatch):
     prefix = "검색 기능은 포함한다."
     row = dict(doc_id="base", section_id="sec", snippet=prefix)
     rows["base", "sec"]["text"] = prefix + " 계약금 300만원."
-    ToolAgent2._check_excerpts({"results": [row]}, {"base"}, agent._Usage(inp.context.project_id),
-                               "choose_next_action")
+    # Snapshot only the authorized row, after setting the complete synthetic text.
+    usage = agent._Usage(inp.context.project_id)
+    source = rows["base", "sec"]
+    assert source["project_id"] == usage.project
+    ref = ("base", "sec", source["text"])
+    usage.approved_versions = {ref: source["doc_version"]}
+    usage.approved_sections = frozenset(usage.approved_versions)
+    ToolAgent2._check_excerpts({"results": [row]}, {"base"}, usage, "choose_next_action")
     assert row["snippet"] == "[PRIVATE]"
