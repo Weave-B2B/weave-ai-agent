@@ -178,6 +178,45 @@ class Protection:
         return self.text(re.sub(r"\b[A-Z]{2,8}-[A-Z]-\d{3}-v\d+\.\d+", lambda m: self.alias(m[0]), value),
                          evidence=evidence, _slot=key, approved=approved)
 
+    def _read_refs(self, rows, protected):
+        """Use only the current server-built read view. Never create aliases here."""
+        refs = {}
+        approved = getattr(self, "approved_sections", frozenset())
+        for row, safe in zip(rows, protected, strict=True):
+            if not isinstance(row, dict):
+                continue
+            doc, sec, text = row.get("doc_id"), row.get("section_id"), row.get("text")
+            if not all(isinstance(v, str) and v.strip() for v in (doc, sec, text)):
+                continue
+            if ":" in doc or ":" in sec or (doc, sec, text) not in approved:
+                continue
+            d, s = self.aliases.get(doc), self.aliases.get(sec)
+            if not d or not s or (d, s) != (safe.get("doc_id"), safe.get("section_id")):
+                continue
+            refs[f"{doc}:{sec}"] = f"{d}:{s}"
+        return refs
+
+    @staticmethod
+    def _protect_read_history(history, protected, refs):
+        # The normal DLP scan has already processed every value, including these
+        # references. Never convert arbitrary "read" fields into restorable IDs.
+        def resolve(ref):
+            if not isinstance(ref, str) or ref not in refs:
+                raise MailHold("INVALID_STRUCTURE")
+            return refs[ref]
+
+        for step, safe in zip(history, protected, strict=True):
+            if not isinstance(step, dict):
+                continue
+            result = step.get("result")
+            if not isinstance(result, dict) or "read" not in result:
+                continue
+            if refs is None or step.get("action") != "get_section":
+                raise MailHold("INVALID_STRUCTURE")
+            value = result["read"]
+            safe["result"]["read"] = ([resolve(v) for v in value]
+                                      if isinstance(value, list) else resolve(value))
+
     def prompt(self, user):
         self.financial_hint = None
         try:
@@ -187,7 +226,9 @@ class Protection:
             # before detection. Do not interpret customer text as prompt syntax.
             from app.agents.agent2.financial_guard import strict_pairs
             result = []
-            for i, line in enumerate(user.split("\n")):
+            lines = user.split("\n")
+            read_refs = {}
+            for i, line in enumerate(lines):
                 origins = getattr(self, "line_origins", ())
                 if self.collect_financial_hint is True:
                     self.origin = origins[i] if i < len(origins) else "OTHER"
@@ -207,7 +248,15 @@ class Protection:
                     obj = None
                 if isinstance(obj, (list, dict)):
                     section_line = (isinstance(obj, list) and i < len(origins) and origins[i] == "SECTION")
-                    result.append(json.dumps(self.data(obj, section_line=section_line), ensure_ascii=False))
+                    protected = self.data(obj, section_line=section_line)
+                    previous = lines[i - 1] if i else None
+                    if section_line and previous == "<read_sections>":
+                        read_refs = self._read_refs(obj, protected)
+                    history = i < len(origins) and origins[i] == "HISTORY"
+                    if isinstance(obj, list) and (previous == "<history>" or history):
+                        trusted = history and previous == "<history>"
+                        self._protect_read_history(obj, protected, read_refs if trusted else None)
+                    result.append(json.dumps(protected, ensure_ascii=False))
                 elif obj is not None:
                     raise MailHold("INVALID_STRUCTURE")
                 else:
