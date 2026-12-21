@@ -65,14 +65,21 @@ def test_overlap_cannot_release(project, monkeypatch):
     ("잔금 1234567", 5, False), ("검색 기능", 3, False),
 ])
 def test_full_source_before_excerpt(project, monkeypatch, full, cut, blocked):
-    section = {"project_id": project, "text": full}
+    section = dict(project_id=project, doc_id="d", section_id="s", doc_version="v1", text=full)
     monkeypatch.setattr(tool_agent, "sections", lambda: {("d", "s"): section})
     row = dict(doc_id="d", section_id="s", snippet=full[:cut])
     counts = HoldCounts()
-    args = ({"results": [row]}, {"d"}, agent._Usage(project, diagnostics=counts), "choose_next_action")
+    # Bind the authorized full source even in financial negative controls.
+    # A scope failure must not accidentally satisfy a financial rejection test.
+    usage = agent._Usage(project, diagnostics=counts)
+    ref = ("d", "s", full)
+    usage.approved_versions = {ref: section["doc_version"]}
+    usage.approved_sections = frozenset(usage.approved_versions)
+    args = ({"results": [row]}, {"d"}, usage, "choose_next_action")
     if blocked:
-        with pytest.raises(agent.Agent2Hold):
+        with pytest.raises(agent.Agent2Hold) as held:
             tool_agent.ToolAgent2._check_excerpts(*args)
+        assert held.value.diagnostic_code in {"DLP_FINANCIAL_REVIEW", "DLP_ACCOUNT_REVIEW"}
         assert sum(counts.snapshot().values()) == 1
     else:
         tool_agent.ToolAgent2._check_excerpts(*args)

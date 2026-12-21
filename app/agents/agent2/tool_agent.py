@@ -255,12 +255,24 @@ class ToolAgent2(LlmAgent2):
                         or source.get("project_id") != usage.project
                         or not source["text"].startswith(row["snippet"])):
                     raise Agent2Hold("DLP_SECTION_SCOPE")
+                ref = (*key, source["text"])
+                version = getattr(usage, "approved_versions", {}).get(ref)
+                from app.agents.agent2.financial_context import check_provenance, same_revision, valid_row
+                check_provenance(row, usage.project, version)
+                if (not version or ref not in usage.approved_sections
+                        or source.get("doc_id") != key[0] or source.get("section_id") != key[1]
+                        or not same_revision(source.get("doc_version"), version)):
+                    raise Agent2Hold("DLP_SECTION_SCOPE")
+                from app.agents.agent2.financial_context import check_related_pay
+                check_related_pay(source, source["text"])
+                check_related_pay(row, source["text"])
                 if source["text"] == row["snippet"]:
                     continue  # The whole field goes through the normal prompt guard.
                 if policy is None:
                     policy = guard(usage.project, "agent2")
                     policy.collect_financial_hint = usage.diagnostics is not None
-                protected = policy.text(source["text"], evidence=True, _slot="clipped")
+                bound = valid_row(row, "snippet")
+                protected = policy.text(source["text"], evidence=True, _slot="clipped", bound=bound)
                 # A cut through a protected span could expose a partial token.
                 if protected != source["text"]:
                     row["snippet"] = "[PRIVATE]"

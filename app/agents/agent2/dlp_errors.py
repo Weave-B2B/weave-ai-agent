@@ -33,6 +33,13 @@ class Agent2Hold(AgentFailure):
                                     message="외부 전송 정책 또는 개인정보 검사 확인이 필요합니다."))
 
 
+class UnverifiedCitation(Agent2Hold):
+    """One unsupported prose citation in an otherwise bound model response."""
+
+    def __init__(self):
+        super().__init__("DLP_INSPECTION")
+
+
 def inspection_error(exc):
     from app.agents.mail_dlp import MailHold
     from app.integrations.mail_ner import NerUnavailable
