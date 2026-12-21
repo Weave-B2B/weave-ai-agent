@@ -119,7 +119,7 @@ AI 신규 회귀: `tests/test_question_identity.py`, `tests/test_slack_reconcile
 
 Backend 소스/회귀: `change-service/src/main/java/com/weave/run/service/QuestionBindings.java`와 기존 coordination service/contract/controller, `QuestionBindingsTest.java`, `clarifier-question-bindings.json`, 격리 포트/종료 파일을 지원하는 기존 테스트 서버 launcher.
 
-작업 증거 디렉터리: `/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-question-dedup-20261216/`.
+작업 증거 디렉터리: `clarifier-question-dedup-20261216` (저장소 외부 검증 산출물).
 
 - `observed-runs.json`, `observed-results.json`, `run-events.json`: 원본 상태·결과·trace의 읽기 Snapshot
 - `runtime-changes.diff`, `source-before/`, `verified-source-hashes.json`: 기존 9개 runtime 파일의 작업 전후 비교 및 검증 시점 hash

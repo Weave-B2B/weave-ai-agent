@@ -1,17 +1,19 @@
-# Clarifier · Supervisor 최종 독립 성능 평가 보고서 (Blind 40건, `formal=False`)
+# Clarifier · Supervisor Blind 40건 잠정 평가 보고서 (`formal=False`)
 
-- **평가 일시**: 2026-12-17 KST  
-- **평가 대상 버전**: Codex 최종 고도화·회귀 수정본 ([clarifier-final-regression-report-20261217.md](file:///Users/mac/Documents/Project/Practical_Project/development/weave-ai-agent/docs/orchestration/clarifier-final-regression-report-20261217.md))  
-- **동결 아티팩트**: [model-lock.json](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-eval-20261217/model-lock.json) (`structure_hash: ca7cfb05d78bb9e1e9e3fd87b11f2fac17087fa210f08e8a8509ab5314789759`)  
-- **Blind 데이터셋**: [clarifier-blind-v0.1.0-20261216](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-v0.1.0-20261216/) (40건 × 2회 반복, `status: review_needed` 동결 Gold 그대로 사용, `formal=False`)  
-- **공유 예산 장부**: [budget-ledger.sqlite3](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-eval-stage2-20261216/budget-ledger.sqlite3) (`stopped=false`, 신규 Timeout/미확인 예약 0건)  
-- **전체 집계 JSON**: [blind-analysis.json](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-eval-20261217/blind-analysis.json)
+> 경로 안내: 저장소 외부의 검증 산출물은 파일명만 표시하며 개인 로컬 경로·링크는 공개하지 않습니다. 저장소에 있는 파일만 상대 링크로 연결합니다.
+
+- **평가 일시**: 2026-12-17 KST
+- **평가 대상 버전**: Codex 최종 고도화·회귀 수정본 ([clarifier-final-regression-report-20261217.md](clarifier-final-regression-report-20261217.md))
+- **동결 아티팩트**: `model-lock.json` (`structure_hash: ca7cfb05d78bb9e1e9e3fd87b11f2fac17087fa210f08e8a8509ab5314789759`)
+- **Blind 데이터셋**: `clarifier-blind-v0.1.0-20261216` (40건 × 2회 반복, `status: review_needed` 동결 Gold 그대로 사용, `formal=False`)
+- **공유 예산 장부**: `budget-ledger.sqlite3` (`stopped=false`, 신규 Timeout/미확인 예약 0건)
+- **전체 집계 JSON**: `blind-analysis.json`
 
 > [!IMPORTANT]
-> **지표 구분 원칙 (`formal=False`)**  
-> 1. **실제 관측 지표 (Observed, 확정)**: 모델/시스템 실행 결과에서 직접 측정되는 값 (완료율, 열린 질문 수, 차단 수준 분포, 중복 질문, 문서 초안 생성률, 공수 산정 실행률, 반복 일치율, 비용, 지연).  
-> 2. **잠정 평가 지표 (Provisional, `formal=False`)**: 사람 검수 전(`review_needed`) 동결 Gold 초안의 `question_policy`·`accepted_question_intent`와 기계적으로 대조해 계산한 지표 (`must_not_ask` 위반, 필수 질문 포착률, 잠정 필수 Precision).  
-> 3. **정식 채점 미확정 지표 (Unscored, 사람 검수 필수)**: [score.py](file:///Users/mac/Documents/Project/Practical_Project/development/weave-ai-agent/eval/clarifier/score.py)의 `formal=True` 정식 지표(`necessity_precision`, `strict_precision`, `essential_recall`, `answerability`, `redundancy`)는 사람 2인 검수(`review.csv`) 및 의미 매핑 전까지 **미확정**입니다.
+> **지표 구분 원칙 (`formal=False`)**
+> 1. **실제 관측 지표 (Observed, 확정)**: 모델/시스템 실행 결과에서 직접 측정되는 값 (완료율, 열린 질문 수, 차단 수준 분포, 중복 질문, 문서 초안 생성률, 공수 산정 실행률, 반복 일치율, 비용, 지연).
+> 2. **잠정 평가 지표 (Provisional, `formal=False`)**: 사람 검수 전(`review_needed`) 동결 Gold 초안의 `question_policy`·`accepted_question_intent`와 기계적으로 대조해 계산한 지표 (`must_not_ask` 위반, 필수 질문 포착률, 잠정 필수 Precision).
+> 3. **정식 채점 미확정 지표 (Unscored, 사람 검수 필수)**: [score.py](../../eval/clarifier/score.py)의 `formal=True` 정식 지표(`necessity_precision`, `strict_precision`, `essential_recall`, `answerability`, `redundancy`)는 사람 2인 검수(`review.csv`) 및 의미 매핑 전까지 **미확정**입니다.
 
 ---
 
@@ -53,7 +55,7 @@
 | **정식 채점 지표 (`score.py formal=True`)** | 미확정 | 미확정 | 미확정 | `review.csv` 사람 2인 검수 완료 후 산출 |
 
 > [!WARNING]
-> **트레이드오프 핵심 요약 (장표 필수 반영)**:  
+> **트레이드오프 핵심 요약 (장표 필수 반영)**:
 > 고도화(`B1`, `B3`)는 **불필요 질문(평균 21건→0~2건), 계약 떠넘기기, 중복 질문(0건), 문서 생성률(+8.8~11.3%p), 반복 안정성**을 크게 개선했으나, 동결 Gold 초안 기준으로 **필수 질문 사례 포착률이 `7.5/10 (75%)` → `3.0/10 (30%)`로 하락**했습니다. 이 하락분(`5건`: `022, 025, 026, 027, 039`)은 질문 누락이라기보다 Gate가 **"예비 견적용 좁은 가정(`ASSUME/DEFER, block_level=none`)"으로 적극 전환**한 결과이며, 나머지 `2건`(`029, 036`)은 상류 Fixture 미생성으로 `B0·B1·B3` 모두 0질문이었습니다.
 
 ---
@@ -87,14 +89,14 @@
 
 ### 4.1 `CL-BLD-029` · `CL-BLD-036`: 상류 고정 Fixture 구조 및 `LlmAgent3` 미생성으로 인한 공통 0질문
 두 사례는 Gate가 필수 질문을 기각한 것이 아니라 **Clarifier/Gate에 해당 필수 gap 자체가 전달되지 않아 B0·B1·B3 6회 실행 모두 0질문**이 되었습니다.
-1. **고정 상류 입력 구조 원인 (`replay.py`)**: [roles/fixtures.jsonl](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-v0.1.0-20261216/roles/fixtures.jsonl)에는 `coordination_input.candidate_gaps`에 각각 `vip_rate_rule`(`029`)·`crm_spec`(`036`)이 적혀 있으나, `run_partial_replay`([replay.py](file:///Users/mac/Documents/Project/Practical_Project/development/weave-ai-agent/eval/clarifier/replay.py#L102-L170))는 `agent1_output.gaps`(`[]`)와 `agent2_output.gaps`(`[]`)만 상류 고정 출력으로 사용하고 `coordination_input.candidate_gaps`는 주입하지 않으며 Agent 3만 실제 LLM(`LlmAgent3`)을 호출합니다.
+1. **고정 상류 입력 구조 원인 (`replay.py`)**: `roles/fixtures.jsonl`에는 `coordination_input.candidate_gaps`에 각각 `vip_rate_rule`(`029`)·`crm_spec`(`036`)이 적혀 있으나, `run_partial_replay`([replay.py](../../eval/clarifier/replay.py#L102-L170))는 `agent1_output.gaps`(`[]`)와 `agent2_output.gaps`(`[]`)만 상류 고정 출력으로 사용하고 `coordination_input.candidate_gaps`는 주입하지 않으며 Agent 3만 실제 LLM(`LlmAgent3`)을 호출합니다.
 2. **실행 시 `LlmAgent3` 동작 결과**:
    - **`CL-BLD-029`** (VIP 거래처 4단계 가격 등급 추가): A1/A2 gaps가 모두 `[]`이고, 실제 호출된 `LlmAgent3`도 `vip_rate_rule` gap 없이 곧바로 `IMPACT_DRAFT_READY`(`4.5 MD`, 공급가액 `2,925,000원`)를 생성해 B0·B1·B3 모두 0질문·`waiting_final_review`로 진행했습니다.
    - **`CL-BLD-036`** (외부 CRM 실시간 전송 API): A1/A2 gaps가 `[]`이고, `LlmAgent3`가 `crm_spec`(`blocking=True`) 대신 **비차단(`blocking=False`) `crm_interface_details` gap**만 생성하거나(`B3 r1`은 gap 0건) Gate가 기술 담당자 `ASSUME/none`(단방향 REST 가정)으로 처리해 6회 모두 `waiting_final_review`(`6.5 MD`, `4,300,000원`)로 진행했습니다.
 
 ### 4.2 `CL-BLD-030`: `estimate_only` 계약 불일치로 인한 `document_stage_error` (B0·B1·B3 공통)
 - **요청/고정 A1**: `"승인 단계를 없애면 어떨까요? 당장 반영하라는 건 아니고 영향 검토 부탁드립니다."`에 대해 고정 `agent1_output`이 `CR-B-008-1`을 `estimate_only`로 분류하고 `approval_check`("바로 개발 착수할까요?", `blocking=True`)를 붙였습니다.
-- **오류 원인**: Supervisor(`decision.py`)가 `estimate_only` 항목을 산정 대상에서 제외하고 `draft_documents`를 호출하나, Agent 3 어댑터는 기존 계약에 따라 `AdapterError: estimate_only의 의미를 먼저 확정해야 합니다.`를 발생시킵니다([replay.py](file:///Users/mac/Documents/Project/Practical_Project/development/weave-ai-agent/eval/clarifier/replay.py#L145-L152)).
+- **오류 원인**: Supervisor(`decision.py`)가 `estimate_only` 항목을 산정 대상에서 제외하고 `draft_documents`를 호출하나, Agent 3 어댑터는 기존 계약에 따라 `AdapterError: estimate_only의 의미를 먼저 확정해야 합니다.`를 발생시킵니다([replay.py](../../eval/clarifier/replay.py#L145-L152)).
 - **차이점**: B0는 `approval_check` 불필요 질문 1건을 열어 둔 채 오류에 도달했고, **B1·B3는 Gate가 `RESOLVE/none`("원문이 영향 검토임을 명시")으로 불필요 질문을 제거**한 뒤 동일한 상류 `estimate_only` 고정 Fixture로 인해 문서 단계 오류를 기록했습니다.
 
 ---
@@ -119,5 +121,5 @@
 
 ## 6. 평가 한계 및 종합 판단
 
-- **평가 한계**: (1) `review.csv` 사람 승인 미완료로 공식 `score.py` `formal=True` 지표는 미확정(`formal=False`), (2) 고정 `Agent 1/2` 스냅샷 및 `FakeCoordinatedRunStateClient` 기반이며 `Project Context = off` 상태, (3) Blind Gold에 선택지 루브릭이 없어 선택지 품질은 [clarifier-writer-choices-20261216](file:///Users/mac/Documents/Project/Practical_Project/outputs/clarifier-writer-choices-20261216/) 검증 결과로 분리 평가했습니다.
+- **평가 한계**: (1) `review.csv` 사람 승인 미완료로 공식 `score.py` `formal=True` 지표는 미확정(`formal=False`), (2) 고정 `Agent 1/2` 스냅샷 및 `FakeCoordinatedRunStateClient` 기반이며 `Project Context = off` 상태, (3) Blind Gold에 선택지 루브릭이 없어 선택지 품질은 `clarifier-writer-choices-20261216` 검증 결과로 분리 평가했습니다.
 - **최종 관찰**: 고도화 구조(`B1`, `B3`)는 불필요 질문·계약 떠넘기기·중복 질문을 대폭 줄이고 문서 초안 생성률과 반복 안정성을 높였으나, `essential_identity` 유형에서 **좁은 가정(`ASSUME/none`)으로 전환하며 필수 질문을 놓치는 트레이드오프(`7.5/10 → 3.0/10`)**가 Blind 40에서 명확히 관측되었습니다. 특히 **`B1` (`Gate Luna`)은 `B3` (`Gate Terra`) 대비 불필요 질문 0건·잠정 정밀도 85.7%·문서 초안 95.0%·반복 안정성 최고·비용 1/4.3**을 기록했습니다.

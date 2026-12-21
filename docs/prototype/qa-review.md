@@ -6,7 +6,7 @@
 
 매니저가 전달한 사용자 직접 답변 **“QA 검토만 승인, 수정 전에는 다시 확인”**에 따른 검토다. 목표는 혼합안 B의 C02~C06 로컬 UI와 기존 Agent 3 API 경계를 독립 검증하는 것이다. 제품 코드·테스트·설정은 수정하지 않았다. QA 작성 파일은 이 보고서 하나다. 기존 사용자 변경을 되돌리지 않았다. 수정 및 수정 후 재검증 착수는 별도 승인 대상이다.
 
-- 저장소: `/Users/mac/Documents/Project/Practical_Project/development/weave-ai-agent`
+- 저장소: [weave-ai-agent 저장소 루트](../../README.md)
 - 제품 검토 경로: `prototype/**`, `app/main.py`의 정적 mount 추가
 - 기준: `AGENTS.md`, 원본 `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/validate-conventions.yml`, `.agents/skills/manager-dev-workflow/SKILL.md` 및 protocol, `docs/dev-workflow/project.json`, `docs/prototype/source-map.md`, `readiness.md`, `implementation-plan.md`의 UI-01~13, `docs/agent3/agent3-mvp.md`
 - 위 로컬 문서는 실제 읽었다. `source-map.md`에 연결된 Notion 원문은 이번 QA에서 재조회하지 않았다. 기획 문서의 제안/검토 상태를 전체 제품 승인으로 승격하지 않았다.
