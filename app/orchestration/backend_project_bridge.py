@@ -328,11 +328,10 @@ def _build_item_id_map(conn, review_version_id: str, a1_items: list[dict[str, An
     if not db_items:
         return mapping
 
-    for idx, r in enumerate(db_items):
+    # 저장 순서(created_at·UUID)는 업무 순서가 아니므로 R{n}·item-{n} 키를 저장 순서로 만들지 않는다.
+    for r in db_items:
         rid = str(r[0])
         mapping[rid] = rid
-        mapping[f"R{idx + 1}"] = rid
-        mapping[f"item-{idx + 1}"] = rid
 
     used_db_ids: set[str] = set()
     for idx, it in enumerate(a1_items):
@@ -354,14 +353,7 @@ def _build_item_id_map(conn, review_version_id: str, a1_items: list[dict[str, An
                 if rid not in used_db_ids and (r[2] or "").strip() == text:
                     matched_rid = rid
                     break
-        if not matched_rid:
-            for r in db_items:
-                rid = str(r[0])
-                if rid not in used_db_ids and (r[1] or "").strip().lower() == itype:
-                    matched_rid = rid
-                    break
-        if not matched_rid and idx < len(db_items):
-            matched_rid = str(db_items[idx][0])
+        # 유형만 같거나 배열 순서가 같다는 이유로 다른 항목에 연결하지 않는다. 못 찾으면 연결하지 않는다(확인 필요).
         if matched_rid:
             used_db_ids.add(matched_rid)
             if raw_id:
