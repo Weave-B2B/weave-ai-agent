@@ -466,11 +466,13 @@ def sync_local_run_to_backend(project_id: str, case_id: str, store: Any = None) 
                                     source_start, source_end, predecessor_item_ids, change_kind, intent,
                                     created_at, created_by
                                 )
-                                VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, '[]'::jsonb, %s, %s, now(), %s)
+                                VALUES (%s, %s, %s, %s, %s, %s, 'AI', %s, %s, '[]'::jsonb, %s, %s,
+                                        now() + (%s * interval '1 microsecond'), %s)
                                 ON CONFLICT DO NOTHING
                                 """,
                                 (ri_id, rv_id, src_id, ri_id, itype, content, s_start, s_end,
-                                 it.get("change_kind") if itype == "function" else None, it.get("intent"), actor_id),
+                                 it.get("change_kind") if itype == "function" else None, it.get("intent"),
+                                 idx, actor_id),  # 같은 트랜잭션의 now()가 같으므로 Agent 1 순서대로 1µs씩 늘린다
                             )
                     conn.execute(
                         "UPDATE ai_analysis SET analysis_status = 'COMPLETED', result = %s::jsonb, completed_at = now() WHERE ai_analysis_id = %s",
