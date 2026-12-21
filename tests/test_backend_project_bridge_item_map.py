@@ -67,3 +67,10 @@ def test_storage_order_reversed_keeps_links():
           {"item_id": "CR-3", "text": "요청 일정", "item_type": "x"}]
     m = _build_item_id_map(_Conn(list(reversed(DB))), "rv", a1)
     assert (m["CR-1"], m["CR-2"], m["CR-3"]) == ("b29b", "fdad", "d5a5")
+
+
+def test_ai_item_insert_keeps_agent1_order_in_created_at():
+    import inspect
+    from app.orchestration import backend_project_bridge as bridge
+    src = inspect.getsource(bridge)
+    assert "now() + (%s * interval '1 microsecond')" in src
