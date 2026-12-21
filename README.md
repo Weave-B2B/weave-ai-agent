@@ -1,228 +1,210 @@
-# 업무 범위 판단 조정 Agent
+# weave-ai-agent
 
-> 고객의 변경 요청이 계약 범위에 포함되는지 판단하고, 범위 밖인 경우 영향 산정과 협의용 초안을 준비하는 AI 에이전트 서버입니다.
+**Ziper의 변경 요청을 구조화하고, 계약 근거와 추가 작업의 영향을 정리하는 AI 서버입니다.**
 
-**팀 개발 워크플로:** [공유 개발 스킬 사용법](docs/dev-workflow/README.md) — 다른 에이전트 개발·API/화면 기능 추가에 저장소의 역할 정의와 QA 절차를 재사용할 수 있습니다.
+SI 프로젝트에서 메일로 들어온 요청이 계약에 포함되는지 확인하고, 추가 작업의 공수·비용을 설명할 수 있도록 돕습니다. 요청 원문, 계약 인용, 산정 근거와 확인할 질문을 연결하며, PM은 AI 제안을 검토해 범위와 후속 진행을 결정합니다.
 
-**에이전트 3 MVP 추가 (#5):** [산정 → PM 승인 → 협의안 실행 안내](docs/agent3/agent3-mvp.md). 에이전트 1과 같은 구조화 LLM 클라이언트를 사용하며, 별도의 `/agent3` API로 먼저 연동합니다. 실제 모델 품질·CN DB 연동은 별도 검증 대상입니다. 아래 공통 `/cases` 흐름의 기존 상태 전이는 유지합니다.
+[프로젝트 소개](https://github.com/Weave-B2B) · [서비스](https://zipercent.cloud) · [Frontend](https://github.com/Weave-B2B/weave-frontend) · [Backend MSA](https://github.com/Weave-B2B/weave-msa) · [Infra](https://github.com/Weave-B2B/weave-infra) · [문서 안내](docs/README.md)
 
-**테스트 화면:** `python -m streamlit run app/demo_streamlit.py`의 **③ Agent3** 탭에서 입력·산정·공수 수정·승인·협의안을 확인할 수 있습니다. 에이전트 3만 열려면 `python -m streamlit run app/demo_agent3.py`를 사용합니다. 기본 모드는 반복 실행 가능한 오프라인 가상 응답입니다.
+## 문제와 처리 흐름
 
-현재 프로젝트는 **REST API와 결정적 오케스트레이션 엔진을 검증하는 MVP**입니다. 기본 실행 모드인 `fixture`는 평가 데이터셋의 예시 출력을 사용합니다.
+| 문제 | AI 서버의 처리 | 검토할 결과 |
+| --- | --- | --- |
+| 요청·문의·일정이 한 메일에 섞임 | Agent 1이 항목과 의도를 구조화 | 원문에 연결된 요청 항목 |
+| 계약 포함 여부를 설명하기 어려움 | Agent 2가 기준선 문서를 검색하고 인용 검증 | 항목별 범위 제안과 근거 |
+| 추가 공수와 견적의 근거가 부족함 | Agent 3가 작업·활동을 나누고 계산 도구 연결 | 공수 내역·가정·계산 결과·협의 초안 |
+| 정보 부족이나 수정 후 흐름이 끊김 | Supervisor·Clarifier가 질문과 재실행 조정 | 질문·답변 이력·대기 및 재개 상태 |
 
-## 목차
-
-- [주요 기능](#주요-기능)
-- [기술 처리 흐름](#기술-처리-흐름)
-- [기술 스택](#기술-스택)
-- [설치 및 실행](#설치-및-실행)
-- [환경 변수](#환경-변수)
-- [API](#api)
-- [프로젝트 구조](#프로젝트-구조)
-- [테스트 및 평가](#테스트-및-평가)
-- [현재 범위와 참고 사항](#현재-범위와-참고-사항)
-
-## 주요 기능
-
-| 기능 | 설명 | 상태 |
-|---|---|---|
-| 요청 구조화 (①) | 고객 요청을 작업 항목과 확인 질문으로 정리합니다. | Fixture 출력으로 흐름 검증 |
-| 계약 범위 판단 (②) | 기준선 문서에서 근거를 찾고 변경 요청의 범위를 판단합니다. | 검색 도구·인용 검증 가드 구현 |
-| 영향 산정 및 초안 (③) | 공수·금액·일정 영향과 협의용 초안을 준비합니다. | 계산 도구·호출 전 검사 구현 |
-| 사람 검토 단계 | PM 항목 확인, PM 검토, 리드 승인을 단계 사이에 둡니다. | API 및 상태 전이 구현 |
-| 안전한 재실행 | 변경 종류에 따라 후속 결과를 무효화하고 이전 결과를 보존합니다. | 엔진 구현 |
-| REST API | 케이스 실행·상태 조회·재개·질문 답변·실패 재시도를 제공합니다. | 구현 |
-
-## 기술 처리 흐름 (MVP)
-
-```text
-요청 입력
-   │
-   ▼
-① 요청 구조화 ── 확인 질문이 있으면 입력 대기
-   │
-   ▼
-[PM 항목 확인] (기능 확장 시 자동화 처리)
-   │
-   ▼
-② 문서 검색 · 계약 범위 판단
-   │
-   ▼
-[PM 검토]
-   │
-   ▼
-③ 영향 산정 · 협의용 초안
-   │
-   ▼
-[리드 검토] ── 승인 ──▶ 완료
+```mermaid
+flowchart LR
+    INPUT[고객 요청·계약 기준선] --> A1[Agent 1: 요청 구조화]
+    A1 --> A2[Agent 2: 계약 근거·범위 제안]
+    A2 --> A3[Agent 3: 예비 공수·비용·협의 초안]
+    A2 -. 범위 검토·수정 .-> PM[PM 검토]
+    PM --> A3
+    A3 --> REVIEW[최종 검토]
+    A1 -. 정보 부족 .-> Q[Clarifier: 질문·답변]
+    A2 -. 정보 부족 .-> Q
+    A3 -. 정보 부족 .-> Q
+    Q --> RESUME[영향 단계부터 재개]
+    RESUME --> A1
+    RESUME --> A2
+    RESUME --> A3
 ```
 
-### 처리 원칙
+위 그림은 백엔드 Run 기반 Supervisor의 주요 흐름입니다. PM 확정 전에도 예비 산정할 수 있으며, 입력·범위 판단·산정 가능 여부에 따라 질문, 보류, 재조사로 분기합니다. 초기 `/cases` Engine은 Agent 2 이후 PM 검토를 거쳐 Agent 3으로 진행합니다. **AI 결과, PM 판단, 최종 승인과 고객 합의는 각각 구분합니다.**
 
-- 엔진은 단계의 순서, 대기, 재개, 재실행과 상태 저장을 담당합니다. 계약 판단이나 공수 산정 자체를 대신하지 않습니다.
-- ②의 인용은 `verify_quote`를 통과해야 합니다. 유효한 근거가 없으면 판단을 `unclear`로 낮춥니다.
-- 금액·일정 공식은 백엔드에서만 실행합니다. AI의 `calc_cost`·`calc_pricing`은 공식 API 호출 도구이며 LLM 금액을 허용하지 않습니다. 백엔드 없는 `--mode fake`는 저장된 합성 예시만 재생합니다. [계산 연결·시연 제한](docs/agent3/calc-v1-spec.md)
-- PM 검토가 끝나지 않았거나 입력·버전 검사가 실패하면 ③을 호출하지 않습니다.
-- `state_revision`으로 오래된 화면의 덮어쓰기를 막습니다. 충돌 시 HTTP `409`를 반환합니다.
-- 재실행으로 무효화된 결과도 삭제하지 않고 보관합니다.
+## 주요 구성
 
-## 기술 스택
+| 구성 | 구현 내용 | 상세 |
+| --- | --- | --- |
+| Agent 1 | 구조화 LLM 초안, 유형·의도 분류, 원문 span·ID 조립 | [요청 구조화](app/agents/agent1/README.md) |
+| Agent 2 | 도구 선택형 계약 조사, 범위 제안, 기준선·인용 검증 | [계약 범위 판단](app/agents/agent2/README.md) |
+| Agent 3 | 활동 기반 공수 추정, 단가·계산 API 연결, 재산정·협의 문서 | [영향 산정](app/agents/agent3/README.md) |
+| 오케스트레이션 | Run 상태·개정 번호·실행 lease, 질문 통합·답변·재개 | [상태와 실행 조정](app/orchestration/README.md) |
+| 문서 처리·RAG | PDF 구조 추출·청킹, 임베딩·pgvector, 어휘·벡터 RRF 검색 | [파서·청킹 채택 과정](docs/indexing/parser-chunking-adoption.md) |
+| 문서 검토·등록 지원 | 문서 간 값 비교, 등록 판단, 기준선 추천 | [문서 검토 평가](eval/prompt_ab/doc_review/README.md) · [등록 API](app/api/internal_registration_routes.py) |
+| 메일·챗봇 | 메일 의도 분류·회신 지원, 변경 요청별 읽기 전용 질의응답 | [메일 분류](docs/mail-intent.md) · [챗봇](docs/change-request-chatbot.md) |
+| 비동기 작업·관측 | SQS worker, 색인·분석 전용 슬롯, 진행·오류 이벤트 | [워커](docs/worker-concurrency.md) · [실행 이벤트](docs/observability-event-log.md) |
 
-- **Python** · **FastAPI** · **Pydantic v2**
-- **Uvicorn** — ASGI 개발 서버
-- **pytest** · **HTTPX** — 테스트
-- 현재 상태 저장소: 메모리 기반
-- 현재 문서 검색: 문자 bigram 어휘 검색 기준선
+## 문서를 근거로 사용하는 RAG
 
-## 설치 및 실행
+```text
+PDF 원본 → Docling 구조 추출·품질 검사 → 필요한 페이지 보완 → 구조 청킹
+        → 임베딩·pgvector 저장 → 기준선 내 어휘·벡터 검색 → RRF 순위 결합
+        → 원문 문맥 조회 → 범위 제안 → 인용 검증
+```
 
-프로젝트 기준 Python 버전은 **3.11.9**입니다. `.python-version`을 지원하는 버전 관리 도구(예: pyenv)는 이 파일을 기준으로 인터프리터를 선택할 수 있습니다.
+- [PDF 파서](app/indexing/pdf_r2.py)와 [구조 청커](app/indexing/b1_v3.py)는 문서·쪽·조항의 출처를 보존합니다.
+- PDF 또는 임베딩 보호가 적용된 R2 색인은 보완할 페이지를 [로컬 OCR](app/indexing/local_ocr.py)로 읽습니다. 이 경로에는 Tesseract의 `kor+eng` 언어 데이터가 필요하며, 실패 시 외부 이미지 전사로 대체하지 않고 처리를 보류합니다.
+- [검색 도구](app/tools/doc_tools.py)는 `RETRIEVAL_MODE`로 어휘·벡터·하이브리드를 선택합니다. 하이브리드는 RRF로 순위를 결합하며, 임베딩이 꺼져 있으면 어휘 검색을 사용합니다.
+- [벡터 저장소](app/kb/vector_store.py)는 로컬 JSON과 pgvector를 지원합니다. 로컬 JSON은 모델·차원을 검사하고, pgvector는 모델·차원·정규화·입력 형식이 포함된 프로필을 검사합니다.
+- Agent 2는 허용된 기준선과 실제로 읽은 절을 바탕으로 판단합니다. 유효한 인용 근거가 없으면 `unclear`로 낮춥니다.
 
-Python 환경을 준비한 다음 저장소 루트에서 실행합니다.
+## 시스템 연결과 책임
+
+```mermaid
+flowchart TB
+    FE[Frontend] --> MSA[Backend MSA]
+    MSA -->|분석·색인 요청| Q[SQS]
+    Q --> W[AI worker]
+    MSA -->|내부 API| API[AI API]
+    API --> LOGIC[에이전트·오케스트레이션]
+    W --> LOGIC
+    LOGIC --> LLM[LLM·임베딩 공급자]
+    LOGIC --> KB[문서·벡터 검색]
+    LOGIC -->|Run 상태·결과·질문·공식 계산| MSA
+    W -->|일반 분석·색인 결과| RQ[SQS 결과 큐]
+    RQ --> MSA
+```
+
+업무 데이터·접근 권한·최종 승인·공식 금액 계산은 백엔드가 관리합니다. AI는 분석과 공수 제안, 도구 실행을 담당합니다. 일반 분석·색인은 결과 큐 또는 HTTP로 결과를 전달하고, 총괄 오케스트레이션은 진행 중 단계별 상태를 백엔드 Run에 저장합니다.
+
+외부 전송 보호는 메일 분류와 Agent 1·2·3, PDF·임베딩 경로별 스위치로 제어합니다. 활성 경로에서는 승인·사전·NER·마스킹 사본 검사를 수행하며 실패 시 전송을 보류합니다. **코드 지원 범위와 실행 환경의 활성화 상태는 다릅니다.** 실제 값과 준비 조건은 [설정 원본](app/core/config.py), [외부 전송 검사](app/agents/outbound_text.py), [Infra 안내](https://github.com/Weave-B2B/weave-infra/blob/dev/k8s/overlays/dev/ai-agent/README.md)를 확인합니다.
+
+## 팀 역할·기여
+
+| 담당자 | 역할·기여 |
+| --- | --- |
+| **고수연** | Agent 1 요청 구조화, 메일 의도 분류·회신 초안, 오케스트레이션 초기 설계·DTO/Run 연결 |
+| **선승규** | Agent 2 계약 범위 판단, 문서 검토·PDF 파서·청킹 개선, 임베딩·검색 방식 비교 평가 |
+| **임기민** | Agent 3 공수 산정, Supervisor·Clarifier 고도화, AI 챗봇·개발 활동 연동·실행 상태 관리 |
+| **최은기** | 외부 AI 전송 보호, 메일·분석·문서·임베딩 마스킹, Agent 2 금융정보 검사·인용 검증 보강 |
+
+<details>
+<summary>관련 코드·PR 근거</summary>
+
+| 담당자 | 관련 코드 | 병합 PR |
+| --- | --- | --- |
+| 고수연 | [요청 구조화](app/agents/agent1/agent.py) · [메일 분류](app/agents/mail_intent.py) · [회신 초안](app/agents/agent3/orchestration.py) · [Run API](app/api/run_routes.py) | [#4](https://github.com/Weave-B2B/weave-ai-agent/pull/4) · [#41](https://github.com/Weave-B2B/weave-ai-agent/pull/41) · [#139](https://github.com/Weave-B2B/weave-ai-agent/pull/139) · [#234](https://github.com/Weave-B2B/weave-ai-agent/pull/234) |
+| 선승규 | [범위 판단](app/agents/agent2/tool_agent.py) · [문서 검토](app/agents/doc_review/) · [PDF 파서](app/indexing/pdf_r2.py) · [검색 비교](eval/embedding_compare/) | [#143](https://github.com/Weave-B2B/weave-ai-agent/pull/143) · [#151](https://github.com/Weave-B2B/weave-ai-agent/pull/151) · [#161](https://github.com/Weave-B2B/weave-ai-agent/pull/161) · [#169](https://github.com/Weave-B2B/weave-ai-agent/pull/169) · [#175](https://github.com/Weave-B2B/weave-ai-agent/pull/175) |
+| 임기민 | [활동별 공수 산정](app/agents/agent3/activity_effort.py) · [Clarifier](app/orchestration/clarification_gate.py) · [챗봇](app/agents/chat/workflow.py) · [개발 활동 조사](app/agents/agent3/activity_probe.py) · [진행 이벤트](app/orchestration/progress.py) | [#160](https://github.com/Weave-B2B/weave-ai-agent/pull/160) · [#171](https://github.com/Weave-B2B/weave-ai-agent/pull/171) · [#177](https://github.com/Weave-B2B/weave-ai-agent/pull/177) · [#199](https://github.com/Weave-B2B/weave-ai-agent/pull/199) · [#224](https://github.com/Weave-B2B/weave-ai-agent/pull/224) |
+| 최은기 | [전송 검사](app/agents/outbound_text.py) · [메일 보호](app/agents/mail_dlp.py) · [금융정보 문맥 검사](app/agents/agent2/financial_context.py) · [인용 검증](app/agents/agent2/agent.py) | [#210](https://github.com/Weave-B2B/weave-ai-agent/pull/210) · [#222](https://github.com/Weave-B2B/weave-ai-agent/pull/222) · [#226](https://github.com/Weave-B2B/weave-ai-agent/pull/226) · [#246](https://github.com/Weave-B2B/weave-ai-agent/pull/246) |
+
+</details>
+
+## 기술 스택과 코드 위치
+
+Python **3.11.9**, FastAPI, Pydantic v2, HTTPX, Docling, PostgreSQL·pgvector, S3·SQS를 사용합니다. LLM은 OpenAI·Bedrock·OpenAI 호환 서버·Ollama·Fake를 지원합니다. **LangGraph는 별도 챗봇 워크플로에 적용**하며, 변경 요청 Run은 자체 상태·실행 조정 로직을 사용합니다.
+
+| 위치 | 내용 |
+| --- | --- |
+| [`app/api/`](app/api/) | 내부 분석·색인·메일·챗봇 API, Run·개별 에이전트 API |
+| [`app/agents/`](app/agents/) | Agent 1·2·3, 문서 검토·메일·챗봇 |
+| [`app/orchestration/`](app/orchestration/README.md) | Supervisor, Clarifier, 상태·답변·재실행 |
+| [`app/indexing/`](app/indexing/) · [`app/kb/`](app/kb/) | PDF 처리, 기준선 문서·벡터 저장소 |
+| [`app/tools/`](app/tools/) · [`app/integrations/`](app/integrations/) | 검색·계산·Jira·GitHub 조사 도구 |
+| [`app/llm/`](app/llm/) · [`app/worker/`](app/worker/) | 모델 클라이언트, 비동기 작업 처리 |
+| [`schema/`](schema/README.md) | 공통 입출력 계약 |
+| [`docs/`](docs/README.md) · [`eval/`](eval/) · [`tests/`](tests/) | 설계·평가 기록, 평가 도구·데이터, 자동 검증 |
+| [`prototype/`](prototype/) · [`data/`](data/) | 로컬 확인 화면과 합성 예시·산정 템플릿 |
+
+## 설치와 실행
+
+### API 단독 확인
+
+저장소 루트에서 Python 환경을 준비합니다. 의존성은 [requirements.txt](requirements.txt), 컨테이너 구성은 [Dockerfile](Dockerfile)을 참고합니다.
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+
+# 초기 /cases API의 Fixture 흐름 확인용 설정
+AGENT_MODE=fixture LLM_PROVIDER=fake EMBED_PROVIDER=none KB_SOURCE=local \
+  RESULT_TRANSPORT=http CALCULATION_MODE=fixture uvicorn app.main:app --reload
 ```
 
-환경 변수는 기본값으로도 실행할 수 있습니다. 필요하다면 예시 파일을 복사해 `.env`를 만들고 값을 설정합니다.
+- [헬스 체크](http://127.0.0.1:8000/health) · [API 문서](http://127.0.0.1:8000/docs) · [OpenAPI](http://127.0.0.1:8000/openapi.json)
+- Fixture는 저장된 예시 출력을 사용합니다. 위 명령은 실제 모델 품질, 백엔드 Run 연동이나 실제 견적을 검증하지 않습니다.
+- `AGENT_MODE`는 공통 에이전트 구성과 개별 Agent 1·2 API에 적용됩니다. 개별 Agent 3 API는 `LLM_PROVIDER`를 따르고, 로컬 Supervisor·Run 화면은 선택한 GPT/Ollama 공급자를 사용합니다. `AGENT_MODE=fixture`만으로 모든 API가 가상 실행되는 것은 아닙니다.
+- `.env`를 만들 때는 기존 파일을 보존하고 [예시](.env.example)에서 필요한 설정을 옮깁니다. 예시는 실제 LLM·SQS·백엔드 연결용이므로 키·서비스 주소를 준비해야 합니다. 프로세스 환경 변수가 `.env`보다 우선합니다.
 
-```bash
-cp .env.example .env
-```
+### MSA와 함께 실행
 
-개발 서버를 실행합니다.
+팀 공통 로컬 환경은 [Infra README](https://github.com/Weave-B2B/weave-infra/blob/dev/README.md)와 [MSA 실행 안내](https://github.com/Weave-B2B/weave-infra/blob/dev/docs/msa-local-migration.md)를 따릅니다. 기존 MSA 환경의 시작 명령은 **weave-infra에서** `bash scripts/msa-local.sh start`입니다.
+
+호스트에서 AI를 별도로 개발할 때는 연결된 DB·문서 저장소·큐·백엔드와 환경 변수를 준비한 뒤 API와 worker를 각각 실행합니다.
 
 ```bash
 uvicorn app.main:app --reload
+# 별도 터미널, 동일 소스·환경 설정
+python -m app.worker
 ```
 
-- 헬스 체크: <http://127.0.0.1:8000/health>
-- 대화형 API 문서: <http://127.0.0.1:8000/docs>
-- OpenAPI 스키마: <http://127.0.0.1:8000/openapi.json>
+MSA 로컬 문서 저장소는 MinIO, 큐는 LocalStack을 사용합니다. 호스트와 Compose 내부의 주소가 다르므로 [.env.example](.env.example)의 초기 LocalStack S3 예시를 그대로 적용하지 말고 실행 환경에 맞춥니다. 프로토타입 화면은 [별도 실행 안내](docs/prototype/run.md)를 참고합니다.
 
-### 백엔드와 함께 실행 (SQS)
+### 주요 설정
 
-백엔드와 AI는 색인·분석 요청과 결과를 SQS 큐로 주고받습니다(dev 배포와 같음). `.env.example`의 기본값은 `RESULT_TRANSPORT=sqs`이며, 백엔드 `local` 프로필도 SQS가 기본으로 켜져 있습니다.
+| 설정 | 용도·확인 사항 |
+| --- | --- |
+| `AGENT_MODE` · `LLM_PROVIDER` · `LLM_MODEL` | 공통 에이전트 구성의 Fixture/LLM 실행과 공급자 선택. 코드 기본은 `fixture`/`fake`, `.env.example`은 실제 모델 실행 설정. 개별 Agent 3·로컬 프로토타입의 선택 방식은 위 안내 참조 |
+| `AGENT1_MODEL` · `AGENT2_MODEL` · `AGENT3_MODEL` · `SUPERVISOR_MODEL` | 역할별 모델. 미지정 시 공통 모델 사용 |
+| `CLARIFIER_GATE_MODEL` · `CLARIFIER_WRITER_MODEL` · `CLARIFIER_SEARCH_MODEL` | 질문 필요성 판단·문구·조사 역할 모델 |
+| `BACKEND_PROJECT_BASE_URL` · `BACKEND_CHANGE_BASE_URL` · `BACKEND_INTERNAL_TOKEN` | 서비스별 내부 연결. 주소 미지정 시 `BACKEND_BASE_URL` 사용 |
+| `BACKEND_COORDINATION_ENABLED` · `KB_SOURCE` | 백엔드 조율 계약 활성화, 샘플/백엔드 문서 선택 |
+| `EMBED_PROVIDER` · `EMBED_MODEL` · `EMBED_DIM` · `VECTOR_STORE` · `VECTOR_DB_URL` | 임베딩 프로필과 벡터 저장소 |
+| `RESULT_TRANSPORT` · `SQS_*` | HTTP/SQS 결과 전달과 큐 주소 |
+| `WORKER_CONCURRENCY` · `WORKER_INDEX_CONCURRENCY` · `WORKER_ANALYSIS_CONCURRENCY` | 코드 기본 전체 4·색인 1·분석 3의 전용 슬롯 |
+| `SUPERVISOR_CLARIFIER_ENABLED` · `SUPERVISOR_CLARIFICATION_GATE_ENABLED` · `CLARIFICATION_POLICY_V2_ENABLED` · `PROJECT_CONTEXT_ENABLED` | 질문 통합·정책·맥락 기능. 코드 기본은 비활성, 예시와 배포 설정은 별도 확인 |
+| `WORK_ACTIVITY_SOURCE` · `GITHUB_ACTIVITY_SOURCE` | Jira·GitHub 근거 조회. 소스·권한·프로젝트 매핑 필요 |
+| `CALCULATION_MODE` · `CALC_REQUIRE_CONFIRMED_POLICY` | 백엔드 공식 계산과 정책 확정 검사. Fixture는 합성 예시 전용 |
+| `DLP_ENABLED` · `DLP_*_ENABLED` · `DLP_*_PROJECTS` | 메일 및 후속 경로별 보호 정책·승인 범위 |
 
-1. weave-infra에서 LocalStack(S3·SQS)을 띄웁니다. 큐 8개(요청·결과 각 2개와 DLQ)가 자동으로 만들어집니다.
+전체 정의는 [Settings](app/core/config.py)와 [.env.example](.env.example)을 확인합니다. 키·토큰·실제 원문은 저장소에 넣지 않습니다.
 
-   ```bash
-   docker compose -f compose.local.yaml up -d localstack   # weave-infra 저장소에서
-   ```
+## API 구분
 
-2. AI API 서버와 워커를 각각 실행합니다. 워커가 요청 큐에서 메시지를 받아 처리하고 결과 큐로 보냅니다.
+| 용도 | 주요 경로 | 계약·구현 |
+| --- | --- | --- |
+| 백엔드 요청 수신 | `/internal/v1/analyses`, `/internal/v1/document-ingests`, `/internal/v1/orchestrations` | [분석](app/api/internal_analysis_routes.py) · [색인](app/api/internal_ingest_routes.py) |
+| 업무 Run·총괄 실행 | `/api/v2/runs`, `/api/v2/runs/{run_id}/supervisor` | [Run 계약](docs/orchestration/backend-api-contract.md) · [Supervisor 계약](docs/orchestration/run-supervisor-integration-contract.md) |
+| 메일·문서 등록·챗봇 | `/internal/v1/mail-intents`, `/internal/v1/document-registration-judgments`, `/internal/v1/baseline-recommendations`, `/internal/v1/chat/answer` | [API 소스](app/api/) |
+| 개별 에이전트·로컬 확인 | `/agent1/items`, `/agent2/assessments`, `/agent3/impacts`, `/prototype/*`, `/cases/*` | [실행·저장 경계](app/orchestration/README.md#실행-경로와-저장-경계) |
 
-   ```bash
-   uvicorn app.main:app --reload   # 터미널 1
-   python -m app.worker            # 터미널 2
-   ```
+내부 API는 백엔드 연동용입니다. 사용자 인증·프로젝트 권한을 처리하는 MSA를 통해 연결하며, 개별 에이전트·프로토타입 API를 사용자용 승인 API로 사용하지 않습니다. 정확한 요청·응답은 실행 중 `/docs`와 각 API 소스에서 확인합니다.
 
-3. 백엔드를 `./gradlew bootRun`으로 실행합니다.
+## 검증과 평가 자료
 
-워커와 LocalStack 없이 개발하려면 AI `.env`에서 `RESULT_TRANSPORT=http`, 백엔드에서 `SQS_ENABLED=false`로 함께 바꿉니다. 이 경우 백엔드가 AI 내부 API를 직접 호출합니다.
+| 확인 대상 | 기존 자료 |
+| --- | --- |
+| 데이터셋·Fixture·채점 기준 | [평가 원칙](eval/dataset/EVALUATION.md) · [데이터셋](eval/dataset/README.md) |
+| Agent 1 프롬프트 | [v2/v3 비교](docs/agent1/prompt-experiment-v2-v3.md) |
+| Agent 2·문서 검토 프롬프트 | [Agent 2 비교](eval/prompt_ab/a2/README.md) · [문서 검토 비교](eval/prompt_ab/doc_review/README.md) |
+| PDF·청킹·임베딩·검색 | [채택 과정과 한계](docs/indexing/parser-chunking-adoption.md) · [임베딩·검색 비교](eval/embedding_compare/README.md) |
+| Clarifier 설계·평가·회귀 | [설계·평가 개요](docs/orchestration/clarifier-design-evaluation-overview.md) · [Phase 2 보고서](docs/orchestration/clarifier-phase2-report.md) · [최종 회귀 보고서](docs/orchestration/clarifier-final-regression-report-20261217.md) |
 
-총괄 오케스트레이션도 같은 분석 요청 큐를 씁니다. 백엔드는 분석 시작·질문 답변·재개 뒤 실행을 기다리지 않고
-`{"analysisType": "ORCHESTRATION", "runId", "actorMemberId", "expectedStateRevision", "operationId"}`를 보냅니다.
-워커는 그 run을 다음 질문·보류·최종 검토 대기까지 실행하며, 상태는 단계마다 백엔드에 저장되므로 결과 큐로 보내지 않습니다.
-HTTP 모드에서는 같은 본문을 `POST /internal/v1/orchestrations`로 받아 백그라운드로 실행합니다.
-화면을 닫거나 다른 화면으로 가도 실행은 계속되며, 화면은 상태 조회로 진행을 표시합니다.
-
-기본 `AGENT_MODE=fixture`에서는 평가 데이터셋에 정의된 케이스의 고정 결과로 API와 오케스트레이션 흐름을 확인합니다. 등록되지 않은 케이스도 Agent 1은 원문을 간단히 나눈 기능 항목으로, Agent 2는 근거 없는 범위 미확정 결과로, Agent 3은 산정 대상 없음(`NOT_REQUIRED`)으로 반환합니다. 이 대체 결과는 흐름 테스트용이며 실제 분석·견적 결과가 아닙니다. 실제 모델 분석은 `AGENT_MODE=llm`으로 실행합니다.
-
-Agent1 입력과 구조화 출력을 확인하는 Streamlit 데모는 별도 터미널에서 실행합니다.
+기능별 코드 검증은 변경 영역에 맞춰 실행합니다. 아래 명령은 실행 예시이며, 이 README에 최신 전체 테스트 통과를 보증하는 수치는 싣지 않습니다.
 
 ```bash
-python -m streamlit run app/demo_streamlit.py
+python -m pytest tests/test_agent1_*.py -q
+python -m pytest tests/test_agent2_*.py tests/test_tools.py -q
+python -m pytest tests/test_agent3_*.py -q
+python -m pytest tests/test_run_*.py tests/test_supervisor_*.py -q
 ```
 
-데모에서는 Fake, Local LLM, Bedrock 중 provider를 선택할 수 있습니다. Fake는 입력 원문을 그대로 활용하는 예시 초안을 사용하며 실제 추론은 하지 않습니다. Local LLM은 OpenAI 호환 서버 설정이, Bedrock은 모델 ID·리전과 로컬 AWS 자격 증명이 필요합니다. Agent2·Agent3 탭은 아직 구현되지 않았습니다.
+**Fixture·결정적 회귀, 실제 모델 평가, 백엔드 연결 시험과 배포 환경 검증은 서로 다릅니다.** 각 보고서의 데이터·모델·실행일·제외 범위를 함께 확인합니다. Agent 3 활동 시간은 모델 추정이며 실제 투입시간 대비 정확도는 별도 검증 대상입니다.
 
-Google AI Studio의 OpenAI 호환 API를 Local provider로 사용할 때는 `.env`에 `LLM_MODEL`과 `LLM_API_KEY`를 설정합니다. `LLM_BASE_URL`을 생략하면 `https://generativelanguage.googleapis.com/v1beta/openai`를 사용합니다. Streamlit은 모델과 키를 서버 측 `.env` 설정에서 읽으며, 키 값은 화면에 표시하지 않습니다.
+---
 
-## 환경 변수
-
-설정은 프로젝트 루트의 `.env`와 프로세스 환경 변수에서 읽습니다. 환경 변수가 `.env` 값보다 우선합니다.
-
-| 변수 | 기본값 | 설명 |
-|---|---|---|
-| `AGENT_MODE` | `fixture` | 에이전트 실행 모드. `fixture`는 데이터셋 정답, `llm`은 Agent1·2·3 모두 실제 LLM 호출 |
-| `DATA_DIR` | `data/` | 기준선, 요율표, 일정 및 문서 데이터 경로 |
-| `EVAL_DIR` | `eval/dataset/` | Fixture가 읽는 평가 데이터셋 경로 |
-| `STAGE_TIMEOUT_SEC` | `60` | 오케스트레이션 단계별 제한 시간(초) |
-| `TOOL_MAX_RETRIES` | `2` | 재시도 가능한 도구 실패의 최대 자동 재시도 횟수 |
-| `LLM_MODEL` | 빈 문자열 | 향후 실제 LLM 연결을 위한 설정값. |
-| `LLM_API_KEY` | 빈 문자열 | 향후 실제 LLM 연결을 위한 설정값. |
-| `DATABASE_URL` | 빈 문자열 | 향후 DB 체크포인터·영속 저장소 연결을 위한 설정값. 현재 미사용 |
-
-`AGENT_MODE`는 에이전트를 fixture로 쓸지(`fixture`) 실제 LLM 에이전트로 쓸지(`llm`)를 고르고, `LLM_PROVIDER`는 실제 에이전트가 쓸 LLM(`fake`·`local`·`bedrock`)을 고릅니다. 서로 다른 축입니다.
-
-## API
-
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| `GET` | `/health` | 서버 상태 확인 |
-| `POST` | `/cases/{case_id}/run` | 요청으로 케이스 실행 시작 |
-| `GET` | `/cases/{case_id}/state` | 케이스의 현재 상태와 단계별 결과 조회 |
-| `POST` | `/cases/{case_id}/resume` | PM 항목 확인, PM 검토 또는 리드 결정으로 흐름 재개 |
-| `POST` | `/cases/{case_id}/questions/{question_id}/answer` | 확인 질문에 답변 |
-| `POST` | `/cases/{case_id}/retry` | 기술 오류로 실패한 단계 재시도 |
-| `POST` | `/api/v1/analyses` | 프로토타입과 연동하지 않는 일반 서비스 분석 Workflow 시작 |
-| `GET` | `/api/v1/analyses/{analysis_id}` | 누적된 DTO와 Workflow 상태 조회 |
-| `GET` | `/api/v1/analyses/{analysis_id}/status` | 분석 진행 상태만 조회 |
-
-요청·응답 스키마와 단계별 사용 예시는 서버 실행 후 [`/docs`](http://127.0.0.1:8000/docs)에서 확인할 수 있습니다. 잘못된 입력은 `422`, 잘못된 단계 전이 또는 상태 버전 충돌은 `409`, 존재하지 않는 케이스 조회는 `404`를 반환합니다.
-
-## 프로젝트 구조
-
-```text
-.
-├── app/
-│   ├── main.py                  # FastAPI 앱
-│   ├── api/
-│   │   ├── routes.py            # REST 엔드포인트
-│   │   └── models.py            # API 요청 모델
-│   ├── agents/
-│   │   ├── base.py              # 에이전트 인터페이스
-│   │   ├── registry.py          # 에이전트 구성
-│   │   ├── fixture.py           # 평가 데이터 기반 Fixture
-│   │   ├── agent1/              # 요청 구조화
-│   │   ├── agent2/              # 범위 판단 및 가드
-│   │   └── agent3/              # 영향 산정 및 가드
-│   ├── core/config.py           # 환경 설정
-│   ├── kb/                      # 지식베이스 로더
-│   ├── llm/                     # LLM 클라이언트 인터페이스 (연동 예정)
-│   ├── orchestration/           # 상태 전이, 사전 검사, 저장소
-│   └── tools/                   # 비용·일정·문서 검색 및 검증 도구
-├── data/
-│   ├── kb/                      # 문서 인덱스, 기준선, 요율표, 일정
-│   └── documents/               # 기준 문서 PDF
-├── eval/
-│   ├── dataset/                 # 평가 입력·기대 출력·Fixture 데이터
-│   └── run_eval.py              # 검색 및 사전 검사 평가
-├── schema/
-│   └── schemas.py               # 공통 입출력 스키마 원본
-├── tests/                       # API·엔진·도구·데이터 무결성 테스트
-├── .env.example                 # 환경 변수 예시
-└── requirements.txt             # Python 의존성
-```
-
-## 테스트 및 평가
-
-```bash
-python -m pytest -q
-python -m eval.run_eval
-```
-
-테스트는 API, 오케스트레이션 전이, 가드, 사전 검사, 도구 및 데이터셋 무결성을 확인합니다. 평가 스크립트는 문서 검색 지표와 ③ 호출 전 검사를 점검합니다.
-
-평가 데이터의 정답은 개발 중 Fixture 및 회귀 확인에 사용합니다. 데이터셋과 가상 문서가 팀 검수 전 초안이므로, 평가 결과를 실제 모델의 독립 성능이나 운영 품질의 근거로 해석하지 마세요. 자세한 기준은 [`eval/dataset/EVALUATION.md`](eval/dataset/EVALUATION.md)를 참고하세요.
-
-## 현재 범위와 참고 사항
-
-- **실제 LLM 에이전트는 미구현**입니다. 인터페이스·프롬프트·가드만 준비되어 있으며 기본 실행은 Fixture입니다.
-- **영속 저장소는 미구현**입니다. API 프로세스를 재시작하면 메모리에 저장된 상태가 사라집니다.
-- **LangGraph, Postgres 체크포인터, 벡터 검색 및 재랭킹은 향후 작업**입니다.
-- 평가 데이터의 공수·요율·일정은 검수 전의 참조값입니다. 실제 계약 판단이나 견적의 근거로 사용하지 마세요.
-- 공통 계약 스키마는 `schema/schemas.py`에 있습니다. 변경은 해당 공통 기준의 절차를 따르며 임의로 수정하지 않습니다.
+문서 기준: **2026-12-21 dev, `ff69763`**. 구현과 설정 파일을 기준으로 정리했으며, 실행 중인 서비스의 이미지·모델·유효 설정은 별도 확인이 필요합니다. 제품명은 Ziper, 저장소·코드의 기존 이름은 Weave를 사용합니다.
