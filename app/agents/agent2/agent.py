@@ -122,6 +122,7 @@ class _Usage:
     def __init__(self, project=None, *, diagnostics=None):
         self.diagnostics = diagnostics
         self.approved_sections = frozenset()
+        self.approved_versions = {}
         self.project = project
         self.calls = self.latency_ms = self.input_tokens = self.output_tokens = self.retries = self.cached_input_tokens = 0
         self.models: set[str] = set()
@@ -191,6 +192,7 @@ class LlmAgent2:
                 if isinstance(user, Prompt):
                     policy.line_origins = user.origins
                     policy.approved_sections = usage.approved_sections
+                    policy.approved_versions = usage.approved_versions
                 user = policy.prompt(user)
         except Agent2Hold as exc:
             usage.record_hold(tool_name, exc, policy)
@@ -240,11 +242,15 @@ class LlmAgent2:
         usage = _Usage(ctx.project_id, diagnostics=diagnostics)
 
         if protected:
-            usage.approved_sections = frozenset(
-                (doc, sec, row["text"]) for (doc, sec), row in sections().items()
+            from app.agents.agent2.financial_context import valid_revision
+            # Capture source, project and version from the same per-run snapshot.
+            usage.approved_versions = {
+                (doc, sec, row["text"]): (row["doc_version"] if row.get("project_id") == ctx.project_id else None)
+                for (doc, sec), row in sections().items()
                 if doc in allowed and row.get("doc_id") == doc and row.get("section_id") == sec
-                and row.get("doc_version") and isinstance(row.get("text"), str)
-            )
+                and valid_revision(row.get("doc_version")) and isinstance(row.get("text"), str)
+            }
+            usage.approved_sections = frozenset(usage.approved_versions)
         shared = self._shared_context(inp, baseline)
         if focus:
             if settings.protects("agent2", inp.context.project_id):
@@ -330,10 +336,19 @@ class LlmAgent2:
                 event_prefix="llm",
                 done_message="보강된 근거를 반영해 계약 범위 판정을 마쳤어요." if recheck else "확인한 근거를 바탕으로 기존 계약 범위 포함 여부를 판정했어요.",
             ):
-                judgment = self._ask(
-                    JUDGE_SYSTEM, Prompt([shared, "", "<item>", item_desc, "</item>", "",
-                                          "<candidates>", cands, "</candidates>"], {3: "ITEM", 7: "SECTION"}),
-                    Judgment, "submit_judgment", usage)
+                from app.agents.agent2.dlp_errors import UnverifiedCitation
+                try:
+                    judgment = self._ask(
+                        JUDGE_SYSTEM, Prompt([shared, "", "<item>", item_desc, "</item>", "",
+                                              "<candidates>", cands, "</candidates>"], {3: "ITEM", 7: "SECTION"}),
+                        Judgment, "submit_judgment", usage)
+                except UnverifiedCitation:
+                    # A model response cited unsupported prose. Discard the
+                    # complete verdict, do not re-query or retain any of it.
+                    judgment = Judgment(sufficient=True, next_queries=[], label="unclear",
+                                        evidence=[], evidence_level="none", approved_change_ref=None,
+                                        rationale="계약 근거를 검증할 수 없습니다.",
+                                        missing_info=["계약 근거 확인 필요"], uncertainties=[], question=None)
 
             if judgment.sufficient or not judgment.next_queries:
                 break
