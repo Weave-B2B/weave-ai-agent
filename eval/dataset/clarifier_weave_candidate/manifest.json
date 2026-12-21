@@ -14,7 +14,7 @@
     "version_no": 2,
     "as_of": "2026-12-08"
   },
-  "blind_archive_path": "/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-v0.1.0-20261216/",
+  "blind_archive_path": null,
   "blind_archive_contents_verified": false,
   "related_family_groups": [
     [
@@ -51,8 +51,8 @@
     "agent1_inputs.jsonl": "4364fd329c95c13cf7d8de617fdcd15b031a077b6176e29329867aa69487d391",
     "review.csv": "7a534bcfe17ad8626f6474b2f51ef29d7d6331dd5613cf18b545a558143210b2",
     "screen_requests.md": "bf0d13f9d20d4e92c764999277926b7f2a4a74c2bf2eb85a4950149b43fbe512",
-    "prepare.py": "412c192ca12a828e9a94b77da977cf9db2c7ba582dac23003d6cad20380db967",
-    "README.md": "3db8972a1b17896698ba5c82c0fa54e00ceec987bd743b64681415307bfb5e37"
+    "prepare.py": "ca666095736ca795ddced4d4b0ac107076767b5c855158936e5d4c0b70cda2ad",
+    "README.md": "055935c82689daacd44fc76725cee146bd238f0d3f10a17a1d3409acff35f070"
   },
   "sources_sha256": {
     "eval/dataset/clarifier_regression/weave_qa_baseline.json": "d99993d20b69ea210f96044dbbcd9375d6a0164de45ef1ef57dac6dd828e326c",

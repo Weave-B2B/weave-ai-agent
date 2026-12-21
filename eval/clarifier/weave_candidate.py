@@ -30,7 +30,8 @@ from .run import FixtureUnavailable, ScriptedClient
 from . import score as eval_score
 
 CANDIDATE_DATA = ROOT / "eval/dataset/clarifier_weave_candidate"
-BLIND_ARCHIVE = Path("/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-v0.1.0-20261216")
+# External archives must be provided explicitly; never store a developer's local path.
+BLIND_ARCHIVE: Path | None = None
 DEV_CASES_PATH = ROOT / "eval/dataset/clarifier/cases.jsonl"
 REG_CASES_PATH = ROOT / "eval/dataset/clarifier_regression/cases.jsonl"
 
@@ -94,8 +95,10 @@ def _strip_forbidden_check(value, path="root"):
             raise FixtureUnavailable(f"gold key leaked into model/runner input ({path}): {key}")
 
 
-def verify_blind_manifest_only(blind_dir: Path = BLIND_ARCHIVE) -> dict:
+def verify_blind_manifest_only(blind_dir: Path | None = BLIND_ARCHIVE) -> dict:
     """Verify Blind40 manifest hashes and overlap metadata WITHOUT opening Blind raw text or gold."""
+    if blind_dir is None:
+        return {"present": False, "path": None}
     blind_dir = Path(blind_dir)
     manifest_path = blind_dir / "manifest.json"
     if not manifest_path.is_file():
@@ -128,7 +131,7 @@ def verify_blind_manifest_only(blind_dir: Path = BLIND_ARCHIVE) -> dict:
     }
 
 
-def validate_candidate(data: Path = CANDIDATE_DATA, *, blind_dir: Path = BLIND_ARCHIVE) -> dict:
+def validate_candidate(data: Path = CANDIDATE_DATA, *, blind_dir: Path | None = BLIND_ARCHIVE) -> dict:
     """Validate candidate manifest, hashes, DTO boundary, locators, retrieval isolation, and overlap."""
     from app.kb.loader import retrieval_sources
     from schema.schemas import Agent1Input

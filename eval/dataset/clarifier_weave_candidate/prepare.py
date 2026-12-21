@@ -13,7 +13,7 @@ from schema.schemas import Agent1Input
 HERE = Path(__file__).resolve().parent
 SOURCE = ROOT / "eval/dataset/clarifier_regression/weave_qa_baseline.json"
 RATES = ROOT / "eval/dataset/clarifier/roles/project_snapshots.json"
-BLIND = "/Users/mac/Documents/Project/Practical_Project/outputs/clarifier-blind-v0.1.0-20261216/"
+BLIND = None  # External archive path is intentionally not recorded in generated metadata.
 FAMILIES = [
     ["03", "04", "07", "08", "20"],
     ["05", "09"],
