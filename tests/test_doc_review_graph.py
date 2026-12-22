@@ -76,3 +76,13 @@ def test_builder_selects_engine(monkeypatch):
     assert isinstance(build_doc_review_agent(llm), DocReviewGraphAgent)
     with pytest.raises(ValueError):
         build_doc_review_agent(llm, engine="nope")
+
+
+def test_langfuse_is_off_without_settings_and_blocks_remote_hosts(monkeypatch):
+    from app.core.config import settings
+    from app.core.tracing_langfuse import is_local_host, langfuse_callbacks
+    assert langfuse_callbacks(settings.model_copy(update={"langfuse_public_key": ""})) == []
+    remote = settings.model_copy(update={"langfuse_host": "https://cloud.langfuse.com", "langfuse_public_key": "pk", "langfuse_secret_key": "sk"})
+    assert langfuse_callbacks(remote) == []                     # 외부 주소는 명시 허용 없이는 꺼짐
+    assert is_local_host("http://localhost:3100") and is_local_host("http://host.docker.internal:3100")
+    assert not is_local_host("https://cloud.langfuse.com")
