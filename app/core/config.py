@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     doc_review_multi_action: bool = True    # 한 단계에 행동 여러 개 (확인 표시·기록·읽기를 한 번에). false=한 단계 한 행동
     doc_review_read_cap: int = 15           # read_items 한 번에 읽는 항목 상한 (이전 6)
     doc_review_engine: str = "classic"      # classic: 기본 루프 · langgraph: 같은 단계를 LangGraph 노드로 실행 (#249 시범)
+    doc_review_llm: str = "native"          # native: 기존 LLM 클라이언트 · langchain: LangChain 채팅 모델 (#249 시범, requirements-langchain.txt 필요)
 
     # ② 검색 임베딩 (LLM provider와 별개). none이면 어휘 검색만
     embed_provider: str = "none"     # none · fake · openai · gemini · bedrock
