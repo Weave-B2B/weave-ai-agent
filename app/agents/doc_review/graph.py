@@ -32,7 +32,11 @@ class DocReviewGraphAgent(DocReviewAgent):
 
     def __init__(self, llm, callbacks: Optional[list[Any]] = None):
         super().__init__(llm)
-        self.callbacks = list(callbacks or [])
+        if callbacks is None:
+            from app.core.config import settings
+            from app.core.tracing_langfuse import langfuse_callbacks
+            callbacks = langfuse_callbacks(settings)
+        self.callbacks = list(callbacks)
         self._graph = self._build()
 
     def _build(self):
@@ -74,5 +78,9 @@ class DocReviewGraphAgent(DocReviewAgent):
         # 한 바퀴 = decide·act 두 노드. 기본 재귀 한도(25)로는 40단계를 못 돈다
         config = {"recursion_limit": 2 * self.max_steps + 10, "run_name": "doc_review",
                   "callbacks": self.callbacks, "metadata": {"engine": self.engine}}
-        out = self._graph.invoke({"inp": inp}, config=config)
+        try:
+            out = self._graph.invoke({"inp": inp}, config=config)
+        finally:
+            from app.core.tracing_langfuse import flush
+            flush(self.callbacks)
         return out["result"]

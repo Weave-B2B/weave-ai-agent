@@ -95,6 +95,11 @@ class Settings(BaseSettings):
     doc_review_multi_action: bool = True    # 한 단계에 행동 여러 개 (확인 표시·기록·읽기를 한 번에). false=한 단계 한 행동
     doc_review_read_cap: int = 15           # read_items 한 번에 읽는 항목 상한 (이전 6)
     doc_review_engine: str = "classic"      # classic: 기본 루프 · langgraph: 같은 단계를 LangGraph 노드로 실행 (#249 시범)
+    # Langfuse 추적 (#249 시범): 세 값이 모두 있을 때만 켜짐. 기본은 로컬 주소만 허용 (문서 원문이 실린다)
+    langfuse_host: str = ""
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_allow_remote: bool = False
     doc_review_llm: str = "native"          # native: 기존 LLM 클라이언트 · langchain: LangChain 채팅 모델 (#249 시범, requirements-langchain.txt 필요)
 
     # ② 검색 임베딩 (LLM provider와 별개). none이면 어휘 검색만
