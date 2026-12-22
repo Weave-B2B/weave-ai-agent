@@ -134,14 +134,22 @@ class DocReviewAgent:
 
     # ---- 실행 ----
     def run(self, inp: DocReviewInput) -> DocReviewResult:
+        """기본 엔진: 준비 → (행동 선택 → 도구 실행) 반복 → 마무리. LangGraph 엔진(#249)도 같은 단계를 노드로 쓴다."""
+        ctx = self._prepare(inp)
+        while not ctx["finished"] and ctx["step"] < self.max_steps:
+            self._act(ctx, *self._decide(ctx))
+        if not ctx["finished"]:
+            self._final_extract(ctx)
+        return self._finalize(ctx)
+
+    def _prepare(self, inp: DocReviewInput) -> dict:
+        """규칙 비교·묶음·관찰 개요를 만들고 실행 상태를 돌려준다."""
         self._read = {}
         docs = inp.documents
         ready = [d for d in docs if d.get("extraction_status", "READY") != "FAILED" and d.get("items")]
         failed = [d for d in docs if d not in ready]
         all_keys = {item_key(d, i): (d, i) for d in ready for i in d["items"]}
         checked: set[str] = set()
-        findings: list[Finding] = []
-        history: list[dict] = []
         usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "models": set()}
 
         diffs = self._version_diffs(ready)
@@ -180,42 +188,52 @@ class DocReviewAgent:
                 kn = next((item_key(last, i) for i in last["items"] if i["item_id"] in {m["item_id"] for m in new.get("members", [])}), None)
                 if ko and kn:
                     self._reused[ko] = self._reused[kn] = (ko, kn)
-        overview = self._overview(inp, ready, failed, [d for d, _ in diffs])
+        return {"inp": inp, "ready": ready, "failed": failed, "all_keys": all_keys, "checked": checked,
+                "findings": [], "history": [], "usage": usage, "diffs": diffs,
+                "overview": self._overview(inp, ready, failed, [d for d, _ in diffs]),
+                "system": self._system(), "pushbacks": 0, "step": 0, "finished": False}
 
-        pushbacks = 0
-        system = self._system()
-        finished = False
-        for n in range(self.max_steps):
-            remaining = [k for k in all_keys if k not in checked]
-            obs = self._observe(overview, history, findings, remaining, self.max_steps - n)
-            if self.multi_action:
-                multi = self._ask(system, obs, MultiStep, "choose_next_actions", usage)
-                thought, calls = multi.thought, multi.actions[:self.max_actions] or [ActionCall(action="finish")]
-            else:
-                step = self._ask(system, obs, Step, "choose_next_action", usage)
-                thought, calls = step.thought, [step]
-            for i, call in enumerate(calls):
-                if call.action == "finish":
-                    remaining = [k for k in all_keys if k not in checked]
-                    if remaining and pushbacks < self.max_pushbacks:
-                        pushbacks += 1
-                        history.append({"action": "finish", "result": {"rejected": "아직 확인하지 않은 항목이 있다", "remaining": remaining[:40]}})
-                        break
-                    history.append({"action": "finish"})
-                    finished = True
+    def _remaining(self, ctx: dict) -> list[str]:
+        return [k for k in ctx["all_keys"] if k not in ctx["checked"]]
+
+    def _decide(self, ctx: dict) -> tuple[str, list]:
+        """LLM이 다음 행동(들)을 고른다."""
+        obs = self._observe(ctx["overview"], ctx["history"], ctx["findings"], self._remaining(ctx), self.max_steps - ctx["step"])
+        ctx["step"] += 1
+        if self.multi_action:
+            multi = self._ask(ctx["system"], obs, MultiStep, "choose_next_actions", ctx["usage"])
+            return multi.thought, multi.actions[:self.max_actions] or [ActionCall(action="finish")]
+        step = self._ask(ctx["system"], obs, Step, "choose_next_action", ctx["usage"])
+        return step.thought, [step]
+
+    def _act(self, ctx: dict, thought: str, calls: list) -> bool:
+        """고른 행동을 코드가 실행한다. finish는 남은 항목이 없을 때만(또는 되돌린 횟수를 다 쓴 뒤) 받아들인다."""
+        history = ctx["history"]
+        for i, call in enumerate(calls):
+            if call.action == "finish":
+                remaining = self._remaining(ctx)
+                if remaining and ctx["pushbacks"] < self.max_pushbacks:
+                    ctx["pushbacks"] += 1
+                    history.append({"action": "finish", "result": {"rejected": "아직 확인하지 않은 항목이 있다", "remaining": remaining[:40]}})
                     break
-                result = self._run_tool(call, inp, ready, all_keys, checked, findings)
-                history.append({**({"thought": thought} if i == 0 else {}), "action": call.action,
-                                "args": call.model_dump(exclude={"thought", "action", "finding"}, exclude_defaults=True),
-                                "result": result})
-            if finished:
+                history.append({"action": "finish"})
+                ctx["finished"] = True
                 break
-        else:
-            extra = self._ask(FINAL_SYSTEM, self._observe(overview, history, findings, [k for k in all_keys if k not in checked], 0),
-                              FinalFindings, "submit_findings", usage)
-            for draft in extra.findings:
-                self._record(draft, all_keys, checked, findings)
+            result = self._run_tool(call, ctx["inp"], ctx["ready"], ctx["all_keys"], ctx["checked"], ctx["findings"])
+            history.append({**({"thought": thought} if i == 0 else {}), "action": call.action,
+                            "args": call.model_dump(exclude={"thought", "action", "finding"}, exclude_defaults=True),
+                            "result": result})
+        return ctx["finished"]
 
+    def _final_extract(self, ctx: dict) -> None:
+        """단계 한도에 닿았을 때: 본 것만으로 후보를 한 번에 제출받는다."""
+        extra = self._ask(FINAL_SYSTEM, self._observe(ctx["overview"], ctx["history"], ctx["findings"], self._remaining(ctx), 0),
+                          FinalFindings, "submit_findings", ctx["usage"])
+        for draft in extra.findings:
+            self._record(draft, ctx["all_keys"], ctx["checked"], ctx["findings"])
+
+    def _finalize(self, ctx: dict) -> DocReviewResult:
+        all_keys, checked, findings, failed, usage = ctx["all_keys"], ctx["checked"], ctx["findings"], ctx["failed"], ctx["usage"]
         self._record_missed_changes(all_keys, checked, findings)
         unchecked = [{"document_id": d["document_id"], "version_no": d.get("version_no"), "reason": "추출 실패 또는 항목 없음"} for d in failed]
         unchecked += [{"key": k, "document_id": all_keys[k][0]["document_id"], "code": all_keys[k][1].get("code"), "reason": "검토 단계 안에 확인하지 못함"}
@@ -229,7 +247,7 @@ class DocReviewAgent:
         usage["settings"] = {"multi_action": self.multi_action, "read_cap": self.read_cap}
         return DocReviewResult(findings=findings, unchecked=unchecked,
                                coverage={"items": len(all_keys), "checked": len(checked & set(all_keys)), "failed_documents": len(failed)},
-                               version_diffs=[d for d, _ in diffs], trace=history, usage=usage)
+                               version_diffs=[d for d, _ in ctx["diffs"]], trace=ctx["history"], usage=usage)
 
     # ---- 관찰 ----
     @staticmethod
