@@ -109,6 +109,7 @@ class DocReviewAgent:
     max_steps = 40                       # 비용·지연 울타리 (항목이 많으면 mark_checked로 묶어 표시)
     max_pushbacks = 2                    # finish 거절(남은 항목 알림) 횟수
     max_actions = 6                      # 여러 행동 모드에서 한 단계에 실행하는 행동 수 상한 (#148)
+    engine = "classic"                   # 실행 엔진 이름 (#249: langgraph 엔진과 결과 비교용)
 
     @property
     def multi_action(self) -> bool:
@@ -245,6 +246,7 @@ class DocReviewAgent:
         usage["models"] = sorted(usage["models"])
         usage["prompt_version"] = PROMPT_VERSION          # 어떤 프롬프트로 돌렸는지 결과에 남긴다 (#146)
         usage["settings"] = {"multi_action": self.multi_action, "read_cap": self.read_cap}
+        usage["engine"] = self.engine
         return DocReviewResult(findings=findings, unchecked=unchecked,
                                coverage={"items": len(all_keys), "checked": len(checked & set(all_keys)), "failed_documents": len(failed)},
                                version_diffs=[d for d, _ in ctx["diffs"]], trace=ctx["history"], usage=usage)

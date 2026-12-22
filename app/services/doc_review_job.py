@@ -182,12 +182,12 @@ def _review_copy(inp, source, agent_input):
 
 
 def run(inp: DocReviewJobInput) -> dict:
-    from app.agents.doc_review import DocReviewAgent
+    from app.agents.doc_review import build_doc_review_agent
     from app.llm.factory import build_llm
 
     check_limits(inp)
     source = fetch_source(inp.source_path)
     agent_input = to_agent_input(inp, source)
     safe = _review_copy(inp, source, agent_input)
-    result = DocReviewAgent(build_llm(settings)).run(safe)
+    result = build_doc_review_agent(build_llm(settings)).run(safe)
     return to_backend_output(result, agent_input.documents)
