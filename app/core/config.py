@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_allow_remote: bool = False
-    doc_review_llm: str = "native"          # native: 기존 LLM 클라이언트 · langchain: LangChain 채팅 모델 (#249 시범, requirements-langchain.txt 필요)
+    doc_review_llm: str = "native"          # native: 기존 LLM 클라이언트 · langchain: LangChain 채팅 모델 (#249 시범)
 
     # ② 검색 임베딩 (LLM provider와 별개). none이면 어휘 검색만
     embed_provider: str = "none"     # none · fake · openai · gemini · bedrock

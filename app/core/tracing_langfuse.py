@@ -34,7 +34,7 @@ def langfuse_callbacks(settings: Any) -> list[Any]:
         from langfuse import Langfuse
         from langfuse.langchain import CallbackHandler
     except ImportError:
-        log.warning("Langfuse 추적 꺼짐: requirements-langchain.txt 설치 필요")
+        log.warning("Langfuse 추적 꺼짐: langfuse 패키지 없음")
         return []
     Langfuse(public_key=settings.langfuse_public_key, secret_key=settings.langfuse_secret_key, host=settings.langfuse_host)
     return [CallbackHandler(public_key=settings.langfuse_public_key)]

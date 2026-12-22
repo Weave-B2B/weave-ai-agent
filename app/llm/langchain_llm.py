@@ -3,7 +3,7 @@
 요청 한 번(_call)만 LangChain이 맡고, 스키마 검증·1회 재시도·이벤트 기록·오류 변환은 StructuredLlm 그대로 쓴다.
 그래서 에이전트 쪽 코드는 바뀌지 않는다. LangGraph 노드 안에서 부르면 그래프 콜백(Langfuse 등)에 생성 단계로 기록된다.
 
-필요 패키지(requirements-langchain.txt): openai → langchain-openai · bedrock → langchain-aws. 쓸 때만 불러온다.
+필요 패키지(requirements.txt): openai → langchain-openai · bedrock → langchain-aws. 쓸 때만 불러온다.
 """
 from __future__ import annotations
 

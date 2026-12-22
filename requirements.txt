@@ -10,7 +10,11 @@ pydantic-settings
 # 2. AWS & LLM Provider
 # ==========================================
 boto3>=1.35  # AWS Bedrock Converse provider
-langgraph>=0.2,<1  # Chat workflow orchestration (chat module only)
+langgraph>=1,<2  # Chat workflow · 문서 검토 LangGraph 엔진 (#249)
+langchain-core>=1,<2
+langchain-openai>=1,<2   # DOC_REVIEW_LLM=langchain, LLM_PROVIDER=openai (#249)
+langchain-aws>=1,<2      # DOC_REVIEW_LLM=langchain, LLM_PROVIDER=bedrock (#249)
+langfuse>=3,<4           # LANGFUSE_* 설정 시 로컬 추적 (#249)
 
 # ==========================================
 # 3. Database & Vector Search

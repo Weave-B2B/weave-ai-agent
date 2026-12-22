@@ -1,6 +1,0 @@
-# 문서 검토 에이전트 LangChain·Langfuse 시범 (#249). 기본 이미지에는 넣지 않는다.
-# DOC_REVIEW_LLM=langchain 또는 LANGFUSE_* 설정을 쓸 때만 설치: pip install -r requirements-langchain.txt
-langchain-core>=1,<2
-langchain-openai>=1,<2      # LLM_PROVIDER=openai
-langchain-aws>=1,<2         # LLM_PROVIDER=bedrock
-langfuse>=3,<4              # 로컬 자체 호스팅 Langfuse로 추적
