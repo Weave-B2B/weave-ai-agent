@@ -1,7 +1,7 @@
 """문서 검토 에이전트(#91)를 평가셋으로 돌리고 채점한다 (실제 LLM 호출 — 비용 발생).
 
 사용: python -m eval.doc_review.run_agent [--cases V01,M03] [--out 결과.json] [--prompt-version dr-v1] [--set base|hard|all]
-LLM 설정은 .env(LLM_PROVIDER·LLM_MODEL 등)를 따른다. 결과 파일에 후보·트레이스·토큰 사용량을 남긴다.
+LLM 설정은 .env(LLM_PROVIDER·LLM_MODEL 등)를 따른다. 엔진·모델 방식은 DOC_REVIEW_ENGINE·DOC_REVIEW_LLM (#249). 결과 파일에 후보·트레이스·토큰 사용량을 남긴다.
 """
 import argparse
 import json
@@ -13,10 +13,9 @@ from pathlib import Path
 
 def _imports():
     """프롬프트는 import 시점에 읽으므로 --prompt-version을 정한 뒤에 불러온다."""
-    global DocReviewAgent, DocReviewInput, settings, build_llm, load_cases, materialize, score, DATA
-    from app.agents.doc_review import DocReviewAgent, DocReviewInput
+    global build_doc_review_agent, build_doc_review_llm, DocReviewInput, settings, load_cases, materialize, score, DATA
+    from app.agents.doc_review import DocReviewInput, build_doc_review_agent, build_doc_review_llm
     from app.core.config import settings
-    from app.llm.factory import build_llm
     from eval.doc_review.dataset import DATA, load_cases, materialize
     from eval.doc_review.score import score
 
@@ -46,11 +45,12 @@ if __name__ == "__main__":
     if a.cases:
         wanted = set(a.cases.split(","))
         cases = [c for c in cases if c["id"] in wanted]
-    llm = build_llm(settings)
+    llm = build_doc_review_llm(settings)
+    print(f"engine: {settings.doc_review_engine}, llm: {settings.doc_review_llm}", flush=True)
     predictions, runs = {}, {}
     for case in cases:
         started = time.time()
-        result = DocReviewAgent(llm).run(DocReviewInput(as_of=case["as_of"], documents=materialize(case),
+        result = build_doc_review_agent(llm).run(DocReviewInput(as_of=case["as_of"], documents=materialize(case),
                                                         prior_judgments=case.get("prior_judgments", [])))
         predictions[case["id"]] = to_predictions(result)
         runs[case["id"]] = {"seconds": round(time.time() - started, 1), "usage": result.usage, "coverage": result.coverage,
@@ -60,7 +60,7 @@ if __name__ == "__main__":
               f"(캐시 {result.usage.get('cached_input_tokens', 0)}), {runs[case['id']]['seconds']}s", flush=True)
     total = lambda k: sum(r["usage"].get(k, 0) for r in runs.values())
     tin = total("input_tokens")
-    s = {"prompt_version": PROMPT_VERSION, **(next(iter(runs.values()))["usage"].get("settings", {}) if runs else {}),
+    s = {"prompt_version": PROMPT_VERSION, "engine": settings.doc_review_engine, "llm": settings.doc_review_llm, **(next(iter(runs.values()))["usage"].get("settings", {}) if runs else {}),
          **score(cases, predictions),
          "cost": {"input_tokens": tin, "cached_input_tokens": total("cached_input_tokens"), "output_tokens": total("output_tokens"),
                   "cache_rate": round(total("cached_input_tokens") / tin, 3) if tin else None, "llm_calls": total("calls"),
