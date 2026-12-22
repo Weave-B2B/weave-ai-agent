@@ -17,13 +17,23 @@
 
 ## 실행 방법
 
-### 1. 패키지 설치 (로컬 파이썬만)
+### 1. 패키지 설치
 
 ```bash
-uv pip install --python .venv/bin/python3 -r requirements-langchain.txt
+uv pip install --python .venv/bin/python3 -r requirements.txt
 ```
 
-이 패키지들은 기본 도커 이미지에는 넣지 않았어요. 그래서 로컬 AI 컨테이너에서는 새 방식을 쓸 수 없어요.
+패키지는 `requirements.txt`에 들어 있어서 도커 이미지에도 포함돼요. 기본값이 꺼짐이라 설정을 주지 않으면 동작은 바뀌지 않아요.
+
+도커 컨테이너(AI API·워커)에서 켤 때는 `.env.msa`에 아래를 넣어요. 컨테이너 안에서는 `localhost` 대신 `host.docker.internal`로 접속해요.
+
+```bash
+DOC_REVIEW_ENGINE=langgraph
+DOC_REVIEW_LLM=langchain
+LANGFUSE_HOST=http://host.docker.internal:3100
+LANGFUSE_PUBLIC_KEY=...   # eval/langfuse/.env의 LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+LANGFUSE_SECRET_KEY=...   # eval/langfuse/.env의 LANGFUSE_INIT_PROJECT_SECRET_KEY
+```
 
 ### 2. 로컬 Langfuse 띄우기
 
@@ -103,7 +113,7 @@ PYTHONPATH=. python3 -m eval.doc_review.run_agent --out after.json
   - 도구 호출 방식은 strict가 아니어서 스키마가 어긋날 수 있어요. 어긋나면 기존 공통 클래스가 1회 다시 시도해요.
 - 시간은 차이가 없어요. 호출이 줄어든 만큼 한 번의 응답이 길어졌어요.
 - LangChain 경로는 OpenAI만 실제로 돌려봤어요. Bedrock(`ChatBedrockConverse`)은 코드만 있고 실행 확인은 안 했어요.
-- `requirements.txt`는 `langgraph>=0.2,<1`인데, 로컬 가상환경에는 1.3이 깔려 있어요. 이번 그래프 코드는 기본 API만 써서 두 버전 모두에서 돌아가야 하지만, 0.x에서는 확인하지 않았어요.
+- `langgraph`를 `>=0.2,<1`에서 `>=1,<2`로 올렸어요. LangChain 1.x 패키지와 버전을 맞추기 위해서예요. 챗봇 모듈도 같은 패키지를 써요.
 - Langfuse에 Luna 단가를 넣을 때 캐시 할인은 반영하지 않았어요. 화면의 비용은 실제보다 조금 높게 나와요.
 
 ## 얻은 것과 판단
