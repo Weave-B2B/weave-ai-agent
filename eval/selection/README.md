@@ -1,6 +1,6 @@
 # WEAVE 평가 패키지 · 검토본
 
-[저장소 검토](REVIEW.md) · [실험 설계](DESIGN.md) · [50건 검토표](cases.csv) · [모델·조합 발표 양식](models.csv) · [한도 발표 양식](limits.csv)
+[저장소 검토](REVIEW.md) · [실험 설계](DESIGN.md) · [50건 검토표](cases.csv) · [모델·조합 발표 양식](models.csv) · [한도 발표 양식](limits.csv) · [팀 공유 근거 자료](evidence/README.md)
 
 ## 확인이 필요한 결정
 
@@ -19,9 +19,10 @@
 python -m unittest eval.selection.test_selection
 python -m eval.selection.runner
 python -m eval.selection.plan
+python -m eval.selection.audit
 ```
 
-runner는 기존 E2EScriptedClient와 네트워크 차단 환경에서 smoke.json을 갱신한다. plan은 발표용 빈 표를 재생성하므로 작성본은 별도 저장한다. eval/selection 폴더에서 python audit.py는 동일한 상위 outputs가 있을 때 blind.csv, supervisor.csv, pilot.csv를 재생성한다. python cases.py는 초안과 입력을 재생성하므로 검수본과 분리한다. python metrics.py는 최소 검출 차이와 구간 예시를 출력한다.
+runner는 기존 E2EScriptedClient와 네트워크 차단 환경에서 smoke.json을 갱신한다. plan은 발표용 빈 표를 재생성하므로 작성본은 별도 저장한다. `python -m eval.selection.audit`는 저장소 안 `evidence/`의 공유 근거를 읽어 blind.csv, supervisor.csv, pilot.csv를 재생성한다. 외부 outputs 폴더는 필요하지 않으며 파일 경로는 실행 위치와 무관하다. python cases.py는 초안과 입력을 재생성하므로 검수본과 분리한다. python metrics.py는 최소 검출 차이와 구간 예시를 출력한다.
 
 ## 평가 연결과 제한
 

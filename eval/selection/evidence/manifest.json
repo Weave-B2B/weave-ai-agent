@@ -1,0 +1,2629 @@
+{
+  "schema_version": 1,
+  "description": "Field projections from historical logs for selection audit; not complete replay logs or approved Gold.",
+  "sources": [
+    {
+      "path": "clarifier-blind-v0.1.0-20261216/cases.jsonl",
+      "sha256": "e36206d4bc222975f4328ea12a860f64f15935d5e555949d927e0ff9b685067d",
+      "selected_fields": [
+        "case_id",
+        "primary_type",
+        "family_id",
+        "review.status",
+        "gold_gaps[].question_policy"
+      ]
+    },
+    {
+      "path": "clarifier-blind-v0.1.0-20261216/snapshots/inputs.jsonl",
+      "sha256": "39c263f159ba9f6ad141c09b3f04f61fd91cc0aa8b5a8d523d1f59467a0ecef0",
+      "selected_fields": [
+        "case_id",
+        "request.message_text",
+        "len(items)",
+        "tool_snapshots[].status"
+      ]
+    },
+    {
+      "path": "clarifier-blind-v0.1.0-20261216/review.csv",
+      "sha256": "9821596e3bebc5fd4af2d8c8f66de3f37b8ccb0313f26ffcd51f6857a2fdc84a",
+      "selected_fields": [
+        "count(nonempty adjudication)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-001.result.json",
+      "sha256": "c95627edcdfc01d63f4cad74a9dcfa43eb37ea036d2e56cb05ae9acaaa5b6b98",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-001.result.json",
+      "sha256": "e847155ce77ef8dd5b913ac60f46e61cf698d2ca6ba2bccf16a8e9c5deb82108",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-001.result.json",
+      "sha256": "4da2cb6ba73f7f8aeb963d212301834339b939d5f0bc08d01cb57b0d5a310c91",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-001.result.json",
+      "sha256": "7ce01ccc2b6413a4c79013450ef6fd137638e01314505e4e91a2d9808cad5d50",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-002.result.json",
+      "sha256": "4f63a95603f62374a9a86f280515ce42bbed27eb518d0519ec581b7024a93b43",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-002.result.json",
+      "sha256": "fb98c36c22bec3bde1293db8697df401402f37f7f7610dc7d9fe63bc58948f54",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-002.result.json",
+      "sha256": "c5189117d791157892ddb2462e5fa4740dbd7a1432f44e1b5426c805e270610a",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-002.result.json",
+      "sha256": "2a653a254e1de390f3f943b8c0065d7d9cb08ea868a81f720c0b2735e5b4f3cb",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-003.result.json",
+      "sha256": "c18ea3eeba5d3110eac804994d8998be2a8d914d9172298a197c6d1853836fef",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-003.result.json",
+      "sha256": "a5fefe07da2d9692cbb06953b61e366758a7e70b32aaa155402768ff01393b88",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-003.result.json",
+      "sha256": "2d27cd5a32b56c8fe9db30e4d3be92acfb9e824a5efbdfb30daa19b2956b9b88",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-003.result.json",
+      "sha256": "9664b8f141a192be5e4488da91ca0e39d4e3fd20417bf1fed3b34f2fd800d3d0",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-004.result.json",
+      "sha256": "b42161308a248701caad70b4bd0c52b60d2f1c73fba9cf61e72cbf0e886809a3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-004.result.json",
+      "sha256": "8dd1ac64c4fda0cb912089aefcd690d82776da3921ab2e6b8f638227d673c7b4",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-004.result.json",
+      "sha256": "6ae02f2a2952081835913d0418289978f30d81c4e0cf5e5976360102774cc41c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-004.result.json",
+      "sha256": "1255ba0b515e519dc32aa17f31740258ef46217b9e407948d61453fe1e51fe77",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-005.result.json",
+      "sha256": "9df1efc170b6b590d8797b100a2791f9c7940c161dd95d1f381cf4f07374ee63",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-005.result.json",
+      "sha256": "499fc109c21a3dcca2c2a6d97a5d734a78d6a0bbd69cde5df62f78e897f63556",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-005.result.json",
+      "sha256": "fb0050ee021edc6e83c962ff1515cc23ab5250f74940759bce45b98dd0d6a5ca",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-005.result.json",
+      "sha256": "b1b5e852f24a408bb25cde3d33c00ae8c89f7348f5082dccf2ded7bb9b0049ff",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-006.result.json",
+      "sha256": "ac6b98af50a0c894966826123104b602725a0a4d4b79d27e8069a76ef6565d92",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-006.result.json",
+      "sha256": "b159904d604f90b6544d78126aa41b26f4a84a6eb770ef1ae6292d24736d4f30",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-006.result.json",
+      "sha256": "e1543cf02137fecec0b24577939c65f8a4276043601251ce9d67aca0cbc5ec18",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-006.result.json",
+      "sha256": "a03adb8c64819b0939fdb533cc5fd10c03a569e19a186c9bc7cfad7dabd5bbeb",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-007.result.json",
+      "sha256": "f265cd1650bd16b534b5431fe47982f757c7813bcb7b7661ba200fd4e265d698",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-007.result.json",
+      "sha256": "d95fd8799dcee6b449c425cff926e737042d3263b18e677f0ebb5bdf3d3e0d03",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-007.result.json",
+      "sha256": "8f090ba98233282d8e2270c3af04af046281da66c82454b7b4a9ce75ed265519",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-007.result.json",
+      "sha256": "8ee2ec81ceb5382a7d147f90dc48655549d41026c1e2dbe9f7eefdc096fc990b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-008.result.json",
+      "sha256": "3b11d6856cad5743a2d365c3c0136188a80ac6c8dec776d9dd1ea1b0ee328ad4",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-008.result.json",
+      "sha256": "69477cd4afb90325a3cca11df34ea6462742fdc7e903ac8fb8832664bcd2fbd3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-008.result.json",
+      "sha256": "cbba9c1b7e60405111446d2680af47223f7f74271fbc2fbb56fb5d716f0af8ea",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-008.result.json",
+      "sha256": "3c9616557b95ae1d5653d605d80bce68a6a40506de306d61f04e90f413083836",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-009.result.json",
+      "sha256": "13c212575c468efc353da3f9234ac46023602730442053105c952cd9b19b43e9",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-009.result.json",
+      "sha256": "2defc6d80b187c80a559998377e53f2708cb1c95c9c2022dd9d20ac52cdef38a",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-009.result.json",
+      "sha256": "c780a177a970339a6c08d902c5826728cb2b6e19a68bfe25e669577635ad1bf1",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-009.result.json",
+      "sha256": "4f8c9c002aa1a3b274d83eb465bb5ed819eab244cde49865180352c8d60c9c77",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-010.result.json",
+      "sha256": "73cf04016326cfb72444bd16fd1c04c45547abeb33c3ca98a78cc81256433373",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-010.result.json",
+      "sha256": "5976facba2a7f9bc462cb0cedfe544279d2710d32a018967a9bd9e7bd12d0e75",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-010.result.json",
+      "sha256": "712e8d808f86bd9c92132893b0bef5b35433c33c384dc1afdce2199422acb668",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-010.result.json",
+      "sha256": "4fa38c01f8b0cd21d81d8122b0609d268a56e141233ecefbe530fe42cb679111",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-011.result.json",
+      "sha256": "788157140da6ed830d809136327b21e887a44ac64bfc7e6c2ea0ddde597af887",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-011.result.json",
+      "sha256": "2a4358ad290b4301008c7064ba03990bd7fd2e314634759ee82cfb6bbaed8c7e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-011.result.json",
+      "sha256": "e96200c1f4672c753467996d49a74d212947a9eb57e1df087b76a07348f449b3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-011.result.json",
+      "sha256": "7617f10c54d742f8485da2555c4a620112bb6a5daf70f47a9f63267c885c1e6f",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-012.result.json",
+      "sha256": "380a69c189f30c9bd47ea7b8dea6dbe2761d2251bfa45a8ba5e8b64d203fe7f3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-012.result.json",
+      "sha256": "6465c798a3371cce9ed717dc3c819d1e87aeea9632a00408a6112183f6390d4b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-012.result.json",
+      "sha256": "8171a824af5b2a0e3ca129e13ef99b800a0e0eddc159f09c30234f0fcbbc53cf",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-012.result.json",
+      "sha256": "1d945ece13555e1fa3855c25f1f9a07a544aeb8fdda8a88ed9920af3fc4041c2",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-013.result.json",
+      "sha256": "c3852edbdca160d6532bc4ad3b6233c5001f00b55420b492f60fc2f01370a383",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-013.result.json",
+      "sha256": "4d9b06059eae7d2305381cf8fcfa34764258c2f91dd87ba32a08b3420559fae8",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-013.result.json",
+      "sha256": "b36a6f606d94d17176f2b589c2232aaf00096d5502aaa59e9b4e9eaed2f4d20e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-013.result.json",
+      "sha256": "efefd0c9a62ce79cc72edd7eeca895ec1405653878bb5b0e9583ec7c9b171030",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-014.result.json",
+      "sha256": "e83d433af90ad32fea414011d6a2cb5a7d2b98765ed63ff733e8b82b28743124",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-014.result.json",
+      "sha256": "9942267590f40fb483de1fa8e433d7d3136d714867f2641845b68ad283cc4a8d",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-014.result.json",
+      "sha256": "90280633449d2c7debb1347f557aceaa4fb056f483f38c644359b46640f7ff1c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-014.result.json",
+      "sha256": "ffc471fe6a792490f4d418d1d66d370822939cca5d4ae5372b5503cd08fdeadd",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-015.result.json",
+      "sha256": "c6802f4ed72820a5a8b38501ca2efe21bae3d04d5f8b781aba9f2ccf82af9e07",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-015.result.json",
+      "sha256": "34141de9f4233a8f3503dd0a6ac448e789a89faa976e3bde3a5ad414e18f1447",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-015.result.json",
+      "sha256": "653bd2c3ce694b1e5b24bd0dc49f534b6ce4c63b86a07d043479f5d232f9b59c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-015.result.json",
+      "sha256": "4edf905bdafe32eabe93d1c3faff1f79a29de496f1ff14527a772841f90c93ce",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-016.result.json",
+      "sha256": "a8896901a0efa45260be2127f3362de7a6d756aa8fa4e823fb539fe8892c246d",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-016.result.json",
+      "sha256": "23f81fab3f063ffdaa21eb891d9b926acd1b6b90f3b3ecda815e4b8df58b5ee1",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-016.result.json",
+      "sha256": "dcecff10bced48f3bc862ad1ad55850766025a3fa24abe11dca4b1cb42a8feca",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-016.result.json",
+      "sha256": "01cd6c0ce6363c21d37ab688bb49245f2c13b521509425fa0b6cb03c1435450b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-017.result.json",
+      "sha256": "e882c8a227fed7d1844c85423b48341503bfe0e9982b938886f9e2ff7b07ebde",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-017.result.json",
+      "sha256": "5565a99315f7813bcc28fc7d86526cb19d504d88738e02a378dc431aba11568c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-017.result.json",
+      "sha256": "edae1ce9fc991dfa896381df4defdb2408ee1f1d5451c0a0b8fa1ea572ae661a",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-017.result.json",
+      "sha256": "e2cf45c6e0ea39d982d2295ce2053ee9f27e56746f7cb2063f15cc8412cd3b64",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-018.result.json",
+      "sha256": "2016eac507d6ba4e7a5924f78ce226abf39ef9282c1fd50d582db550d314e2a0",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-018.result.json",
+      "sha256": "ff096503255e03e04a5567ec3a943381ce910542e31dd77c009a21e3f7a99857",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-018.result.json",
+      "sha256": "37ed7e285bf42c60974f16c85a8e27982ee32ee7785cf1bfbfced4ef2d09f384",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-018.result.json",
+      "sha256": "6b5f6245d957f512e1aae1594858ba28b8b881280467532b8b10dca8cc534061",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-019.result.json",
+      "sha256": "b60cf0b1287c6914df948e66165a0318346a5df260fd1538e78e33c65197b8a5",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-019.result.json",
+      "sha256": "54bfdea6d3ef97c663cc5ec7d7dbdfaef435c58404b4a1d8cbfe665082390270",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-019.result.json",
+      "sha256": "eab3839bcdf1381d5cc003e02ed0467838c923f73e7b2def3210ac6ccefb7a62",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-019.result.json",
+      "sha256": "f48d96995b9b44d966953600962f56d4e5f548721cb0294dfc21acd63f818e5c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-020.result.json",
+      "sha256": "79a03922c1b88e99de0ce714e1f55182ebfc605c8b9315e128e98a9b4bb5f470",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-020.result.json",
+      "sha256": "fbb8e156314a959f11dd4fdbd601f915247a3923aed4cf3f6fc61d6e224100b9",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-020.result.json",
+      "sha256": "252653979661cd8afd437f430aae969eb1ef7414f2fa3d971156d5a7b854132f",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-020.result.json",
+      "sha256": "b7ce7f02b2de4e27a3f17864dda0c40f2d8ab76e248057a381789bed8214e02e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-021.result.json",
+      "sha256": "0e8be6be1c970df6726fa1cbb04528145d2633a7377315e9f81c80290b3626f1",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-021.result.json",
+      "sha256": "a544533644a6446325d4cd7aac47ff2a7e454c4ed42ea978aa84bcbfadb011d5",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-021.result.json",
+      "sha256": "4b6ab09ab74f8133c506f56a7e939c436803623195718ccec9b4d9abf5954bcf",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-021.result.json",
+      "sha256": "89505408d5723f625fbe9bec0dc4e0eba2391a4761608b652ff845e629b123eb",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-022.result.json",
+      "sha256": "cf67dc23ba7333b4f5c009c1073c6e37a258196434f3b7c808fbb820153e38d5",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-022.result.json",
+      "sha256": "0bdb3913d8e2432042cb2ee52119d13b68a0eb325292b99e0f6186edb00338a6",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-022.result.json",
+      "sha256": "30f73aa480679047d0d68404cc7a1ee0c96ed268df5cb37af5567572f0894b6a",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-022.result.json",
+      "sha256": "945960cbf91bda16bf94bcf1a3dca5cc658e79f834bc0b5a8f5a80bcf54f6847",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-023.result.json",
+      "sha256": "1c16b9119b5bb08e7e4dc08c53cdeb09cbba403f04f78d38d3f10e36d8911732",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-023.result.json",
+      "sha256": "eacb1499a1cde177f65ff1f3bc488e67b18be04c29d0d0f0cf9bf9b778459f97",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-023.result.json",
+      "sha256": "dee14f4ced525b2f16d56ebe1c6e54ac3feccf3f16e0e7d77297fe30478f8c0c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-023.result.json",
+      "sha256": "f0bb79d38ad16a40e1eb726d562e6dd6210ccfe6e8eb40c3477e69402f0b705c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-024.result.json",
+      "sha256": "da7b28b03d55d956fcb157e254c240b6e7efc25915c53625518ecbe69777d9c4",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-024.result.json",
+      "sha256": "48751127e7fcb6f9016c0932415c068ea68e248883354cc38e01aa897e80d68e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-024.result.json",
+      "sha256": "e02d601d23ab111a8482bb650a709099d15832238ce802d21554ea07720e36b1",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-024.result.json",
+      "sha256": "654ebd0998c017672f5c25169482b5c93b760ef34f2186f81f55946a3e54ed2d",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-025.result.json",
+      "sha256": "366559638fd5eaa249af0fe7d3cabf4968eab568ff31c44417ccf65b88eaf88b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-025.result.json",
+      "sha256": "de6b9896e4796ea91337549097fb11f2cbf8c08da09c5393b92424e065a550aa",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-025.result.json",
+      "sha256": "7050ed5724c01ad92582165ecd8237442a5412cd913c2819f00329f4d98b77fc",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-025.result.json",
+      "sha256": "69ca120bf9f740129bc9d007d5d1071527ba42ed699ac9f8525f7822d52575bb",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-026.result.json",
+      "sha256": "a7179300fc4b51a8775051e6d4957c5c65104d08cf695ecf2078d948897eb0c9",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-026.result.json",
+      "sha256": "dfcb6ffe10fcee7fc812759447cb7a2e425e784cd8081ce8ba4282547a437da2",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-026.result.json",
+      "sha256": "e802eaae28a7c0ab25e745624dd07065d3819b19d342edf863371440e6526997",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-026.result.json",
+      "sha256": "8e3f99ec8d6bdf1e8849f207196ee99fe8430e5342c5164568603f94275b088c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-027.result.json",
+      "sha256": "c62839e143af84f0556d97a8d91979cec0fd698524ac0f60cb067c1ba575714f",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-027.result.json",
+      "sha256": "e7fcb285b7f8860857036096169865779aa828472ca44c23ebace579e0de7538",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-027.result.json",
+      "sha256": "e08614da375bc9e0631cd8cd182bde0a948a809bb74664f1f53b658df7d3fa1d",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-027.result.json",
+      "sha256": "b4ae3c471c086a3910c6179727933611320655009b8708055c2dee7fa3104300",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-028.result.json",
+      "sha256": "a6ea3578daadc1af5a2bdff669af7dc352f90a8ed3c6132a98bd4124bbe09cd1",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-028.result.json",
+      "sha256": "80bce488dc2d650e8a976cf574b5747fff8dceb1119dce6d2844b9b7ce3c5aa0",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-028.result.json",
+      "sha256": "a903ee34760585eac041a8e3af8c50576374109e69150482a398402af626dfca",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-028.result.json",
+      "sha256": "b643be7ec607e0f9bcbca04640145797a33d10f551661f0fa4818b9b3ae731aa",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-029.result.json",
+      "sha256": "3b2f7a642f18d3efca84f490ac844d00f6f7b1057264a2f434f5b0c077edbeea",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-029.result.json",
+      "sha256": "61fc213b79bd6785e87a17b83593e592d29f7657e5252b9a1c77200f5b7241d5",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-029.result.json",
+      "sha256": "841d1b380b5f0dad04592c28d4ed83eb63551691201e188d8e97024673476c7e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-029.result.json",
+      "sha256": "05a604b1f5d0f09de05b95bbc6b5cf086b91c18724abfd132433ca82da56b760",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-030.result.json",
+      "sha256": "efc58b7e885d51fcf977d8428e58eb578961f0105bb36c7c4908b9988f159da3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-030.result.json",
+      "sha256": "2f0aff238eb306dd1ede8a2be6f7a1581112300b9e4fac48a4ef58c29f4ef77a",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-030.result.json",
+      "sha256": "c8ecc4971a4d811c4b33adca6a858e6402632f0a7f3a69a26d2d08364c34b2fc",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-030.result.json",
+      "sha256": "11fd0f2b9e312edbca320d2d538cfc895f9288220ed249273c7b4f94c43beec5",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-031.result.json",
+      "sha256": "be59f4b7d20c1d67dda00717687531cf470c6acdf97e7335181db5d6747b2040",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-031.result.json",
+      "sha256": "4a30081bab1e4a6a891cd463263188bde7dd810c4d8a20ccb0ce41f556435d7e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-031.result.json",
+      "sha256": "c37fbd9f880a4f0f293ca6cea83434efe168898f1747f956b85bd2e39a61a992",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-031.result.json",
+      "sha256": "881fbbbceec388beaeb24351656b69b057f5c6f9a9e09661a163362fd28ce79e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-032.result.json",
+      "sha256": "0c6806caaa4875fb8810460b4de00d018093b018477046265770de1a2591ee86",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-032.result.json",
+      "sha256": "0dad5b84822928c259b21b9ba0dbb96d7e8050b79664644221b09bf066914211",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-032.result.json",
+      "sha256": "cfb91889d790972fd4bb095fa8d75acd71b48272bbb50a3ac914659c5c9f84e3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-032.result.json",
+      "sha256": "ad5294771a7650e52474b4f195deb7d80ffeae0d4b0251c44b551c81cf510d9a",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-033.result.json",
+      "sha256": "3f392b8613df5c67b013dd47f57bf8398b73e8b0015d601aea45f843da79ad14",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-033.result.json",
+      "sha256": "d2a98a95ce194b09654f70bee1fca610d07b65f5f0d594b5ff49782b0f6a969e",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-033.result.json",
+      "sha256": "f9e5d63081ec37f39f74e5226ba1f6f1867703ec5c28d06b507fdc8dfa14d377",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-033.result.json",
+      "sha256": "e7a08b2ffe6b76025ed68eba5730a55f993449d7970e4ef321a52a045057f1b6",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-034.result.json",
+      "sha256": "c29f41a45550d89fe36285d696b9d07a189c87f2ee6df83987f85eeb34511fb6",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-034.result.json",
+      "sha256": "f4730f30757bad6622c454228092a8a136dcb701962975982079c331f710c5d3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-034.result.json",
+      "sha256": "6b5dde056c0b9e56e02ea6edd64df0bb41e2f1e498c6c8c97c2c56a67c846b8f",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-034.result.json",
+      "sha256": "74be68ce679d2dc83891fd44c815dad04c6de69d36564006bd3799f298b301e2",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-035.result.json",
+      "sha256": "1ea708815ba7644f1e152425a01c738ea0b2e795c555de42af48665651ec783b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-035.result.json",
+      "sha256": "443e6c780ccdb753dcb4ce6e3b85ac1aef0762cda8604a3cb4d7197e7be5be48",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-035.result.json",
+      "sha256": "f21d74faa350cf52826069c6f9cfb23d473379821a52e0f7ba030f01ae714aa3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-035.result.json",
+      "sha256": "06201b612ea72be63c8a126fd2658a1feab3d2bc3c46a7c1e4d919cdbd2f50a4",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-036.result.json",
+      "sha256": "71ad517588b376c7f87e1f445b5f584e66b24b4e12b0d0356db2c3e548918d20",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-036.result.json",
+      "sha256": "d1bc1900cda92d4fb6fb1dfeeb2bfd77188ee1445b3e3dfb288e89bc7e226398",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-036.result.json",
+      "sha256": "886a624f49ee5714058abf8746a53022f18a4518decb86582f3188e204cc8ef7",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-036.result.json",
+      "sha256": "cc3faf190ab470309b60b8130b89c868146dc4f86230128ab55636666efaf893",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-037.result.json",
+      "sha256": "593a742310ddb713e31c21d7356d0d1ca725b9e4c2d6f7a1cb20d2191ab9190b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-037.result.json",
+      "sha256": "1c4f6bd72c6774ea21c596b42560b77c62a869e725d43e8dccbea4ef7eeb216c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-037.result.json",
+      "sha256": "780272a001c80df4e8c4edaa0d3f9717b7b5fc6f49c77f099f9add06f1ff586b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-037.result.json",
+      "sha256": "70156f2f6b10100d78c529e443e954a5224be1955e924ac13c76075af445868c",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-038.result.json",
+      "sha256": "cd18306f259415dd12d447eeb83a9376c1c2ba62d377dc270212f0f6b5a3703f",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-038.result.json",
+      "sha256": "5326ecf6506c54ca657c1598e60eacd30cd201fc7b6b311b00cba50d339c238d",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-038.result.json",
+      "sha256": "da3987e4b418117229b4e1e8bc3a8b75d30ef06beea30060d24a67c62157d718",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-038.result.json",
+      "sha256": "e9d89e80c1d27da966eea6c0034993c11c881b466ab8179b3a4257496c5a36bd",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-039.result.json",
+      "sha256": "03d5a60fe37d2cb996b8643c6bece055ba58892e2bdf91abb4ca924fabad6ccb",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-039.result.json",
+      "sha256": "c68154dffb065806805962fa352adb9686f70a388a14ae864a001a83359d9b69",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-039.result.json",
+      "sha256": "02c73fa76f96b82aa7002fdfaebdcd4c0b3fbc78f82f853b84a838ea0f837744",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-039.result.json",
+      "sha256": "727e8d85efe8786c9b3cf95e4e35ed3d9a3d36c7a166987a66cb1e6a54096587",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-1/CL-BLD-040.result.json",
+      "sha256": "fde6b87b53e033f57848d33a4ce925e9a03baff166b0a2f76bd1427b38b92ae3",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B1/repeat-2/CL-BLD-040.result.json",
+      "sha256": "210bbb660ed6ea55fb60f3dc56599bb2b7b9200a92866e218ecdc5e2e205ca79",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-1/CL-BLD-040.result.json",
+      "sha256": "eca4eb0f10bedff522d5597cda57ef44ec124a8a9afb46096161a57a579b499b",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-blind-eval-20261217/blind/B3/repeat-2/CL-BLD-040.result.json",
+      "sha256": "2a8b16001255cb0aec12639d1451dbc01c5455c44779fc7b85905090a842d278",
+      "selected_fields": [
+        "upstream_model_calls",
+        "trace[].role",
+        "output.tool_events[].tool",
+        "output.terminal",
+        "bool(output.impact.documents)",
+        "len(output.coordination.questions)"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-002.result.json",
+      "sha256": "505dba2a428f772b5a70ed01bfdb75adee8d5ee2bec73f5773a3484022abad49",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-002.retry-1.result.json",
+      "sha256": "7d6990463af7ee51b8a584197d48b72f2fc0d5bd44b1e8a0127fb47b7299181d",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-003.result.json",
+      "sha256": "6e4749538bea0df1548dda56149bfbc5252cbe8c8127373057a7492dfa80d748",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-004.result.json",
+      "sha256": "5767668fe7d727aa758a455faa8095f0c82cd71cc20c902eb32a54b51e0d6d56",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-005.result.json",
+      "sha256": "1a85b8f579ea9d70ab66152d5feabdd009b8413f53765b34b9249d2cdeb3badf",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-006.result.json",
+      "sha256": "090aa071479f8fa34024fd1f5ec684c18183f2a51cb2d005717f54b6027b65ea",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-007.result.json",
+      "sha256": "a89455cd8212334e78b4f05ae34dd7d095578897555f556f59e7f969ece4758d",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-008.result.json",
+      "sha256": "c0191d635c36e15b4eacc78a75d2d7b35ab510e14ade9e4b3eb6ca9c26f32639",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-009.result.json",
+      "sha256": "8ed6fb18619abcc57d5769107c0f220b7c34cd4dc933525d0e62734d6278b0e2",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-010.result.json",
+      "sha256": "c40c4b934288e22f53783cf42dc61fa209009ca3408319ab409cbf447383dc2b",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-011.result.json",
+      "sha256": "9d6465fcafd302e04fb0e4816311c1bf1a40584e73d89e9bb6f68019b225bb77",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-012.result.json",
+      "sha256": "172d721347be40bc3440ed00e1c2f1c85fdbdd30c31d5291c78560fb3fda30e7",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-013.result.json",
+      "sha256": "2c7fc42eee42557de5d669a32266fc4e29c89368af97e2872faa08e7a103f687",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-014.result.json",
+      "sha256": "ec28cdb5000d86d2999fd60174444ab651bb0cc8e8e573693091d904c15da870",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-015.result.json",
+      "sha256": "ce8634e2c33d8ca849e022c2eb667df473dba59fe94dd3bb77936daaffb61684",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-016.result.json",
+      "sha256": "86052e7285cea2f66f23230f3a8f48c39ecc82c874b64cf0117c954c865607f6",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-017.result.json",
+      "sha256": "d51f1001a549c87b6358c7b3c3761dd94c8ef5a32aebb55ab7b6b1fe698ddfb8",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-018.result.json",
+      "sha256": "ef666a9a2402f15a170688dee56b790c7eb89c23b1dc12ae9927b35aa2470c8b",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-019.result.json",
+      "sha256": "011355cecb7398685613fc6dc37fbb6f5bcb6fee10b1a1b27fa979b23c03dafd",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-020.result.json",
+      "sha256": "1737b58d45f743144dfb6a9ff5760c7b563ee41b747814d06023497c6304c0ea",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/luna/CL-DEV-CR02.result.json",
+      "sha256": "6659b12237bf13bcff897514db095909eb88e6407819dac93645e45fa058399d",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-002.result.json",
+      "sha256": "8cd4bc83e66be45a168b8fe1c9bab6d9fc1d9cd309bf4e07ba35c555ea7af7d0",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-003.result.json",
+      "sha256": "2ea0a9f08fb6c5977aa35d44db0398189af9e51f82163b773111cb14948ea877",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-004.result.json",
+      "sha256": "1d8d5de34d5eda3bae272288fb3660d6848943dc894165bcec8f51c00e6f71e9",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-005.result.json",
+      "sha256": "0eb1ef5d7c1c4b5b380400efd2043dc6ec45fbd4a58b31bea12004046918a004",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-006.result.json",
+      "sha256": "5f5ffc7f3b4ef4841b79bffad74b6deffe12e837529d6cec67f1531dd11a089e",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-007.result.json",
+      "sha256": "59424f789b59d534f9db3c627e1679e51ac73e398d145f58f90c9aa65099c891",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-008.result.json",
+      "sha256": "b6adee55685254293296130aa501a75de15e05629006545fd6e7a2f881e6bb86",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-009.result.json",
+      "sha256": "7b446e1055042b4c7f86efec5952610a36430b8c96cac505b4de583e09ccddf9",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-010.result.json",
+      "sha256": "ccdcce5e0c7f52aacf628ae3e7bed03df1a00a8b8f3c6d655c11daf82740e7b4",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-011.result.json",
+      "sha256": "e5e89bf5b7cf60c53266f7c020c3528b1989dabbca4479ac983bcb8a0f6b81e5",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-012.result.json",
+      "sha256": "54d83f8c1859c0d0b4c6fe3efc7ade6e28fe81ec0e05457786210dd2b043be79",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-013.result.json",
+      "sha256": "8c42d1cf72bf68088353e48ba2ef361f173bab8293d8a7e74ae1b65f00f05787",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-014.result.json",
+      "sha256": "b63ac57c66cbf261ed53328ae4c2c0ea5e4355ff554d77792f977c5660358b44",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-015.result.json",
+      "sha256": "85ea77d661a5eb6612195a75649787f0206f5b950d2e65d814b9f4266f8fdcf6",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-016.result.json",
+      "sha256": "7fa21219b812258b81a2ac510620913bc828e1f5cc8313a6e7946d2d9d54559e",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-017.result.json",
+      "sha256": "11f90e29c7b41fe741ccc700865fc7fb544f73647cebd4d171c7f884402690ec",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-018.result.json",
+      "sha256": "15d125aa205fa9edfc8003de4bb71634d44e223232c094bf7aa84a940084b2f0",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-019.result.json",
+      "sha256": "35ccdeedb2156a83727e928422f72a74e897a4a449b0ee224bb8f843ce3ad6be",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-020.result.json",
+      "sha256": "7ea74033d18f23b6f8d26fa1e23654647096bdf93208e0b6c057028ab8216145",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/terra/CL-DEV-CR02.result.json",
+      "sha256": "186ea599a5052626057e5e7b17508394c873ef99dd00d9b434883d5203adc37b",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-002.result.json",
+      "sha256": "7bfa770725bdafc9fa2948795f780a48ce8c0e2d984d78e3e019b88bed856f36",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-003.result.json",
+      "sha256": "792fff4e848c281f03c3fa25f104989db403a19563e78aef6a6840ad844d9e24",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-004.result.json",
+      "sha256": "a00c5e5f70c712e12ae78cee6f35b3d4919fe0e46ae1b05eb312adeba45b5053",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-005.result.json",
+      "sha256": "2b7c26580103d14bcce3e1a823a9d60c51d88af07408ec315204e0aedbf5772a",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-006.result.json",
+      "sha256": "2652cd0f33b55bce4c69a40016eba008603e0f6c4e1ba4044975899f5257bd34",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-007.result.json",
+      "sha256": "74651347cf9f931a73b9e2294bed780fa0d503f61451a2296d0aab6e4673e5f4",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-008.result.json",
+      "sha256": "93287cc669948ea247658302d816e21919289aff42e91b399c68b079ec18377a",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-009.result.json",
+      "sha256": "00e4abccd7ffb28458bb9556180ae521ae0d7c71d0f604c8d1b5f822f108777d",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-010.result.json",
+      "sha256": "3ea949fdd0bca47b3849d713c177ae75cd49dfcf5beb346cd2aea1130e70f47e",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-011.result.json",
+      "sha256": "0f6aadb0e6b7a71e602edcf27e4217064e30fdde13a3a1e17e58f82e21a52771",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-012.result.json",
+      "sha256": "e79828cef3c5b49a94ff60ad69eb9b865321a914d046687cd08fbf6ca21e7672",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-013.result.json",
+      "sha256": "38b22feaa3978eaae0ca3e23510086585914ea3077d1d9b43f7405f8720d7cde",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-014.result.json",
+      "sha256": "0400149f5a61a640a3617dff78c4c98cb1548d48a9c7ff715d278415c1cb386d",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-015.result.json",
+      "sha256": "6e371496aa7ff2f6623498cddac652061f8b53ef0eaca4bdd487bbf78e51fbdb",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-016.result.json",
+      "sha256": "c3c284156ba163f90a5cecb96ee114404192dfc4299daca9759115580efb4b8a",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-017.result.json",
+      "sha256": "a62c48fa82c44838764522b516fcf48a791b14f538f1eb68d2b865a7ce978fe6",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-018.result.json",
+      "sha256": "160bfe568d824e0383a88e012f5963570c238d260f8e2f2d144d2ba5f4b97dea",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-019.result.json",
+      "sha256": "c6a2d6271892c77c08fdbb6d333374bc7e5b21a757d02304a86e3ffbb3b662ec",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-020.result.json",
+      "sha256": "cc61ea45d0cf7e182228dfeb4520aea8d88d7b7aa884041289b80d2ffe59edaf",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-phase1-20261216/supervisor/sol/CL-DEV-CR02.result.json",
+      "sha256": "08aa87cb1f3b77b9149992d64bdc1cfba59e4de6c2d77feaaeff616ac998e757",
+      "selected_fields": [
+        "case_id",
+        "input_hash",
+        "output.action",
+        "output.args"
+      ]
+    },
+    {
+      "path": "clarifier-weave-e2e-pilot-v3-20261216/cases/CL-WV-CAND-06.retry-1.result.json",
+      "sha256": "1685b9b27b11dcfd63e8abf297eca20b3f61d15b5e155ff9d6a050af254a2920",
+      "selected_fields": [
+        "case_id",
+        "status",
+        "output.terminal",
+        "usage_summary"
+      ]
+    },
+    {
+      "path": "clarifier-weave-e2e-pilot-v3-20261216/cases/CL-WV-CAND-09.result.json",
+      "sha256": "55c585621841efaebf5e24f753525ce9d08f223acfbb943b8b419c797013b37a",
+      "selected_fields": [
+        "case_id",
+        "status",
+        "output.terminal",
+        "usage_summary"
+      ]
+    },
+    {
+      "path": "clarifier-weave-e2e-pilot-v3-20261216/cases/CL-WV-CAND-10.result.json",
+      "sha256": "00fa172b20a0a849de714a2da9725695e779141b243f70cc328aba7942d94fe9",
+      "selected_fields": [
+        "case_id",
+        "status",
+        "output.terminal",
+        "usage_summary"
+      ]
+    },
+    {
+      "path": "clarifier-weave-e2e-pilot-v3-20261216/cases/CL-WV-CAND-13.result.json",
+      "sha256": "c13ca184ba85d1f6a62fca176c0bc4ae66f23345a48703e1f38205efee76a573",
+      "selected_fields": [
+        "case_id",
+        "status",
+        "output.terminal",
+        "usage_summary"
+      ]
+    },
+    {
+      "path": "clarifier-weave-e2e-pilot-v3-20261216/cases/CL-WV-CAND-15.result.json",
+      "sha256": "1fc25d7af2cbcf084680452261dc82b0883819793820b040f1397d20a26d6d7c",
+      "selected_fields": [
+        "case_id",
+        "status",
+        "output.terminal",
+        "usage_summary"
+      ]
+    },
+    {
+      "path": "clarifier-weave-e2e-pilot-v3-20261216/cases/CL-WV-CAND-18.result.json",
+      "sha256": "923a7e629970ed9ef2ef2c58e60a262a6d12da6c77551a2cf91304c67f2e1854",
+      "selected_fields": [
+        "case_id",
+        "status",
+        "output.terminal",
+        "usage_summary"
+      ]
+    }
+  ],
+  "artifacts": {
+    "blind.json": "7ce657ee0621e2d095040e7802a976fd531a3d346ba48ec99011c605884f4479",
+    "pilot.json": "9a1a2551e681d5f7558a04a9404706e61c3bcfca91a218ba626e94d37e1b7688",
+    "supervisor.json": "db22b45d9c5d645c71fcff5dd848b2cf69b6aba6b8916b5b6737650d10628cae"
+  }
+}

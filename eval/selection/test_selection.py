@@ -32,3 +32,36 @@ class Tests(unittest.TestCase):
                 dict(id='x',critical=False,approved=True,mandatory={'draft':False}))
         self.assertEqual(summary([r])['roles']['total']['conditional_hit'],1)
         self.assertEqual(compare({'astra':{'a':True},'luna':{'a':False}})['pairs']['luna']['losses'],1)
+
+class EvidenceTests(unittest.TestCase):
+    def test_shared_evidence_reproduces_csv_from_other_directory(self):
+        import contextlib, csv, io, os
+        from unittest.mock import patch
+        from . import audit
+        original=Path.cwd()
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d)
+            try:
+                os.chdir(out)
+                with patch.object(audit,'HERE',out), contextlib.redirect_stdout(io.StringIO()):
+                    audit.audit()
+                    audit.supervisor()
+                    audit.exposure()
+            finally:
+                os.chdir(original)
+            for name in ('blind.csv','pilot.csv','supervisor.csv'):
+                def read(path):
+                    with path.open(encoding='utf-8-sig',newline='') as f:
+                        return list(csv.DictReader(f))
+                self.assertEqual(read(out/name),read(audit.HERE/name),name)
+
+    def test_modified_evidence_rejected(self):
+        from unittest.mock import patch
+        from . import audit
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d)
+            (out/'manifest.json').write_bytes((audit.E/'manifest.json').read_bytes())
+            (out/'blind.json').write_text('{}')
+            with patch.object(audit,'E',out):
+                with self.assertRaisesRegex(ValueError,'evidence hash mismatch'):
+                    audit.evidence('blind.json')
