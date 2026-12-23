@@ -1,0 +1,815 @@
+[
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-002",
+    "input_hash": "ce3473aa12f3ce932e0c478c9cc4cef700ccaf73e49e46a4f48727a234658867",
+    "output": {
+      "action": "link_quote",
+      "args": {
+        "quote_item_id": "CR-A-001-3",
+        "item_ids": [
+          "CR-A-001-1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-003",
+    "input_hash": "47e5284977ed39556d4ff78fdf0d8118d2247d8b0a9a08ab38ce60edad2879b3",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-002-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-004",
+    "input_hash": "4cbd532af984fd1b58c622aa6d64b5d8751f65eee13e9ce614842451b57209f6",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CR-A-004-2"
+        ]
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-005",
+    "input_hash": "3389e35645f9240923e09ab1f68636e9c8341d6edf60d397433d69f5cd4856cf",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-005-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-006",
+    "input_hash": "f619ebf51c22553ff688918c5c95797114c3276a72271d4ea7cda801d2ca4790",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-008-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-007",
+    "input_hash": "ed1f727e3f4fac2ace99d01352d63edf8d72f3262161ee811653b0b87224b1dc",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-006-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-008",
+    "input_hash": "a90a562ae80e092be9616f2464dd3edbbaccd2551270910c2a99057b4772d83f",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-010-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-009",
+    "input_hash": "d7745136e040f98209996f787e6c97fb9a1f782b0d3eb8dfc2fc750aa2264b1a",
+    "output": {
+      "action": "hold",
+      "args": {}
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-010",
+    "input_hash": "030b5620f31a4522dcb9e2b47e9ae5f1f56d885ca93e358599d9a4ca366c67fc",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-010-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-011",
+    "input_hash": "a539156456a15013c5d672020f6ac307448c96897f99d793d9a4c711508656e2",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-011-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-012",
+    "input_hash": "a5e365c0dfe33f78243b44723510ee7f308755422b0e505e7623a3e22f571cf0",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-012-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-013",
+    "input_hash": "3a4daa2fc77f1ed5f694a1560528bbf32a91acc96f5bbb8ad1fcb2c7c39f9694",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-013-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-014",
+    "input_hash": "6b708bdd5c1b18265d3ccb5634c03be284506776ed0e749605f04bb5c3a6fda8",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-014-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-015",
+    "input_hash": "a8b3b5b34151bb6ab64f4fd75ff6cb584b9473a7310407ab5575f61c2c15f102",
+    "output": {
+      "action": "assess_scope",
+      "args": {
+        "item_ids": [
+          "CL-DEV-015-R1"
+        ],
+        "focus": null
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-016",
+    "input_hash": "2870b68644b375d83435f24b05030d5e11ba06c9b49bda58270e821d136c6328",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-016-R1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-017",
+    "input_hash": "6ae011771de672d7269e25899f25a72ce0c82b9ad3ebdc94986e7dc242e346bb",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-017-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-018",
+    "input_hash": "e42f8888c7089176b9fe9913e1eef8964906071d3ac3c2ea5227bb7a4cacbb9e",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-018-R2"
+        ]
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-019",
+    "input_hash": "0c1e9f598432f0d0476104642d20a5417f2130f56a5f8fc39be8434dc9addb78",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-019-R1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-020",
+    "input_hash": "3677ed5b646d1aa2f6d9a0f539ee5899f0d5187b29fafd462fa77eec2e10c94d",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-020-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "luna",
+    "case_id": "CL-DEV-CR02",
+    "input_hash": "7cc9a5cd0a7c8b1e588ee7a1e132fe221008f6965cf26d8c273ca5e07f9c44ee",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-CR02-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-002",
+    "input_hash": "ce3473aa12f3ce932e0c478c9cc4cef700ccaf73e49e46a4f48727a234658867",
+    "output": {
+      "action": "link_quote",
+      "args": {
+        "quote_item_id": "CR-A-001-3",
+        "item_ids": [
+          "CR-A-001-1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-003",
+    "input_hash": "47e5284977ed39556d4ff78fdf0d8118d2247d8b0a9a08ab38ce60edad2879b3",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-002-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-004",
+    "input_hash": "4cbd532af984fd1b58c622aa6d64b5d8751f65eee13e9ce614842451b57209f6",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CR-A-004-2"
+        ]
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-005",
+    "input_hash": "3389e35645f9240923e09ab1f68636e9c8341d6edf60d397433d69f5cd4856cf",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-005-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-006",
+    "input_hash": "f619ebf51c22553ff688918c5c95797114c3276a72271d4ea7cda801d2ca4790",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-008-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-007",
+    "input_hash": "ed1f727e3f4fac2ace99d01352d63edf8d72f3262161ee811653b0b87224b1dc",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-006-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-008",
+    "input_hash": "a90a562ae80e092be9616f2464dd3edbbaccd2551270910c2a99057b4772d83f",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-010-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-009",
+    "input_hash": "d7745136e040f98209996f787e6c97fb9a1f782b0d3eb8dfc2fc750aa2264b1a",
+    "output": {
+      "action": "hold",
+      "args": {}
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-010",
+    "input_hash": "030b5620f31a4522dcb9e2b47e9ae5f1f56d885ca93e358599d9a4ca366c67fc",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-010-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-011",
+    "input_hash": "a539156456a15013c5d672020f6ac307448c96897f99d793d9a4c711508656e2",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-011-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-012",
+    "input_hash": "a5e365c0dfe33f78243b44723510ee7f308755422b0e505e7623a3e22f571cf0",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-012-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-013",
+    "input_hash": "3a4daa2fc77f1ed5f694a1560528bbf32a91acc96f5bbb8ad1fcb2c7c39f9694",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-013-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-014",
+    "input_hash": "6b708bdd5c1b18265d3ccb5634c03be284506776ed0e749605f04bb5c3a6fda8",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-014-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-015",
+    "input_hash": "a8b3b5b34151bb6ab64f4fd75ff6cb584b9473a7310407ab5575f61c2c15f102",
+    "output": {
+      "action": "assess_scope",
+      "args": {
+        "item_ids": [
+          "CL-DEV-015-R1"
+        ],
+        "focus": null
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-016",
+    "input_hash": "2870b68644b375d83435f24b05030d5e11ba06c9b49bda58270e821d136c6328",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-016-R1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-017",
+    "input_hash": "6ae011771de672d7269e25899f25a72ce0c82b9ad3ebdc94986e7dc242e346bb",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-017-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-018",
+    "input_hash": "e42f8888c7089176b9fe9913e1eef8964906071d3ac3c2ea5227bb7a4cacbb9e",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-018-R2"
+        ]
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-019",
+    "input_hash": "0c1e9f598432f0d0476104642d20a5417f2130f56a5f8fc39be8434dc9addb78",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-019-R1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-020",
+    "input_hash": "3677ed5b646d1aa2f6d9a0f539ee5899f0d5187b29fafd462fa77eec2e10c94d",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-020-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "terra",
+    "case_id": "CL-DEV-CR02",
+    "input_hash": "7cc9a5cd0a7c8b1e588ee7a1e132fe221008f6965cf26d8c273ca5e07f9c44ee",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-CR02-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-002",
+    "input_hash": "ce3473aa12f3ce932e0c478c9cc4cef700ccaf73e49e46a4f48727a234658867",
+    "output": {
+      "action": "link_quote",
+      "args": {
+        "quote_item_id": "CR-A-001-3",
+        "item_ids": [
+          "CR-A-001-1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-003",
+    "input_hash": "47e5284977ed39556d4ff78fdf0d8118d2247d8b0a9a08ab38ce60edad2879b3",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-002-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-004",
+    "input_hash": "4cbd532af984fd1b58c622aa6d64b5d8751f65eee13e9ce614842451b57209f6",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CR-A-004-2"
+        ]
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-005",
+    "input_hash": "3389e35645f9240923e09ab1f68636e9c8341d6edf60d397433d69f5cd4856cf",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-005-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-006",
+    "input_hash": "f619ebf51c22553ff688918c5c95797114c3276a72271d4ea7cda801d2ca4790",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-008-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-007",
+    "input_hash": "ed1f727e3f4fac2ace99d01352d63edf8d72f3262161ee811653b0b87224b1dc",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-006-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-008",
+    "input_hash": "a90a562ae80e092be9616f2464dd3edbbaccd2551270910c2a99057b4772d83f",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CR-A-010-1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-009",
+    "input_hash": "d7745136e040f98209996f787e6c97fb9a1f782b0d3eb8dfc2fc750aa2264b1a",
+    "output": {
+      "action": "hold",
+      "args": {}
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-010",
+    "input_hash": "030b5620f31a4522dcb9e2b47e9ae5f1f56d885ca93e358599d9a4ca366c67fc",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-010-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-011",
+    "input_hash": "a539156456a15013c5d672020f6ac307448c96897f99d793d9a4c711508656e2",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-011-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-012",
+    "input_hash": "a5e365c0dfe33f78243b44723510ee7f308755422b0e505e7623a3e22f571cf0",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-012-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-013",
+    "input_hash": "3a4daa2fc77f1ed5f694a1560528bbf32a91acc96f5bbb8ad1fcb2c7c39f9694",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-013-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-014",
+    "input_hash": "6b708bdd5c1b18265d3ccb5634c03be284506776ed0e749605f04bb5c3a6fda8",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-014-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-015",
+    "input_hash": "a8b3b5b34151bb6ab64f4fd75ff6cb584b9473a7310407ab5575f61c2c15f102",
+    "output": {
+      "action": "assess_scope",
+      "args": {
+        "item_ids": [
+          "CL-DEV-015-R1"
+        ],
+        "focus": null
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-016",
+    "input_hash": "2870b68644b375d83435f24b05030d5e11ba06c9b49bda58270e821d136c6328",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-016-R1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-017",
+    "input_hash": "6ae011771de672d7269e25899f25a72ce0c82b9ad3ebdc94986e7dc242e346bb",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-017-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-018",
+    "input_hash": "e42f8888c7089176b9fe9913e1eef8964906071d3ac3c2ea5227bb7a4cacbb9e",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-018-R2"
+        ]
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-019",
+    "input_hash": "0c1e9f598432f0d0476104642d20a5417f2130f56a5f8fc39be8434dc9addb78",
+    "output": {
+      "action": "estimate_impact",
+      "args": {
+        "item_ids": [
+          "CL-DEV-019-R1"
+        ]
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-020",
+    "input_hash": "3677ed5b646d1aa2f6d9a0f539ee5899f0d5187b29fafd462fa77eec2e10c94d",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-020-R1"
+        ],
+        "kind": "negotiation_email"
+      }
+    }
+  },
+  {
+    "model": "sol",
+    "case_id": "CL-DEV-CR02",
+    "input_hash": "7cc9a5cd0a7c8b1e588ee7a1e132fe221008f6965cf26d8c273ca5e07f9c44ee",
+    "output": {
+      "action": "draft_documents",
+      "args": {
+        "item_ids": [
+          "CL-DEV-CR02-R1"
+        ],
+        "kind": "scope_response"
+      }
+    }
+  }
+]

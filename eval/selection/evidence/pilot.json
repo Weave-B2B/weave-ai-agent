@@ -1,0 +1,278 @@
+[
+  {
+    "case_id": "CL-WV-CAND-06",
+    "status": "ok",
+    "terminal": "waiting_final_review",
+    "usage_summary": {
+      "attempts": 17,
+      "input_tokens": 184879,
+      "cached_input_tokens": 56969,
+      "output_tokens": 9920,
+      "reasoning_tokens": 4812,
+      "cost_micro_krw": 135887569,
+      "by_role": {
+        "agent1": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 5556,
+          "cached_input_tokens": 5553,
+          "output_tokens": 808,
+          "reasoning_tokens": 516,
+          "cost_micro_krw": 1655310
+        },
+        "supervisor": {
+          "attempts": 4,
+          "model": "gpt-6-luna",
+          "input_tokens": 22888,
+          "cached_input_tokens": 0,
+          "output_tokens": 625,
+          "reasoning_tokens": 323,
+          "cost_micro_krw": 4487243
+        },
+        "agent2": {
+          "attempts": 8,
+          "model": "gpt-6-luna",
+          "input_tokens": 92503,
+          "cached_input_tokens": 42256,
+          "output_tokens": 3128,
+          "reasoning_tokens": 1632,
+          "cost_micro_krw": 18654670
+        },
+        "agent3": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 8504,
+          "cached_input_tokens": 6670,
+          "output_tokens": 3763,
+          "reasoning_tokens": 1729,
+          "cost_micro_krw": 4712528
+        },
+        "gate": {
+          "attempts": 2,
+          "model": "gpt-6.1-terra",
+          "input_tokens": 54510,
+          "cached_input_tokens": 2490,
+          "output_tokens": 1393,
+          "reasoning_tokens": 495,
+          "cost_micro_krw": 106044375
+        },
+        "search": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 918,
+          "cached_input_tokens": 0,
+          "output_tokens": 203,
+          "reasoning_tokens": 117,
+          "cost_micro_krw": 333443
+        }
+      },
+      "cost_krw": 135.887569
+    }
+  },
+  {
+    "case_id": "CL-WV-CAND-09",
+    "status": "ok",
+    "terminal": "waiting",
+    "usage_summary": {
+      "attempts": 15,
+      "input_tokens": 116448,
+      "cached_input_tokens": 45728,
+      "output_tokens": 5932,
+      "reasoning_tokens": 2870,
+      "cost_micro_krw": 58542019,
+      "by_role": {
+        "agent1": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 5554,
+          "cached_input_tokens": 5019,
+          "output_tokens": 847,
+          "reasoning_tokens": 563,
+          "cost_micro_krw": 1688603
+        },
+        "supervisor": {
+          "attempts": 4,
+          "model": "gpt-6-luna",
+          "input_tokens": 16363,
+          "cached_input_tokens": 0,
+          "output_tokens": 602,
+          "reasoning_tokens": 247,
+          "cost_micro_krw": 3341844
+        },
+        "agent2": {
+          "attempts": 7,
+          "model": "gpt-6-luna",
+          "input_tokens": 76977,
+          "cached_input_tokens": 36974,
+          "output_tokens": 3699,
+          "reasoning_tokens": 1951,
+          "cost_micro_krw": 16468922
+        },
+        "gate": {
+          "attempts": 3,
+          "model": "gpt-6.1-terra",
+          "input_tokens": 17554,
+          "cached_input_tokens": 3735,
+          "output_tokens": 784,
+          "reasoning_tokens": 109,
+          "cost_micro_krw": 37042650
+        }
+      },
+      "cost_krw": 58.542019
+    }
+  },
+  {
+    "case_id": "CL-WV-CAND-10",
+    "status": "ok",
+    "terminal": "waiting_input",
+    "usage_summary": {
+      "attempts": 3,
+      "input_tokens": 8731,
+      "cached_input_tokens": 6264,
+      "output_tokens": 1809,
+      "reasoning_tokens": 1088,
+      "cost_micro_krw": 9296543,
+      "by_role": {
+        "agent1": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 5557,
+          "cached_input_tokens": 5019,
+          "output_tokens": 1326,
+          "reasoning_tokens": 928,
+          "cost_micro_krw": 2102258
+        },
+        "gate": {
+          "attempts": 1,
+          "model": "gpt-6.1-terra",
+          "input_tokens": 2273,
+          "cached_input_tokens": 1245,
+          "output_tokens": 348,
+          "reasoning_tokens": 160,
+          "cost_micro_krw": 6922425
+        },
+        "writer": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 901,
+          "cached_input_tokens": 0,
+          "output_tokens": 135,
+          "reasoning_tokens": 0,
+          "cost_micro_krw": 271860
+        }
+      },
+      "cost_krw": 9.296543
+    }
+  },
+  {
+    "case_id": "CL-WV-CAND-13",
+    "status": "ok",
+    "terminal": "waiting",
+    "usage_summary": {
+      "attempts": 1,
+      "input_tokens": 5549,
+      "cached_input_tokens": 5019,
+      "output_tokens": 1294,
+      "reasoning_tokens": 1002,
+      "cost_micro_krw": 2073278,
+      "by_role": {
+        "agent1": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 5549,
+          "cached_input_tokens": 5019,
+          "output_tokens": 1294,
+          "reasoning_tokens": 1002,
+          "cost_micro_krw": 2073278
+        }
+      },
+      "cost_krw": 2.073278
+    }
+  },
+  {
+    "case_id": "CL-WV-CAND-15",
+    "status": "ok",
+    "terminal": "waiting_input",
+    "usage_summary": {
+      "attempts": 10,
+      "input_tokens": 66362,
+      "cached_input_tokens": 27392,
+      "output_tokens": 4465,
+      "reasoning_tokens": 2306,
+      "cost_micro_krw": 28049193,
+      "by_role": {
+        "agent1": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 5551,
+          "cached_input_tokens": 5019,
+          "output_tokens": 1550,
+          "reasoning_tokens": 921,
+          "cost_micro_krw": 2294423
+        },
+        "supervisor": {
+          "attempts": 3,
+          "model": "gpt-6-luna",
+          "input_tokens": 9163,
+          "cached_input_tokens": 0,
+          "output_tokens": 323,
+          "reasoning_tokens": 118,
+          "cost_micro_krw": 1859206
+        },
+        "agent2": {
+          "attempts": 4,
+          "model": "gpt-6-luna",
+          "input_tokens": 43921,
+          "cached_input_tokens": 21128,
+          "output_tokens": 2057,
+          "reasoning_tokens": 1006,
+          "cost_micro_krw": 9350536
+        },
+        "gate": {
+          "attempts": 1,
+          "model": "gpt-6.1-terra",
+          "input_tokens": 6138,
+          "cached_input_tokens": 1245,
+          "output_tokens": 415,
+          "reasoning_tokens": 233,
+          "cost_micro_krw": 14167425
+        },
+        "writer": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 1589,
+          "cached_input_tokens": 0,
+          "output_tokens": 120,
+          "reasoning_tokens": 28,
+          "cost_micro_krw": 377603
+        }
+      },
+      "cost_krw": 28.049193
+    }
+  },
+  {
+    "case_id": "CL-WV-CAND-18",
+    "status": "ok",
+    "terminal": "waiting",
+    "usage_summary": {
+      "attempts": 1,
+      "input_tokens": 5975,
+      "cached_input_tokens": 5019,
+      "output_tokens": 936,
+      "reasoning_tokens": 719,
+      "cost_micro_krw": 1837988,
+      "by_role": {
+        "agent1": {
+          "attempts": 1,
+          "model": "gpt-6-luna",
+          "input_tokens": 5975,
+          "cached_input_tokens": 5019,
+          "output_tokens": 936,
+          "reasoning_tokens": 719,
+          "cost_micro_krw": 1837988
+        }
+      },
+      "cost_krw": 1.837988
+    }
+  }
+]

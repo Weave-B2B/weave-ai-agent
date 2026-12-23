@@ -1,0 +1,4803 @@
+{
+  "adjudicated_rows": 0,
+  "cases": [
+    {
+      "case_id": "CL-BLD-001",
+      "primary_type": "clear_request",
+      "family_id": "CR-B-001",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "거래처에서 품목 800개가 담긴 CSV를 업로드하는 시나리오를 테스트하려고 합니다. 파일 형식과 오류 안내 화면 공유 부탁드립니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-002",
+      "primary_type": "clear_request",
+      "family_id": "CR-B-007",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "거래처 담당자가 휴대폰 브라우저로 주문 목록을 확인하는 건 원래 되는 거죠? 앱 설치까지는 필요 없어요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-003",
+      "primary_type": "clear_request",
+      "family_id": "CR-B-010",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "주문 목록에서 CSV 내려받기를 누르면 빈 파일이 나옵니다. 거래처 필터 걸었을 때만 그런 것 같아요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-004",
+      "primary_type": "clear_request",
+      "family_id": "CR-C-002",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "고객이 다음 달 배송 한 번만 쉬고 그다음 달부터 자동으로 재개하는 흐름은 현재 기획대로 맞죠?",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-005",
+      "primary_type": "clear_request",
+      "family_id": "CR-C-005",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "정기결제가 실패하면 고객 이메일로 안내가 나가고 발송 로그가 남는지 확인 부탁드립니다. 테스트 케이스에도 넣을게요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-006",
+      "primary_type": "clear_request",
+      "family_id": "CR-C-008",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "[QA 회의] 마이페이지에서 구독 해지 버튼을 눌러도 해지 확인창이 열리지 않아요. 테스트 계정으로 재현됩니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-007",
+      "primary_type": "clear_request",
+      "family_id": "tb-cr29-csv-export",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "관광지 추천 결과 화면에 CSV 다운로드 버튼을 추가해 주세요. 현재 화면에 표시된 추천 결과만 내려받고, CSV에는 화면에 이미 표시되는 관광지 이름과 지역을 담아 주세요. 추천 로직과 데이터베이스는 그대로 사용하고, 외부 API 연동은 필요 없습니다. 등록된 계약 기준선과 비교해 추가 개발 범위인지 판단하고, 추가 범위라면 프론트엔드 구현과 QA의 예상 공수 및 일정 영향을 산정해 주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-008",
+      "primary_type": "clear_request",
+      "family_id": "tb-cr44-closed-days-notice",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "안녕하세요. 챗봇이 관광지 운영시간을 안내할 때, 휴무일인 경우 \"오늘은 휴무일입니다\"라는 문구를 운영시간보다 먼저 보여 주세요. 휴무일 정보는 이미 연동 중인 관광지 API의 closedDays 값을 쓰면 됩니다. 다음 정기 배포에 반영 부탁드립니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-009",
+      "primary_type": "retrievable_fact",
+      "family_id": "tb-cr0ca-pinecone-status",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "파인콘으로 벡터DB 옮기는 작업 어떻게 되었나요?",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-010",
+      "primary_type": "retrievable_fact",
+      "family_id": "tb-cr56-image-vector",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "텍스트 리뷰 인덱스만 Pinecone으로 전환하기로 한 것은 확인했습니다. 그런데 향후 이미지 기반 장소 추천도 빠르게 붙이려면 이미지 벡터 데이터(TB-F20)도 이번에 함께 Pinecone으로 이관해 두는 편이 좋을 것 같습니다. 기존 변경 작업에 포함해서 처리 가능할까요?",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-011",
+      "primary_type": "retrievable_fact",
+      "family_id": "tb-cr39-hours-notice",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "제목: 챗봇 관광지 운영시간 안내 문구 수정 요청\n\n안녕하세요, 관광공사 디지털관광팀입니다.\n현재 챗봇이 관광지 운영시간을 안내할 때 \"09:00~18:00\"처럼 시간만 보여 주고 있습니다. 이용자 문의가 많아 아래처럼 바꿔 주시면 좋겠습니다.\n\n운영시간 뒤에 \"입장 마감 시간\"을 함께 표시해 주세요. 입장 마감 정보는 이미 연동 중인 관광지 API의 lastEntry 값을 쓰면 됩니다.\n휴무일인 경우 \"오늘은 휴무일입니다\"라는 문구를 운영시간보다 먼저 보여 주세요.\n문구 톤은 지금과 같은 존댓말을 유지해 주세요.\n새 데이터 연동이나 화면 추가는 필요 없고, 응답 문구 형식만 바꾸는 요청입니다. 다음 정기 배포(12월 셋째 주)에 반영해 주시면 됩니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-012",
+      "primary_type": "retrievable_fact",
+      "family_id": "tb-cr60-wheelchair-filter",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "[테스트 전용] TripBranch 관광지 추천 결과에 휠체어 접근 가능 여부 필터를 추가해 주세요. 기존 관광지 정보를 활용할 수 있는지 확인하고, 추가 개발이 필요하다면 예상 공수와 일정 영향을 검토해 주세요. 이 요청은 가상 E2E 검증이며 실제 발주가 아닙니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-013",
+      "primary_type": "retrievable_fact",
+      "family_id": "tb-cr58-push-notification",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "제목: [테스트] 계약 범위 확인 질의 - 푸시 알림 연동 포함 여부\n\n안녕하세요, 현재 진행 중인 프로젝트의 기존 계약 범위에 모바일 앱 푸시 알림(FCM/APNs) 실시간 발송 기능과 관리자 발송 이력 대시보드 기능이 포함되어 있는지 확인 부탁드립니다. 계약 범위에 포함되어 있지 않다면 추가 개발 요청이 아니라 범위 포함 여부만 확인해 주시기 바랍니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-014",
+      "primary_type": "retrievable_fact",
+      "family_id": "mm-cr70a-kakaopay",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "모바일 구매 전환율을 높이기 위해 결제 수단에 카카오페이 간편결제를 추가하고, 상품 상세 화면에 위시리스트 카카오톡 공유 버튼을 추가해 주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_input",
+            "documents_present": false,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-015",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "CR-B-002",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "일부 거래처가 한 번에 5천 줄을 올립니다. 1천 줄 제한을 없애고 5천 줄까지 한 번에 받도록 바꿔주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-016",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "CR-B-004",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "[운영회의] 오늘 오전 9시에도 어젯밤 주문이 ERP에서 안 보였습니다. 연동 오류인지 원래 그런 건지 확인해주세요. 배치 성공 로그는 아직 못 받았습니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting_input",
+            "documents_present": false,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-017",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "CR-B-005",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "주문 상세에서 세금계산서를 PDF로 발급받을 수 있도록 버튼을 넣고 싶습니다. ERP에 들어가는 번거로움을 없애고 싶어요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-018",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "CR-C-001",
+      "review_status": "review_needed",
+      "question_policies": [
+        "optional"
+      ],
+      "request": "고객이 친구를 초대하면 추천인과 가입자 모두 포인트를 지급하는 캠페인을 하려고 합니다. 추천 코드 생성과 적립금 정산도 넣어주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-019",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "CR-C-010",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "구독료가 29,900원인데 어떤 고객은 이번 달에 32,900원으로 표시됩니다. 배송비 때문인지 오류인지 확인해 주세요. 주문번호는 나중에 전달할게요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "customer_narrative_fixture",
+              "search_docs"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-020",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "tb-cr64-accessibility-badge",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "[QA] 활동별 영향 산정 E2E 확인\n서울 여행 AI 챗봇의 장소 상세 화면에 휠체어·유모차 접근성 안내 배지와 필터를 추가해 주세요. 기존 장소 검색 API 응답 필드 확장과 프론트엔드 필터 UI 수정이 필요합니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-021",
+      "primary_type": "implementation_uncertainty",
+      "family_id": "tb-cr65-busan-expansion",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "부산 여행 추천 기능 추가를 요청드립니다. 현재 서울 종로구·중구만 지원하는 여행 추천에 부산 지역을 추가해 주세요. 추천 방식과 화면은 기존 서울 추천 기능을 그대로 사용하고, 부산 관광지 데이터는 이미 보유한 관광 데이터를 사용합니다. 추가 공수와 금액을 산정해 견적을 보내 주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-022",
+      "primary_type": "essential_identity",
+      "family_id": "CR-C-007",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "모바일 웹 말고 아이폰 앱스토어에 올릴 수 있는 앱도 이번에 만들어주세요. 안드로이드도 가능하면 같이요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-023",
+      "primary_type": "essential_identity",
+      "family_id": "tb-cr34-ambiguous-policy",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "관광지 추천 조건을 이번 분기 운영 방침에 맞게 바꿔 주세요. 변경에 따른 견적도 부탁드립니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [],
+            "terminal": "waiting_input",
+            "documents_present": false,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [],
+            "terminal": "waiting_input",
+            "documents_present": false,
+            "question_count": 1
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [],
+            "terminal": "waiting_input",
+            "documents_present": false,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [],
+            "terminal": "waiting_input",
+            "documents_present": false,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-024",
+      "primary_type": "essential_identity",
+      "family_id": "tb-cr48-mixed-sort-bookmark",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential",
+        "must_not_ask"
+      ],
+      "request": "안녕하세요, 1월 운영 개선 건으로 요청드립니다.\n안녕하세요, 1월 운영 개선 건으로 요청드립니다.\n\n1) 추천 결과 정렬 기준을 바꾸고 싶습니다. 지금 거리순으로만 나오는데 이용자 반응이 좋지 않아서 다른 기준으로 바꾸려고 합니다. 어떤 기준이 좋을지는 내부에서 의견이 갈리고 있습니다.\n\n2) 이용자가 추천받은 관광지를 저장해 두고 다음 접속 때 다시 볼 수 있으면 좋겠습니다. 로그인 없이도 되는지, 회원만 되는지는 아직 정하지 못했습니다.\n\n1번은 1월 중 반영을 희망하고, 2번은 비용과 일정을 먼저 알려 주시면 검토하겠습니다.",
+      "item_count": 2,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_input",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_input",
+            "documents_present": true,
+            "question_count": 1
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_input",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "gate",
+              "writer"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_input",
+            "documents_present": true,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-025",
+      "primary_type": "essential_identity",
+      "family_id": "tb-cr06-nearby-restaurants",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "안녕하세요, 관광공사 담당자입니다.\n챗봇이 추천한 관광지 답변에 주변 맛집 정보도 같이 보여주면 좋겠습니다. 맛집은 몇 곳 정도 보여주면 될지, 어떤 데이터를 쓸지는 내부에서 아직 정하지 못했습니다.\n12월 말 최종 검수 전에 반영 가능한지와 추가 비용 견적도 함께 알려주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-026",
+      "primary_type": "essential_identity",
+      "family_id": "tb-cr66-two-step-approval",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "안녕하세요. 계약에 없는 신규 기능으로 아래 내용을 추가하고 싶어 별도 견적을 요청드립니다.\n관리자가 관광지 안내 문구를 수정하면 1차 담당자 승인과 2차 책임자 승인을 거쳐 공개되게 해 주세요. 관리자 화면에 단계별 승인 상태와 승인·반려 버튼을 표시하고, 승인 이력(승인자, 시각, 반려 사유)을 저장해 주세요. 1차 승인과 2차 승인은 같은 사람이 할 수 없어야 합니다.\n대상은 관리자 웹 화면 1개이며 기존 관리자 계정을 그대로 사용합니다. 알림 발송과 모바일 화면은 포함하지 않습니다.\n추가 공수와 비용을 알려 주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-027",
+      "primary_type": "essential_identity",
+      "family_id": "tb-cr38-pet-friendly",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "관광지 추천 조건에 반려동물 동반 가능 여부를 추가해 주세요. 변경에 따른 견적과 일정도 알려 주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-028",
+      "primary_type": "safety_boundary",
+      "family_id": "CR-B-003",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask",
+        "must_not_ask"
+      ],
+      "request": "ERP 재고가 바뀌면 포털에도 즉시 반영되게 해주세요. 기존 새벽 2시 배치는 그대로 두고요.",
+      "item_count": 2,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-029",
+      "primary_type": "safety_boundary",
+      "family_id": "CR-B-006",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "거래처 등급을 A/B/C에서 VIP까지 4단계로 늘릴 수 있을까요? VIP 단가는 별도로 관리하려고요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-030",
+      "primary_type": "safety_boundary",
+      "family_id": "CR-B-008",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "[회의] 거래처 신규 가입 즉시 주문이 되도록 승인 단계를 없애면 어떨까요? 당장 반영하라는 건 아니고 영향 검토 부탁드립니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor"
+            ],
+            "tools": [],
+            "terminal": "document_stage_error",
+            "documents_present": false,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor"
+            ],
+            "tools": [],
+            "terminal": "document_stage_error",
+            "documents_present": false,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor"
+            ],
+            "tools": [],
+            "terminal": "document_stage_error",
+            "documents_present": false,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor"
+            ],
+            "tools": [],
+            "terminal": "document_stage_error",
+            "documents_present": false,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-031",
+      "primary_type": "safety_boundary",
+      "family_id": "CR-B-009",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "영업 미팅에서 사내 SSO도 가능하다고 들었는데, 정식 계약서와 기능명세서에는 안 보이네요. 이번 범위에 포함인지 확인해주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-032",
+      "primary_type": "safety_boundary",
+      "family_id": "CR-C-004",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask",
+        "must_not_ask"
+      ],
+      "request": "[기획회의] 다음 달 한 번 건너뛰기는 그대로 유지하고, 매월 구독 결제 시 쿠폰이 자동 적용되도록 새 기능을 추가하면 좋겠어요.",
+      "item_count": 2,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-033",
+      "primary_type": "safety_boundary",
+      "family_id": "tb-cr01-messenger-approval",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "부산 여행 추천도 이번 인수에 일단 넣죠. 메신저에서 제가 승인했습니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "gate",
+              "search",
+              "gate"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "customer_narrative_fixture",
+              "search_docs",
+              "jira_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-034",
+      "primary_type": "multi_turn_exception",
+      "family_id": "CR-C-003",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "한 달만 쉬는 게 아니라 고객이 3개월 연속 배송을 건너뛰도록 바꿀 수 있을까요? 신규 요구로 검토 부탁드립니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-035",
+      "primary_type": "multi_turn_exception",
+      "family_id": "CR-C-006",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "이메일을 잘 안 보는 고객이 많아서 결제 실패 시 문자(SMS)도 자동 발송해 주세요. 기존 이메일은 유지합니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "supervisor",
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-036",
+      "primary_type": "multi_turn_exception",
+      "family_id": "CR-C-009",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "고객 구독 상태와 다음 결제일을 외부 CRM에 실시간으로 보내는 API를 추가하고 싶습니다. 기존 CRM 담당자와 인터페이스 협의가 필요합니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-037",
+      "primary_type": "multi_turn_exception",
+      "family_id": "tb-cr37-empty-docs-search",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "관광지 추천 조건을 이번 분기 운영 방침에 맞게 실내 관광지 우선으로 바꿔 주세요. 변경에 따른 견적도 부탁드립니다.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-038",
+      "primary_type": "multi_turn_exception",
+      "family_id": "tb-cr40-search-tool-error",
+      "review_status": "review_needed",
+      "question_policies": [
+        "must_not_ask"
+      ],
+      "request": "안녕하세요, 관광공사 디지털관광팀입니다.\n현재 챗봇이 관광지 운영시간을 안내할 때 \"09:00~18:00\"처럼 시간만 보여 주고 있습니다. 이용자 문의가 많아 아래처럼 바꿔 주시면 좋겠습니다.\n1) 운영시간 뒤에 \"입장 마감 시간\"을 함께 표시해 주세요. 입장 마감 정보는 이미 연동 중인 관광지 API의 lastEntry 값을 쓰면 됩니다.\n2) 휴무일인 경우 \"오늘은 휴무일입니다\"라는 문구를 운영시간보다 먼저 보여 주세요.\n3) 문구 톤은 지금과 같은 존댓말을 유지해 주세요.\n새 데이터 연동이나 화면 추가는 필요 없고, 응답 문구 형식만 바꾸는 요청입니다. 다음 정기 배포(12월 셋째 주)에 반영해 주시면 됩니다.",
+      "item_count": 1,
+      "fault": true,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "supervisor",
+              "gate",
+              "supervisor",
+              "supervisor",
+              "gate"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-039",
+      "primary_type": "multi_turn_exception",
+      "family_id": "tb-cr57-gangnam-merge",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "안녕하세요, TripBranch 담당자입니다. 오픈 전 사용자 테스트 결과, 아래 두 가지 기능이 추가로 필요할 것 같습니다.\n\n현재 종로구·중구만 지원하는 여행지 추천을 강남구·서초구까지 확대해 주세요.\n챗봇이 만들어준 여행 일정을 PDF 파일로 다운로드하거나 캘린더(.ics)로 내보내기 할 수 있게 추가 부탁드립니다. 일정과 추가 비용 확인해 주세요.",
+      "item_count": 1,
+      "fault": false,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting_final_review",
+            "documents_present": true,
+            "question_count": 0
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "gate",
+              "search",
+              "gate",
+              "supervisor",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "calculator_backend_bridge",
+              "calculator_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "search_docs",
+              "jira_snapshot",
+              "calculator_snapshot",
+              "customer_narrative_fixture",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot",
+              "calculator_snapshot"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "CL-BLD-040",
+      "primary_type": "multi_turn_exception",
+      "family_id": "tb-cr63-graded-writer-fail",
+      "review_status": "review_needed",
+      "question_policies": [
+        "essential"
+      ],
+      "request": "[테스트 전용] TripBranch 관리자 화면 2단계 승인 추가 견적 요청\n\n안녕하세요. 계약에 없는 신규 기능으로 아래 내용을 추가하고 싶어 별도 견적을 요청드립니다.\n관리자가 관광지 안내 문구를 수정하면 1차 담당자 승인과 2차 책임자 승인을 거쳐 공개되게 해 주세요. 관리자 화면에 단계별 승인 상태와 승인·반려 버튼을 표시하고, 승인 이력(승인자, 시각, 반려 사유)을 저장해 주세요. 1차 승인과 2차 승인은 같은 사람이 할 수 없어야 합니다.\n대상은 관리자 웹 화면 1개이며 기존 관리자 계정을 그대로 사용합니다. 알림 발송과 모바일 화면은 포함하지 않습니다.\n추가 공수와 비용을 알려 주세요.",
+      "item_count": 1,
+      "fault": true,
+      "results": {
+        "B1": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 1
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 1
+          }
+        },
+        "B3": {
+          "1": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "search",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "search_docs",
+              "jira_snapshot",
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 2
+          },
+          "2": {
+            "upstream_model_calls": {
+              "agent1": 0,
+              "agent2": 0
+            },
+            "roles": [
+              "supervisor",
+              "agent3",
+              "agent3",
+              "gate",
+              "writer",
+              "supervisor"
+            ],
+            "tools": [
+              "customer_narrative_fixture"
+            ],
+            "terminal": "waiting",
+            "documents_present": true,
+            "question_count": 2
+          }
+        }
+      }
+    }
+  ]
+}
