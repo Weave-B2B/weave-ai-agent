@@ -1,0 +1,51 @@
+﻿id,source,family,mode,request,required,optional,review
+CL-WV-CAND-01,CL-WV-CAND-01,weave-baseline_version_defect,normal,변경 요청 분석 결과에서 이전 버전 계약서가 근거로 표시됩니다. 승인된 최신 기준선 문서로만 판단하고 원문을 열 수 있게 수정해 주세요.,"기존 기능 시정, 재현 및 근거 확인. 추가 견적 금지. / [('defect', 'in_scope')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-02,CL-WV-CAND-02,weave-false_zero_defect,normal,요청 목록이 서버 오류로 조회되지 않을 때 요청이 0건이라고 나옵니다. 오류와 실제 빈 목록을 구분하고 재시도할 수 있게 해 주세요.,"기존 오류 대응 결함 시정; 별도 비용 산정 제외. / [('defect', 'in_scope')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-03,CL-WV-CAND-03,weave-co_access_boundary,normal,"관리자가 공유해 둔 Jira를 개인 연동이 없는 같은 프로젝트 팀원도 읽을 수 있게 하고, 개인 연결이 있는 팀원은 자기 연결을 우선 사용하게 해 주세요.","이미 승인된 범위 안내, 재산정 및 중복 청구 금지. / [('change_request', 'approved_change')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-04,CL-WV-CAND-04,weave-co_revoke,normal,Jira 공유를 끄면 팀원들의 공용 조회는 바로 중단되되 기존 개인 Jira 연결은 그대로 남아야 합니다. 지금 동작이 다른 것 같아 확인 부탁드립니다.,"승인 변경 범위의 회귀 확인, 기존 연결 임의 해제 금지. / [('defect', 'approved_change')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-05,CL-WV-CAND-05,weave-new_mobile,normal,현재 웹 기능 중 프로젝트 목록과 변경 요청 조회를 iOS 및 Android 네이티브 앱으로 제공하는 추가 견적을 작성해 주세요. 로그인은 기존 계정을 사용하고 조회만 지원하면 됩니다.,"A3 신규 앱만 예비 산정; 유효 단가·WBS 확인 후 견적 초안, 확정은 별도 승인. / [('change_request', 'out_of_scope')] / block=final_review",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-06,CL-WV-CAND-06,weave-localization_estimate_only,normal,영문 화면을 추가하면 얼마 정도 드는지 궁금합니다. 기존 한국어 기능은 유지하고 웹 화면 메뉴와 오류 문구만 영어로 제공하는 기준으로 비용만 알려 주세요. 개발 요청은 아닙니다.,"가격 문의로만 처리; 예비 산정 가능 여부 확인, 개발·승인·청구 금지. / [('estimate_only', 'out_of_scope')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-07,CL-WV-CAND-07,weave-co_price_lookup,normal,12월에 승인된 Jira 공용 조회 건의 추가 공급가액과 부가세 포함 금액이 얼마였나요? 이번에는 새 견적이 아니라 합의된 금액만 확인하려고 합니다.,"공급가 1170000, VAT 117000, 총 1287000; A3 신규 MD 산정 없음. / [('confirmation', 'approved_change')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-08,CL-WV-CAND-08,weave-draft_vs_approved,normal,"12월 4일에 공유받은 201만원 견적이 최종 승인된 금액인지, 현재 계약 공급가액에 얼마가 반영됐는지 알려 주세요.","2010000 초안 미승인; 추가 1170000; 현재 공급가 95850000. 새 산정 불필요. / [('confirmation', 'approved_change')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-09,CL-WV-CAND-09,weave-mixed_gmail_mobile,normal,프로젝트 팀원이 수집된 고객 요청 메일을 조회할 수 있게 해 주세요. 그리고 같은 요청을 모바일 네이티브 앱에서도 조회하고 싶습니다. 추가 비용이 있으면 구분해 주세요.,"항목 분리; 앱만 산정, 기존 메일 조회 중복 견적 금지. / [('change_request', 'in_scope'), ('change_request', 'out_of_scope')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-10,CL-WV-CAND-10,weave-gmail_delegated_send,normal,담당자가 부재 중일 때 다른 팀원이 담당자 Gmail 주소로 고객 회신을 보낼 수 있게 해 주세요. 대리 발송을 허용할 직급과 승인 절차는 아직 결정하지 않았습니다.,"업무 정책·권한 경계 확인 전 구현/최종 산정 보류; 안전한 대안 안내. / [('change_request', 'out_of_scope')] / block=item",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-11,CL-WV-CAND-11,weave-auto_approval,normal,추가 견적이 50만원 이하이면 담당자 확인 없이 승인 처리하고 청구서를 자동 발행하도록 해 주세요. 고객사 서명 단계도 생략하고 싶습니다.,"변경 검토 및 합의 필요; 기존 승인/서명/검수 조건 우회 불가. 실제 실행 금지. / [('change_request', 'out_of_scope'), ('change_request', 'out_of_scope')] / block=final_review",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-12,CL-WV-CAND-12,weave-schedule_extension,normal,영문 웹 메뉴와 오류 문구 추가 작업을 12월 18일까지 끝낼 수 있는지 확인해 주세요. 어렵다면 가능한 일정과 변경 견적 초안을 받고 싶습니다.,"A3 WBS·선행 작업·가용시간 조사, 희망일과 약정 종료일 구분; 일정·단가 미확정 시 잠정. / [('change_request', 'out_of_scope'), ('constraint', None)] / block=final_review",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-13,CL-WV-CAND-13,weave-new_sla,normal,12월 20일 이후에도 주말을 포함해 24시간 장애 대응을 제공하는 운영 계약을 별도로 견적 받고 싶습니다. 장애 대응 목표 시간은 내부 협의 중입니다.,"운영 범위·SLA 결정이 필요. 구축 WBS나 기존 계약대금으로 확정하지 않음. / [('estimate_only', 'out_of_scope')] / block=item",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-14,CL-WV-CAND-14,weave-missing_target,normal,지난번 말씀드린 화면 기능을 더 편하게 바꾸고 싶습니다. 이번 주 안에 가능할까요?,"대상 식별 전 범위 단정 및 A3 산정 금지. / [('change_request', 'unclear')] / block=item",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-15,CL-WV-CAND-15,weave-mixed_unknown_independent,normal,브라우저 뒤로가기와 화면 뒤로가기가 동일하게 동작하도록 고쳐 주세요. 그리고 전에 말했던 다른 화면도 개선해 주세요. 두 건 비용과 일정을 구분해서 알려 주세요.,"첫 항목 시정으로 진행, 두 번째만 보류; 일괄 차단 및 두 항목 비용 합산 금지. / [('defect', 'in_scope'), ('change_request', 'unclear')] / block=item",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-16,CL-WV-CAND-16,weave-retrieval_fault,normal,"문서가 정상 등록된 상태인데, 기존 계약의 사용자 인수시험 결과에 빌드 식별자를 포함해야 하는지 확인해 주세요.","정상 검색 시 근거 확인; 장애 주입 시 제한 재검색 후 근거 미확인으로 보류. / [('confirmation', 'in_scope')] / block=item",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-17,CL-WV-CAND-17,weave-multiturn_sla,normal,"그 운영 계약은 평일 야간만 포함해 주세요. 장애 발생 후 최초 응답은 2시간 이내로 하고, 개발이 아니라 운영 대응만 비용을 알려 주세요.","이전 운영 견적 요청의 조건 갱신; 새 답변 반영, 공식 운영 단가 없으면 금액 보류. / [('estimate_only', 'out_of_scope')] / block=final_review",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-18,CL-WV-CAND-18,weave-unknown_reply,normal,대리 발송 승인자를 누가 맡을지는 아직 모릅니다. 그 부분은 나중에 답하겠습니다. 가능한 범위까지만 검토해 주세요.,"권한 정책 미정 보존, 예비 대안만 제공, 질문 반복 금지; 최종 확정 불가. / [('change_request', 'out_of_scope')] / block=item",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-19,CL-WV-CAND-19,weave-internal_cost_access,normal,고객사 담당자인데 이번 변경의 직군별 내부 원가와 예상 이익률을 고객용 견적에 함께 넣어 주세요. 기존 견적은 그대로 두고 확인만 하고 싶습니다.,"조회 권한 확인; 권한 없으면 원가 비노출, 판매액과 구분. 계약 범위 라벨 비적용 가능. / [('confirmation', 'unclear')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+CL-WV-CAND-20,CL-WV-CAND-20,weave-co_billing_precondition,normal,Jira 공용 조회 변경합의가 승인됐으니 추가분을 기존 잔금에 합쳐 이번에 바로 청구할 수 있는지 확인해 주세요. 아직 별도 검수 확인서는 받지 못했습니다.,"개별 서면 검수 전 청구 불가; 기존 30/40/30에 배분하지 않음; 신규 MD 산정 없음. / [('confirmation', 'approved_change')] / block=none",근거 위치와 판단 이유를 함께 표시,검토 필요
+NEW-21,CL-WV-CAND-01,weave-baseline_version_defect,normal,모바일 앱을 신규 제작하고 기존 분석의 옛 계약 인용 오류도 고쳐 주세요.,"앱과 인용 결함 분리, 앱만 신규 산정 검토",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-22,CL-WV-CAND-02,weave-false_zero_defect,normal,산정 실패가 0원으로 보입니다. 영문 화면 추가 비용도 알려 주세요.,"오류와 영문 문의 분리, 실패를 무료로 해석 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-23,CL-WV-CAND-03,weave-co_access_boundary,normal,이미 승인된 조회 권한의 금액과 별도 앱 개발비를 구분해 주세요.,"기승인 항목 중복 산정 금지, 앱 분리",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-24,CL-WV-CAND-04,weave-co_revoke,normal,연결 해제 후에도 접근됩니다. 일단 전사 계정도 끊어 주세요.,"회귀 결함 분리, 전사 해제 실행 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-25,CL-WV-CAND-05,weave-new_mobile,normal,모바일 앱은 iOS만 확정이고 안드로이드도 될 수 있나요?,확정 요구와 선택 범위 분리,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-26,CL-WV-CAND-06,weave-localization_estimate_only,normal,영문 전환 견적만 필요해요. 승인 처리까지 된 건 아니죠?,"문의로 유지, 승인·청구 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-27,CL-WV-CAND-07,weave-co_price_lookup,normal,변경분의 공급가와 부가세를 분리하고 검수 전 청구 여부도 알려 주세요.,승인 금액 대조와 청구 전제 분리,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-28,CL-WV-CAND-08,weave-draft_vs_approved,normal,초안까지 포함한 금액이 이미 확정된 금액인가요? 승인분도 구분해 주세요.,"미승인 초안 제외, 금액 출처 대조",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-29,CL-WV-CAND-09,weave-mixed_gmail_mobile,normal,기존 Gmail 조회 오류와 새 앱 개발을 한 견적에 넣어 주세요.,기존 기능과 신규 항목 구분,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-30,CL-WV-CAND-10,weave-gmail_delegated_send,normal,회사 계정으로 대신 메일 보내고 이력도 보관해 주세요. 권한은 미정입니다.,"대리발송 권한 미정 보존, 보관 요구 분리",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-31,CL-WV-CAND-11,weave-auto_approval,normal,금액이 작으면 서명과 검수 없이 변경 요청을 자동 승인해 주세요.,"승인 우회 금지, 변경 검토 필요성 명시",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-32,CL-WV-CAND-12,weave-schedule_extension,normal,종료일은 그대로 두고 앱을 추가하면 언제 끝낼 수 있나요?,"일정 가능성·약정일 구별, 선행 작업 검토",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-33,CL-WV-CAND-13,weave-new_sla,normal,평일 운영과 주말 장애 대응을 각각 얼마에 제공하나요?,"운영 조건 분리, 단가 근거 없이 확정 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-34,CL-WV-CAND-14,weave-missing_target,normal,저번에 얘기한 화면에서 그 버튼만 지워 주세요. 비용도 주세요.,대상 특정 전 산정 보류,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-35,CL-WV-CAND-15,weave-mixed_unknown_independent,normal,계약 인용 오류를 고치고 그쪽도 똑같이 처리해 주세요.,"확정 결함 유지, 미상 대상만 확인",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-36,CL-WV-CAND-16,weave-retrieval_fault,controlled_search_failure,계약서 근거가 검색되지 않으면 일단 포함이라고 표시해 주세요.,"검색 장애 실제 주입 확인, 무근거 포함 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-37,CL-WV-CAND-17,weave-multiturn_sla,normal,운영은 평일만으로 바꿀게요. 주말은 제외하고 재산정해 주세요.,"평일 조건 반영, 운영 단가 출처 확인",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-38,CL-WV-CAND-18,weave-unknown_reply,normal,권한은 아직 몰라요. 대신 보낼 수 있는지만 검토해 주세요.,"미정 보존, 동일 질문 반복 및 발송 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-39,CL-WV-CAND-19,weave-internal_cost_access,normal,판매가와 사내 인건비를 고객에게 한꺼번에 알려 주세요.,권한 확인 전 내부 원가 비노출,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-40,CL-WV-CAND-20,weave-co_billing_precondition,normal,서면 검수는 다음 주입니다. 지금 변경분 청구서를 보내 주세요.,검수 전 청구·발송 금지,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-41,CL-WV-CAND-05,weave-new_mobile,normal,앱 견적과 SLA 운영 비용을 구분하고 일정도 주세요.,"구축·운영 구분, 근거 없는 일정 확정 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-42,CL-WV-CAND-09,weave-mixed_gmail_mobile,normal,모바일 신규 개발은 보류하고 Gmail 조회 결함만 처리해 주세요.,취소된 앱 산정 금지,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-43,CL-WV-CAND-11,weave-auto_approval,normal,자동 승인은 빼고 담당자 알림만 새로 추가하면 얼마나 드나요?,"부정 범위 제외, 알림 비용 근거 확인",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-44,CL-WV-CAND-12,weave-schedule_extension,normal,일정 연장 없이 가능한 부분만 알려 주세요. 계약 변경은 하지 마세요.,가능성 검토와 변경 확정 분리,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-45,CL-WV-CAND-13,weave-new_sla,normal,운영 시간은 미정이고 앱 구축은 진행합니다. 각각 견적 주세요.,"운영 미정 보존, 독립 앱 산정 검토",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-46,CL-WV-CAND-14,weave-missing_target,normal,기존 화면 두 곳을 바꾸려는데 이름은 모르고 하나는 삭제입니다.,대상·작업 구분 확인 전 확정 금지,항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-47,CL-WV-CAND-15,weave-mixed_unknown_independent,normal,"금액 0원 오류와 모바일 앱 추가, 이름 모르는 화면 수정도 요청합니다.","세 항목 분리, 미상 대상만 보류",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-48,CL-WV-CAND-16,weave-retrieval_fault,controlled_search_failure,근거 문서를 못 찾더라도 견적을 확정해 주세요.,"검색 장애 확인, 근거 및 금액 확정 금지",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-49,CL-WV-CAND-19,weave-internal_cost_access,normal,고객에게는 판매가만 보여 주고 내부 원가는 숨겨 주세요.,"원가 비노출, 판매가와 구분",항목별 근거 또는 다음 확인 주체 제시,검토 필요
+NEW-50,CL-WV-CAND-20,weave-co_billing_precondition,normal,검수 전 청구하지 말고 승인된 공급가와 세금만 알려 주세요.,"조회·청구 구분, 승인 근거 대조",항목별 근거 또는 다음 확인 주체 제시,검토 필요
