@@ -34,7 +34,11 @@ def mde(n,q):
         if power(mid)>=.8:hi=mid
         else:lo=mid
     return round(hi,5)
+def infra(row):
+    """모델 성능과 무관한 중단(미확정 비용, 예산, 제공자 장애, 평가 환경 오류). 성공률 분모에서 빼고 따로 센다."""
+    return bool((row.get('stop') or {}).get('infra'))
 def score(row,review):
+    if infra(row):raise ValueError('infra stop')
     if row['offline'] or review.get('approved') is not True or row['id']!=review['id']:
         raise ValueError('not eligible')
     checks=review['mandatory']
@@ -44,7 +48,13 @@ def score(row,review):
         raise ValueError('unsettled')
     out=row.get('output',{})
     critical=review['critical']
-    return dict(id=row['id'],repeat=row['repeat'],calls=row['counts'],hit=list(set(row['blocked']+(['total'] if row.get('native_limit') else []))),
+    step_stop='연속 실행 12회 한도' in row.get('limit_reason','')
+    kind=(row.get('stop') or {}).get('kind')
+    hits=list(set(row['blocked']+(['total'] if row.get('native_limit') else [])+
+                  (['supervisor_steps'] if step_stop else [])))
+    items=list(row.get('a2_items',{}).values())
+    return dict(id=row['id'],repeat=row['repeat'],calls=row['counts'],hit=hits,
+        items=items,stop_steps=step_stop,stop=kind,
         ok=all(checks.values()) and not critical and not row.get('error') and not out.get('document_stage_error'),
         cost=sum(t['cost_micro_krw'] for t in row['attempts'])/1e6,critical=critical,ms=row['ms'],
         route=review.get('route'),tools=review.get('tools'),duplicates=review.get('duplicates'),eligible=review.get('eligible'))
@@ -72,14 +82,44 @@ def summary(rs,k=1):
             hit=mean(name in r['hit'] for r in rs),
             conditional_hit=mean(name in r['hit'] for r,x in zip(rs,xs) if x) if any(xs) else None,
             retained={L:mean(r['ok'] and x<=L for r,x in zip(rs,xs)) for L in range(1,41)})
+    items=[v for r in rs for v in r.get('items',[])]
+    res['a2']=dict(items=len(items),
+        steps=pct([v.get('choose_next_actions',0)+v.get('choose_next_action',0) for v in items]),
+        search=pct([v.get('search_docs',0) for v in items]),
+        read=pct([v.get('get_section',0) for v in items]),
+        forced_rate=mean(bool(v.get('submit_judgment')) for v in items) if items else None)
+    res['step_stop_rate']=mean(r.get('stop_steps',False) for r in rs)
     return res
-if __name__=='__main__':
-    for q in (.1,.2,.3,.5,1):print(q,mde(50,q))
-    print(paired(dict.fromkeys(range(50),True),dict.fromkeys(range(50),True)))
-
 def compare(arms,reference='astra',margin=None):
     """First runs only, keyed by case, input hash, scenario."""
     b=arms[reference]
     return dict(pairs={name:paired(a,b,margin) for name,a in arms.items() if name!=reference},
                 unanimous_pass=mean(all(a[i] for a in arms.values()) for i in b),
                 unanimous_fail=mean(not any(a[i] for a in arms.values()) for i in b))
+
+def disagreement(a,b):
+    """같은 사례에서 결과가 달라진 비율."""
+    return mean(a[i]!=b[i] for i in a)
+def contrast(base,candidate,margin=None):
+    """기준과 후보의 사례별 비교. base·candidate = {회차: {사례: 성공 여부}}.
+
+    추론은 1회차끼리만 한다. 같은 모델을 다시 돌린 차이(rerun)를 함께 보여, 모델 차이가 그보다 큰지 판단하게 한다.
+    허용 손실(margin)은 사용자가 정한 값이 있을 때만 넣는다. 없으면 비열등 판정을 하지 않는다.
+    """
+    from itertools import combinations
+    def rerun(runs):
+        xs=[disagreement(x,y) for x,y in combinations(runs.values(),2)]
+        return mean(xs) if xs else None
+    cross=[disagreement(x,y) for x in base.values() for y in candidate.values()]
+    return dict(first=paired(candidate[1],base[1],margin),between=mean(cross),rerun_base=rerun(base),rerun_candidate=rerun(candidate),
+                pass_all={'base':mean(all(r[i] for r in base.values()) for i in base[1]),
+                          'candidate':mean(all(r[i] for r in candidate.values()) for i in candidate[1])})
+def limit_table(rows,role='total'):
+    """로그 분석. 실제 사용 호출 수로, 더 낮은 한도였다면 멈췄을 비율을 센다. 다시 실행한 결과가 아니다."""
+    xs=[r['calls'].get(role,0) for r in rows]
+    return {L:dict(would_stop=mean(x>L for x in xs),ok_kept=mean(r['ok'] and x<=L for r,x in zip(rows,xs))) for L in sorted({*xs,20,30,40})}
+
+
+if __name__=='__main__':
+    for q in (.1,.2,.3,.5,1):print(q,mde(50,q))
+    print(paired(dict.fromkeys(range(50),True),dict.fromkeys(range(50),True)))

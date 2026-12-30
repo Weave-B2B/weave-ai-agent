@@ -65,3 +65,33 @@ class EvidenceTests(unittest.TestCase):
             with patch.object(audit,'E',out):
                 with self.assertRaisesRegex(ValueError,'evidence hash mismatch'):
                     audit.evidence('blind.json')
+
+class MailTests(unittest.TestCase):
+    def test_mail_channels_and_separation(self):
+        import json
+        from .runner import HERE
+        cases=json.loads((HERE/'mail.json').read_text())
+        inputs={e['case_id']:e['agent1_input'] for e,_ in load()}
+        self.assertEqual(len(set(cases)&set(SAMPLE)),3)
+        for cid,(_,title,body,checks,banned,ask) in cases.items():
+            a=inputs[cid]
+            self.assertEqual((a['channel'],a['subject'],a['message_text']),('email',title,body))
+            self.assertFalse(any(h in json.dumps(a,ensure_ascii=False) for h in checks+[ask]))
+    def test_item_and_segment(self):
+        from .runner import item_counts
+        events=[dict(item_id=i,schema=k) for i,k in [('a','choose_next_actions'),('b','choose_next_actions'),('a','submit_judgment')]]
+        r=score(dict(id='x',offline=False,repeat=1,counts={'total':3},blocked=[],attempts=[],ms=20,
+                     limit_reason='연속 실행 12회 한도에 도달했습니다.',a2_items=item_counts(events)),
+                dict(id='x',critical=False,approved=True,mandatory={'draft':False}))
+        s=summary([r])
+        self.assertEqual((s['step_stop_rate'],s['roles']['total']['hit'],s['a2']['forced_rate']),(1,0,.5))
+
+class ModelPolicyTests(unittest.TestCase):
+    def test_only_decision_roles(self):
+        from .plan import arm,comparison_arms
+        plans=comparison_arms()
+        self.assertEqual(len(plans),12)
+        for role in ('agent1','agent2','agent3','search'):
+            with self.assertRaises(ValueError):arm('luna',{role:'astra'})
+        for role in ('gate','writer','supervisor'):
+            self.assertEqual([r for r,m in plans[role+'-astra'].items() if m!='luna'],[role])
