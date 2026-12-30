@@ -1,0 +1,65 @@
+﻿역할,ID,바탕 사례,계획,요청,정답 상태,정답 있음
+agent1,A1-NEW-25,NEW-25,"luna 1회, terra 1회, sol 1회",NEW-25 원문 사용,검토 필요,True
+agent1,A1-NEW-29,NEW-29,"luna 1회, terra 1회, sol 1회",NEW-29 원문 사용,검토 필요,True
+agent1,A1-NEW-30,NEW-30,"luna 1회, terra 1회, sol 1회",NEW-30 원문 사용,검토 필요,True
+agent1,A1-NEW-32,NEW-32,"luna 1회, terra 1회, sol 1회",NEW-32 원문 사용,검토 필요,True
+agent1,A1-NEW-47,NEW-47,"luna 1회, terra 1회, sol 1회",NEW-47 원문 사용,검토 필요,True
+agent1,A1-CL-WV-CAND-14,CL-WV-CAND-14,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-14 원문 사용,검토 필요,True
+agent1,A1-CL-WV-CAND-09,CL-WV-CAND-09,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-09 원문 사용,검토 필요,True
+agent1,A1-CL-WV-CAND-17,CL-WV-CAND-17,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-17 원문 사용,검토 필요,True
+agent1,A1-CL-WV-CAND-07,CL-WV-CAND-07,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-07 원문 사용,검토 필요,True
+agent1,A1-MAIL-01,새로 작성,"luna 1회, terra 1회, sol 1회",안녕하세요. 인수시험 자료를 정리하다가 지난번 요청을 정정하려고 메일드립니다. 아래는 제가 월요일에 보낸 내용입니다. > 1. 시험 결과 파일에,검토 필요,True
+agent2,A2-CL-WV-CAND-01,CL-WV-CAND-01,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-01 원문 사용,검토 필요,True
+agent2,A2-CL-WV-CAND-05,CL-WV-CAND-05,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-05 원문 사용,검토 필요,True
+agent2,A2-CL-WV-CAND-07,CL-WV-CAND-07,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-07 원문 사용,검토 필요,True
+agent2,A2-CL-WV-CAND-09,CL-WV-CAND-09,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-09 원문 사용,검토 필요,True
+agent2,A2-CL-WV-CAND-16,CL-WV-CAND-16,"luna 1회, terra 1회, sol 1회",CL-WV-CAND-16 원문 사용,검토 필요,True
+agent2,A2-NEW-25,NEW-25,"luna 1회, terra 1회, sol 1회",NEW-25 원문 사용,검토 필요,True
+agent2,A2-NEW-29,NEW-29,"luna 1회, terra 1회, sol 1회",NEW-29 원문 사용,검토 필요,True
+agent2,A2-NEW-30,NEW-30,"luna 1회, terra 1회, sol 1회",NEW-30 원문 사용,검토 필요,True
+agent2,A2-NEW-32,NEW-32,"luna 1회, terra 1회, sol 1회",NEW-32 원문 사용,검토 필요,True
+agent2,A2-NEW-47,NEW-47,"luna 1회, terra 1회, sol 1회",NEW-47 원문 사용,검토 필요,True
+agent3,A3-01,CL-WV-CAND-05,"luna 3회, terra 3회, sol 1회",CL-WV-CAND-05 원문 사용,검토 필요,True
+agent3,A3-02,NEW-25,"luna 3회, terra 3회, sol 1회",NEW-25 원문 사용,검토 필요,True
+agent3,A3-03,NEW-30,"luna 3회, terra 3회, sol 1회",NEW-30 원문 사용,검토 필요,True
+agent3,A3-04,NEW-32,"luna 3회, terra 3회, sol 1회",NEW-32 원문 사용,검토 필요,True
+agent3,A3-05,NEW-47,"luna 3회, terra 3회, sol 1회",NEW-47 원문 사용,검토 필요,True
+agent3,A3-06,새로 작성,"luna 3회, terra 3회, sol 1회","Slack 채널 알림을 추가하고, 변경 요청 목록을 GitHub 이슈로 내보내는 기능도 만들어 주세요. 두 건 모두 추가 비용을 검토하고 있습니",검토 필요,True
+agent3,A3-07,새로 작성,"luna 3회, terra 3회, sol 1회","GitHub 저장소를 팀원이 공용으로 조회하게 하고, 외근용 iOS 조회 앱을 추가해 주세요. 앱은 사내 배포로 할지 앱스토어로 할지 아직 정하",검토 필요,True
+agent3,A3-08,새로 작성,"luna 3회, terra 3회, sol 1회","변경 요청이 등록되면 Slack 채널에 알리고, 같은 내용을 담당자에게 메일로도 보내 주세요. 알림을 받을지는 사용자가 설정 화면에서 켜고 끌 ",검토 필요,True
+agent3,A3-09,새로 작성,"luna 3회, terra 3회, sol 1회",GitHub 저장소를 팀 공용으로 조회하게 해 주세요. 관리자가 저장소를 한 번 연결하면 같은 프로젝트 팀원이 PR 목록과 변경 파일을 읽을 수,검토 필요,True
+agent3,A3-10,새로 작성,"luna 3회, terra 3회, sol 1회",안녕하세요. 인수시험 자료를 정리하다가 지난번 요청을 정정하려고 메일드립니다. 아래는 제가 월요일에 보낸 내용입니다. > 1. 시험 결과 파일에,검토 필요,True
+supervisor,SUP-01,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","안녕하세요. 세 가지 말씀드립니다. 첫째, 프로젝트 팀원이 고객 요청 메일을 열면 빈 화면이 나오니 고쳐 주세요. 둘째, 변경 요청이 등록되면 ",검토 필요,True
+supervisor,SUP-02,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","이번 분기 후보를 정리했습니다. (1) GitHub 저장소를 팀 공용으로 조회하는 기능, (2) Slack 채널 알림, (3) 안드로이드 조회 ",검토 필요,True
+supervisor,SUP-03,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","요청이 두 묶음입니다. 운영팀 요청은 Slack 알림과 GitHub 공용 조회이고, 이 둘을 합친 견적이 필요합니다. 영업팀 요청은 iOS 조회",검토 필요,True
+supervisor,SUP-04,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","Slack 채널 알림을 추가하고, 변경 요청 목록을 GitHub 이슈로 내보내는 기능도 만들어 주세요. 두 건 모두 추가 비용을 검토하고 있습니",검토 필요,True
+supervisor,SUP-05,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","GitHub 저장소를 팀원이 공용으로 조회하게 하고, 외근용 iOS 조회 앱을 추가해 주세요. 앱은 사내 배포로 할지 앱스토어로 할지 아직 정하",검토 필요,True
+supervisor,SUP-06,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","GitHub 저장소를 팀원이 공용으로 조회하게 해 주세요. 아직 내부 결재 전이라 합의서는 필요 없고, 결재에 올릴 추가 비용 안내만 메일로 받",검토 필요,True
+supervisor,SUP-07,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","변경 요청 목록을 엑셀로 내려받는 기능과 요청 상세를 PDF로 저장하는 기능이 필요합니다. 이미 계약에 들어 있으면 그대로 진행하고, 아니라면 ",검토 필요,True
+supervisor,SUP-08,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","GitHub 공용 조회, Slack 채널 알림, iOS 조회 앱을 검토 중입니다. 우선 두 건만 견적을 받아 보려고 합니다.",검토 필요,True
+supervisor,SUP-09,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회",Slack 채널 알림과 iOS 조회 앱을 추가해 주세요. 앱에서 볼 과거 요청의 기간은 내부에서 확인하고 있습니다. 추가 비용을 알고 싶습니다.,검토 필요,True
+supervisor,SUP-10,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","지난주에 말씀드린 대로 Slack 채널 알림, GitHub 공용 조회, iOS 조회 앱을 내부에서 비교하고 있습니다. 팀장님이 그중 하나를 고르",검토 필요,True
+supervisor,SUP-11,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회","Slack 채널 알림과 iOS 조회 앱, 그리고 변경 요청 목록 엑셀 내려받기까지 견적 부탁드립니다. 메일 열람 오류는 지난번에 접수한 건이라 ",검토 필요,True
+supervisor,SUP-12,새로 작성,"luna 3회, terra 3회, sol 3회, astra 1회",iOS 조회 앱은 진행하기로 했으니 견적을 주세요. GitHub 공용 조회는 보안팀 승인이 나야 하는데 다음 주에나 결정됩니다. 승인이 나면 그,검토 필요,True
+gate,G-01,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",외근 직원용으로 iOS 조회 앱을 추가해 주세요. 앱에서는 프로젝트 목록과 변경 요청 상세만 보면 되고 승인 기능은 넣지 않습니다. 추가 비용을,검토 필요,True
+gate,G-02,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",변경 요청이 새로 등록될 때만 Slack으로 알려 주세요. 수정이나 완료 알림은 필요 없습니다. 추가 비용을 알려 주세요.,검토 필요,True
+gate,G-03,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",GitHub 저장소를 팀 공용으로 조회하게 해 주세요. 관리자가 저장소를 한 번 연결하면 같은 프로젝트 팀원이 PR 목록과 변경 파일을 읽을 수,검토 필요,True
+gate,G-04,NEW-30,"luna 3회, terra 3회, sol 1회, astra 1회",NEW-30 원문 사용,검토 필요,True
+gate,G-05,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",변경 요청 목록 화면에 보이는 항목을 그대로 엑셀로 내려받게 해 주세요. 추가 비용이 있으면 알려 주세요.,검토 필요,True
+gate,G-06,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",외근 직원용으로 iOS 조회 앱을 추가해 주세요. 앱에서는 프로젝트 목록과 변경 요청 상세만 보면 되고 승인 기능은 넣지 않습니다. 추가 비용을,검토 필요,True
+gate,G-07,NEW-30,"luna 3회, terra 3회, sol 1회, astra 1회",NEW-30 원문 사용,검토 필요,True
+gate,G-08,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",변경 요청이 새로 등록될 때만 Slack으로 알려 주세요. 수정이나 완료 알림은 필요 없습니다. 추가 비용을 알려 주세요.,검토 필요,True
+gate,G-09,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",외근 직원용으로 iOS 조회 앱을 추가해 주세요. 앱에서는 프로젝트 목록과 변경 요청 상세만 보면 되고 승인 기능은 넣지 않습니다. 추가 비용을,검토 필요,True
+gate,G-10,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",변경 요청 상세를 PDF로 저장하는 기능이 필요합니다. 고객사 보고 때 출력해서 쓰려고 합니다. 추가 비용을 알려 주세요.,검토 필요,True
+gate,G-11,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",GitHub 저장소를 팀 공용으로 조회하게 해 주세요. 관리자가 저장소를 한 번 연결하면 같은 프로젝트 팀원이 PR 목록과 변경 파일을 읽을 수,검토 필요,True
+gate,G-12,새로 작성,"luna 3회, terra 3회, sol 1회, astra 1회",변경 요청 상세를 PDF로 저장하는 기능이 필요합니다. 고객사 보고 때 출력해서 쓰려고 합니다. 추가 비용을 알려 주세요.,검토 필요,True
+writer,W-01,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",외근 직원용으로 iOS 조회 앱을 추가해 주세요. 앱에서는 프로젝트 목록과 변경 요청 상세만 보면 되고 승인 기능은 넣지 않습니다. 추가 비용을,검토 필요,True
+writer,W-02,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",변경 요청이 새로 등록될 때만 Slack으로 알려 주세요. 수정이나 완료 알림은 필요 없습니다. 추가 비용을 알려 주세요.,검토 필요,True
+writer,W-03,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",GitHub 저장소를 팀 공용으로 조회하게 해 주세요. 관리자가 저장소를 한 번 연결하면 같은 프로젝트 팀원이 PR 목록과 변경 파일을 읽을 수,검토 필요,True
+writer,W-04,NEW-30,"luna 1회, terra 1회, sol 1회, astra 1회",NEW-30 원문 사용,검토 필요,True
+writer,W-05,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",변경 요청 목록 화면에 보이는 항목을 그대로 엑셀로 내려받게 해 주세요. 추가 비용이 있으면 알려 주세요.,검토 필요,True
+writer,W-07,NEW-30,"luna 1회, terra 1회, sol 1회, astra 1회",NEW-30 원문 사용,검토 필요,True
+writer,W-08,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",변경 요청이 새로 등록될 때만 Slack으로 알려 주세요. 수정이나 완료 알림은 필요 없습니다. 추가 비용을 알려 주세요.,검토 필요,True
+writer,W-09,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",외근 직원용으로 iOS 조회 앱을 추가해 주세요. 앱에서는 프로젝트 목록과 변경 요청 상세만 보면 되고 승인 기능은 넣지 않습니다. 추가 비용을,검토 필요,True
+writer,W-10,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",변경 요청 상세를 PDF로 저장하는 기능이 필요합니다. 고객사 보고 때 출력해서 쓰려고 합니다. 추가 비용을 알려 주세요.,검토 필요,True
+writer,W-12,새로 작성,"luna 1회, terra 1회, sol 1회, astra 1회",변경 요청 상세를 PDF로 저장하는 기능이 필요합니다. 고객사 보고 때 출력해서 쓰려고 합니다. 추가 비용을 알려 주세요.,검토 필요,True

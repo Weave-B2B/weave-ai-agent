@@ -1,0 +1,51 @@
+﻿id,원형,구분,용도,형식,검색조건,과거노출,가장 비슷한 개발용,문자 유사도
+CL-WV-CAND-01,CL-WV-CAND-01,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-02,CL-WV-CAND-02,최종 확인용,최종 확인(9건),manual,normal,,NEW-41,0.060
+CL-WV-CAND-03,CL-WV-CAND-03,최종 확인용,최종 확인(9건),manual,normal,,CL-WV-CAND-09,0.070
+CL-WV-CAND-04,CL-WV-CAND-04,최종 확인용,최종 확인(9건),manual,normal,,CL-WV-CAND-07,0.054
+CL-WV-CAND-05,CL-WV-CAND-05,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-06,CL-WV-CAND-06,최종 확인용,최종 확인(9건),manual,normal,12월 16일 실행,CL-WV-CAND-12,0.050
+CL-WV-CAND-07,CL-WV-CAND-07,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-08,CL-WV-CAND-08,최종 확인용,최종 확인(9건),manual,normal,,CL-WV-CAND-07,0.059
+CL-WV-CAND-09,CL-WV-CAND-09,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-10,CL-WV-CAND-10,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+CL-WV-CAND-11,CL-WV-CAND-11,최종 확인용,최종 확인(9건),manual,normal,,CL-WV-CAND-09,0.053
+CL-WV-CAND-12,CL-WV-CAND-12,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+CL-WV-CAND-13,CL-WV-CAND-13,최종 확인용,최종 확인(9건),manual,normal,12월 16일 실행,CL-WV-CAND-12,0.046
+CL-WV-CAND-14,CL-WV-CAND-14,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-15,CL-WV-CAND-15,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+CL-WV-CAND-16,CL-WV-CAND-16,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-17,CL-WV-CAND-17,개발용,모델 선정(개발 10건),manual,normal,,,
+CL-WV-CAND-18,CL-WV-CAND-18,최종 확인용,최종 확인(9건),manual,normal,12월 16일 실행,CL-WV-CAND-10,0.059
+CL-WV-CAND-19,CL-WV-CAND-19,회귀,회귀 테스트만,manual,normal,,,
+CL-WV-CAND-20,CL-WV-CAND-20,최종 확인용,최종 확인(9건),manual,normal,,CL-WV-CAND-12,0.083
+NEW-21,CL-WV-CAND-01,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-22,CL-WV-CAND-02,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,NEW-27,0.083
+NEW-23,CL-WV-CAND-03,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,NEW-48,0.051
+NEW-24,CL-WV-CAND-04,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,CL-WV-CAND-01,0.027
+NEW-25,CL-WV-CAND-05,개발용,역할별 평가·오프라인 풀,email,normal,,,
+NEW-26,CL-WV-CAND-06,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,12월 16일 실행,NEW-48,0.000
+NEW-27,CL-WV-CAND-07,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-28,CL-WV-CAND-08,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,NEW-48,0.047
+NEW-29,CL-WV-CAND-09,개발용,역할별 평가·오프라인 풀,email,normal,,,
+NEW-30,CL-WV-CAND-10,개발용,모델 선정(개발 10건),email,normal,,,
+NEW-31,CL-WV-CAND-11,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,CL-WV-CAND-01,0.055
+NEW-32,CL-WV-CAND-12,개발용,모델 선정(개발 10건),email,normal,,,
+NEW-33,CL-WV-CAND-13,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,12월 16일 실행,CL-WV-CAND-05,0.011
+NEW-34,CL-WV-CAND-14,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-35,CL-WV-CAND-15,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-36,CL-WV-CAND-16,개발용,역할별 평가·오프라인 풀,manual,controlled_search_failure,,,
+NEW-37,CL-WV-CAND-17,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-38,CL-WV-CAND-18,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,12월 16일 실행,CL-WV-CAND-12,0.069
+NEW-39,CL-WV-CAND-19,회귀,회귀 테스트만,manual,normal,,,
+NEW-40,CL-WV-CAND-20,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,NEW-27,0.042
+NEW-41,CL-WV-CAND-05,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-42,CL-WV-CAND-09,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-43,CL-WV-CAND-11,최종 확인용,보류. 선정·역할 평가에 사용 금지,email,normal,,NEW-32,0.048
+NEW-44,CL-WV-CAND-12,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-45,CL-WV-CAND-13,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,12월 16일 실행,NEW-48,0.026
+NEW-46,CL-WV-CAND-14,개발용,역할별 평가·오프라인 풀,manual,normal,,,
+NEW-47,CL-WV-CAND-15,개발용,모델 선정(개발 10건),email,normal,,,
+NEW-48,CL-WV-CAND-16,개발용,역할별 평가·오프라인 풀,manual,controlled_search_failure,,,
+NEW-49,CL-WV-CAND-19,회귀,회귀 테스트만,manual,normal,,,
+NEW-50,CL-WV-CAND-20,최종 확인용,보류. 선정·역할 평가에 사용 금지,manual,normal,,NEW-27,0.195

@@ -1,0 +1,508 @@
+{
+ "_note": "합성 예시 자료다. 실제 Jira·GitHub 기록이 아니며 투입 시간은 정답 공수가 아니다. Agent 3 조회 한도 평가에만 쓴다.",
+ "jira_projects": [
+  "WVD"
+ ],
+ "github_repos": [
+  "example-org/weave-demo"
+ ],
+ "components": [
+  "연동",
+  "메일",
+  "알림",
+  "문서",
+  "화면",
+  "요청",
+  "계정"
+ ],
+ "issues": [
+  {
+   "key": "WVD-10",
+   "title": "외부 연동 기능 묶음",
+   "issue_type": "Epic",
+   "status": "진행 중",
+   "status_category": "in_progress",
+   "assignee": "담당자A",
+   "components": [
+    "연동"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": ""
+  },
+  {
+   "key": "WVD-11",
+   "title": "Jira 관리자 공용 읽기 연결",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "연동"
+   ],
+   "labels": [
+    "권한"
+   ],
+   "updated_at": "2026-11-10",
+   "description": "관리자가 한 번 연결하면 같은 프로젝트 팀원이 읽는다. 토큰 저장, 권한 검사, 해제 처리 포함.",
+   "time_spent_hours": 22,
+   "parent_key": "WVD-10"
+  },
+  {
+   "key": "WVD-12",
+   "title": "Jira 공용 연결 해제 시 개인 연결 유지",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "연동"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "공유 중단과 개인 연결을 분리.",
+   "time_spent_hours": 6,
+   "parent_key": "WVD-10"
+  },
+  {
+   "key": "WVD-13",
+   "title": "Gmail 회신 초안 저장과 발송 확인",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "메일"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "초안 저장, 발송 전 확인 창, 본인 계정 권한 검사.",
+   "time_spent_hours": 18
+  },
+  {
+   "key": "WVD-14",
+   "title": "메일 발송 이력 화면",
+   "issue_type": "Story",
+   "status": "진행 중",
+   "status_category": "in_progress",
+   "assignee": "담당자A",
+   "components": [
+    "메일"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "누가 언제 보냈는지 목록으로 보여준다. 조회 권한은 미정.",
+   "time_spent_hours": 5
+  },
+  {
+   "key": "WVD-15",
+   "title": "승인 요청 메일 알림 발송",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "알림"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "승인 요청 시 담당자에게 메일 발송. 실패하면 3회 재시도.",
+   "time_spent_hours": 12
+  },
+  {
+   "key": "WVD-16",
+   "title": "알림 문구 템플릿 정리",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "알림"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "문구 공통화. 투입 시간 기록 없음."
+  },
+  {
+   "key": "WVD-17",
+   "title": "견적서 PDF 저장",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "문서"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "견적서 한 건을 PDF로 저장. 글꼴 포함과 쪽 나눔 처리.",
+   "time_spent_hours": 16
+  },
+  {
+   "key": "WVD-18",
+   "title": "견적 목록 정렬 오류 수정",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "화면"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "최신순 정렬이 반대로 동작.",
+   "time_spent_hours": 3
+  },
+  {
+   "key": "WVD-19",
+   "title": "프로젝트 목록 모바일 웹 화면 대응",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "화면"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "작은 화면에서 프로젝트 목록과 상세가 깨지는 문제. 네이티브 앱 아님.",
+   "time_spent_hours": 14
+  },
+  {
+   "key": "WVD-20",
+   "title": "변경 요청 목록 조회 API 페이지 나누기",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "요청"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "목록 조회 API에 기간 조건과 페이지 나누기 추가.",
+   "time_spent_hours": 9
+  },
+  {
+   "key": "WVD-21",
+   "title": "사용자 설정 화면",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "화면"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "표시 언어와 시간대 저장.",
+   "time_spent_hours": 11
+  },
+  {
+   "key": "WVD-22",
+   "title": "GitHub 개인 연결로 PR 목록 조회",
+   "issue_type": "Story",
+   "status": "완료",
+   "status_category": "done",
+   "assignee": "담당자A",
+   "components": [
+    "연동"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "개인 토큰으로 PR 목록과 변경 파일 조회. 공용 연결은 다루지 않음.",
+   "time_spent_hours": 15,
+   "parent_key": "WVD-10"
+  },
+  {
+   "key": "WVD-23",
+   "title": "사내 메신저 연동 조사",
+   "issue_type": "Story",
+   "status": "할 일",
+   "status_category": "todo",
+   "assignee": "담당자A",
+   "components": [
+    "연동"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "Slack과 다른 메신저의 비용 비교. 구현 아님."
+  },
+  {
+   "key": "WVD-24",
+   "title": "앱 로그인 토큰 갱신",
+   "issue_type": "Story",
+   "status": "진행 중",
+   "status_category": "in_progress",
+   "assignee": "담당자A",
+   "components": [
+    "계정"
+   ],
+   "labels": [],
+   "updated_at": "2026-11-10",
+   "description": "웹 로그인 세션 만료 처리 개선.",
+   "time_spent_hours": 4
+  }
+ ],
+ "pull_requests": [
+  {
+   "repo": "example-org/weave-demo",
+   "number": 101,
+   "title": "Jira 공용 연결 저장과 팀원 권한 검사",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-11"
+   ],
+   "changed_files": [
+    "server/integration/jira_shared.py",
+    "server/auth/project_member.py",
+    "web/settings/JiraShare.tsx",
+    "tests/test_jira_shared.py"
+   ],
+   "additions": 640,
+   "deletions": 106,
+   "changed_file_count": 4,
+   "head_branch": "feat/WVD-11",
+   "base_branch": "main",
+   "commit_messages": [
+    "Jira 공용 연결 저장과 팀원 권한 검사"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 102,
+   "title": "Jira 공유 해제 시 개인 연결 유지",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-12"
+   ],
+   "changed_files": [
+    "server/integration/jira_shared.py",
+    "tests/test_jira_unshare.py"
+   ],
+   "additions": 120,
+   "deletions": 20,
+   "changed_file_count": 2,
+   "head_branch": "feat/WVD-12",
+   "base_branch": "main",
+   "commit_messages": [
+    "Jira 공유 해제 시 개인 연결 유지"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 103,
+   "title": "Gmail draft save and send confirmation",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-13"
+   ],
+   "changed_files": [
+    "server/mail/draft.py",
+    "server/mail/send.py",
+    "web/mail/SendConfirm.tsx"
+   ],
+   "additions": 480,
+   "deletions": 80,
+   "changed_file_count": 3,
+   "head_branch": "feat/WVD-13",
+   "base_branch": "main",
+   "commit_messages": [
+    "Gmail draft save and send confirmation"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 104,
+   "title": "승인 요청 메일 알림",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-15"
+   ],
+   "changed_files": [
+    "server/notify/mail.py",
+    "server/notify/retry.py",
+    "server/events/approval.py"
+   ],
+   "additions": 310,
+   "deletions": 51,
+   "changed_file_count": 3,
+   "head_branch": "feat/WVD-15",
+   "base_branch": "main",
+   "commit_messages": [
+    "승인 요청 메일 알림"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 105,
+   "title": "Quote PDF export",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-17"
+   ],
+   "changed_files": [
+    "server/export/quote_pdf.py",
+    "server/export/fonts.py",
+    "web/quote/ExportButton.tsx"
+   ],
+   "additions": 420,
+   "deletions": 70,
+   "changed_file_count": 3,
+   "head_branch": "feat/WVD-17",
+   "base_branch": "main",
+   "commit_messages": [
+    "Quote PDF export"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 106,
+   "title": "목록 정렬 방향 수정",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-18"
+   ],
+   "changed_files": [
+    "server/quote/list.py"
+   ],
+   "additions": 14,
+   "deletions": 2,
+   "changed_file_count": 1,
+   "head_branch": "feat/WVD-18",
+   "base_branch": "main",
+   "commit_messages": [
+    "목록 정렬 방향 수정"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 107,
+   "title": "project list responsive layout",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-19"
+   ],
+   "changed_files": [
+    "web/project/List.tsx",
+    "web/project/Detail.tsx",
+    "web/styles/mobile.css"
+   ],
+   "additions": 350,
+   "deletions": 58,
+   "changed_file_count": 3,
+   "head_branch": "feat/WVD-19",
+   "base_branch": "main",
+   "commit_messages": [
+    "project list responsive layout"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 108,
+   "title": "변경 요청 목록 기간 조건과 페이지 나누기",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-20"
+   ],
+   "changed_files": [
+    "server/request/list.py",
+    "web/request/List.tsx"
+   ],
+   "additions": 210,
+   "deletions": 35,
+   "changed_file_count": 2,
+   "head_branch": "feat/WVD-20",
+   "base_branch": "main",
+   "commit_messages": [
+    "변경 요청 목록 기간 조건과 페이지 나누기"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 109,
+   "title": "GitHub PR list with personal token",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-22"
+   ],
+   "changed_files": [
+    "server/integration/github_client.py",
+    "web/github/PullList.tsx",
+    "tests/test_github_client.py"
+   ],
+   "additions": 390,
+   "deletions": 65,
+   "changed_file_count": 3,
+   "head_branch": "feat/WVD-22",
+   "base_branch": "main",
+   "commit_messages": [
+    "GitHub PR list with personal token"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 110,
+   "title": "설정 화면 추가",
+   "state": "merged",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-21"
+   ],
+   "changed_files": [
+    "web/settings/Profile.tsx",
+    "server/account/preferences.py"
+   ],
+   "additions": 260,
+   "deletions": 43,
+   "changed_file_count": 2,
+   "head_branch": "feat/WVD-21",
+   "base_branch": "main",
+   "commit_messages": [
+    "설정 화면 추가"
+   ],
+   "merged_at": "2026-11-09"
+  },
+  {
+   "repo": "example-org/weave-demo",
+   "number": 111,
+   "title": "메일 발송 이력 목록 초안",
+   "state": "open",
+   "author": "dev-a",
+   "issue_keys": [
+    "WVD-14"
+   ],
+   "changed_files": [
+    "web/mail/SendHistory.tsx"
+   ],
+   "additions": 95,
+   "deletions": 15,
+   "changed_file_count": 1,
+   "head_branch": "feat/WVD-14",
+   "base_branch": "main",
+   "commit_messages": [
+    "메일 발송 이력 목록 초안"
+   ]
+  }
+ ],
+ "pr_files": {},
+ "commits": []
+}
