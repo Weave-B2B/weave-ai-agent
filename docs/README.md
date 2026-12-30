@@ -32,6 +32,7 @@
 | [Blind 평가](orchestration/clarifier-blind-evaluation-report-20261217.md) | `formal=False`인 잠정 진단. 사람 정답 검수·정식 채점 미완료, 고정 상류 입력 사용 조건 확인 |
 | [최종 회귀 보고서](orchestration/clarifier-final-regression-report-20261217.md) | 저장 응답·Fixture 회귀 및 백엔드 연결 검증. 신규 모델 품질 점수와 구분 |
 | [Writer 파일럿](orchestration/clarifier-writer-pilot-report-20261218.md) | 질문 문구 개선·잔여 한계와 파일럿 범위 |
+| [호출 한도·모델 선정 평가](orchestration/model-and-limit-selection-20261226.md) | 역할별 모델과 호출 한도 비교 결과. 소표본이며 배포 설정에는 반영하지 않음 |
 
 Blind 평가 보고서는 저장소 내부 코드·문서만 상대 링크로 연결합니다. 저장소 외부의 검증 산출물은 파일명만 표시하며, 개인 로컬 경로는 포함하지 않습니다.
 
