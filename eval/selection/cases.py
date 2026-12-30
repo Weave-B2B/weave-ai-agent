@@ -1,4 +1,4 @@
-from audit import W,rows,save
+from audit import W,rows,save,HERE
 import json
 # Source id, user input, mandatory additional check. All are proposals.
 new="""01|모바일 앱을 신규 제작하고 기존 분석의 옛 계약 인용 오류도 고쳐 주세요.|앱과 인용 결함 분리, 앱만 신규 산정 검토
@@ -43,7 +43,15 @@ if __name__=='__main__':
         a=out[int(n)-1]
         out.append(dict(a,id=f'NEW-{j}',mode='controlled_search_failure' if n=='16' else 'normal',request=q,required=h,optional='항목별 근거 또는 다음 확인 주체 제시'))
     assert len({a['request'] for a in out})==50
-    save('cases.csv',out)
-    with open('inputs.jsonl','w') as f:
+    mail=json.loads((HERE/'mail.json').read_text())
+    for x in out:
+        x.update(channel='manual',subject='',difficulty='기존 미분류',forbidden='',clarification='')
+        if x['id'] in mail:
+            level,title,body,checks,banned,ask=mail[x['id']]
+            x.update(channel='email',subject=title,request=body,difficulty=level,
+                     required=' / '.join(checks),forbidden=' / '.join(banned),clarification=ask)
+    assert len({x['request'] for x in out})==50
+    save(HERE/'cases.csv',out)
+    with open(HERE/'inputs.jsonl','w') as f:
         for x in out:
-            print(json.dumps({k:x[k] for k in ('id','source','mode','request')},ensure_ascii=False),file=f)
+            print(json.dumps({k:x[k] for k in ('id','source','mode','request','channel','subject')},ensure_ascii=False),file=f)

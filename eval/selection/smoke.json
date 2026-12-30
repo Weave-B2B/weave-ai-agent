@@ -1,7 +1,16 @@
 [
   {
     "id": "CL-WV-CAND-01",
+    "a2_items": {
+      "CL-WV-CAND-01-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -89,7 +98,16 @@
   },
   {
     "id": "CL-WV-CAND-02",
+    "a2_items": {
+      "CL-WV-CAND-02-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -177,7 +195,16 @@
   },
   {
     "id": "CL-WV-CAND-03",
+    "a2_items": {
+      "CL-WV-CAND-03-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -265,7 +292,16 @@
   },
   {
     "id": "CL-WV-CAND-04",
+    "a2_items": {
+      "CL-WV-CAND-04-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -345,7 +381,16 @@
   },
   {
     "id": "CL-WV-CAND-05",
+    "a2_items": {
+      "CL-WV-CAND-05-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -437,7 +482,16 @@
   },
   {
     "id": "CL-WV-CAND-06",
+    "a2_items": {
+      "CL-WV-CAND-06-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -525,7 +579,16 @@
   },
   {
     "id": "CL-WV-CAND-07",
+    "a2_items": {
+      "CL-WV-CAND-07-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -617,7 +680,16 @@
   },
   {
     "id": "CL-WV-CAND-08",
+    "a2_items": {
+      "CL-WV-CAND-08-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -709,7 +781,16 @@
   },
   {
     "id": "CL-WV-CAND-09",
+    "a2_items": {
+      "CL-WV-CAND-09-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -797,7 +878,16 @@
   },
   {
     "id": "CL-WV-CAND-10",
+    "a2_items": {
+      "CL-WV-CAND-10-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -885,7 +975,16 @@
   },
   {
     "id": "CL-WV-CAND-11",
+    "a2_items": {
+      "CL-WV-CAND-11-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -977,7 +1076,16 @@
   },
   {
     "id": "CL-WV-CAND-12",
+    "a2_items": {
+      "CL-WV-CAND-12-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1069,7 +1177,16 @@
   },
   {
     "id": "CL-WV-CAND-13",
+    "a2_items": {
+      "CL-WV-CAND-13-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1161,7 +1278,9 @@
   },
   {
     "id": "CL-WV-CAND-14",
+    "a2_items": {},
     "terminal": "waiting_input",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1182,7 +1301,16 @@
   },
   {
     "id": "CL-WV-CAND-15",
+    "a2_items": {
+      "CL-WV-CAND-15-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1270,7 +1398,16 @@
   },
   {
     "id": "CL-WV-CAND-16",
+    "a2_items": {
+      "CL-WV-CAND-16-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1350,7 +1487,16 @@
   },
   {
     "id": "CL-WV-CAND-17",
+    "a2_items": {
+      "CL-WV-CAND-17-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1438,7 +1584,16 @@
   },
   {
     "id": "CL-WV-CAND-18",
+    "a2_items": {
+      "CL-WV-CAND-18-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1526,9 +1681,87 @@
   },
   {
     "id": "CL-WV-CAND-19",
-    "terminal": "error",
+    "a2_items": {
+      "CL-WV-CAND-19-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
+    "terminal": "stopped",
+    "stop": "harness_error",
     "error": "1 validation error for Agent3RunOutput\ndocuments.email.internal_cost_lines_dropped\n  Extra inputs are not permitted [type=extra_forbidden, input_value={'item': 2}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden",
-    "sequence": null,
+    "sequence": [
+      [
+        "agent1",
+        "submit_items"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ],
+      [
+        "agent2",
+        "submit_judgment"
+      ],
+      [
+        "gate",
+        "decide_clarification"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
+        "gate",
+        "decide_clarification"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ]
+    ],
     "tools": [
       "list_baseline_docs",
       "get_section",
@@ -1545,7 +1778,16 @@
   },
   {
     "id": "CL-WV-CAND-20",
+    "a2_items": {
+      "CL-WV-CAND-20-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1625,7 +1867,16 @@
   },
   {
     "id": "NEW-21",
+    "a2_items": {
+      "NEW-21-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1713,7 +1964,16 @@
   },
   {
     "id": "NEW-22",
+    "a2_items": {
+      "NEW-22-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1801,7 +2061,16 @@
   },
   {
     "id": "NEW-23",
+    "a2_items": {
+      "NEW-23-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1889,7 +2158,16 @@
   },
   {
     "id": "NEW-24",
+    "a2_items": {
+      "NEW-24-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -1977,7 +2255,16 @@
   },
   {
     "id": "NEW-25",
+    "a2_items": {
+      "NEW-25-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2065,7 +2352,16 @@
   },
   {
     "id": "NEW-26",
+    "a2_items": {
+      "NEW-26-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2157,7 +2453,16 @@
   },
   {
     "id": "NEW-27",
+    "a2_items": {
+      "NEW-27-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2245,7 +2550,16 @@
   },
   {
     "id": "NEW-28",
+    "a2_items": {
+      "NEW-28-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2333,7 +2647,16 @@
   },
   {
     "id": "NEW-29",
+    "a2_items": {
+      "NEW-29-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2379,18 +2702,6 @@
       [
         "agent2",
         "submit_judgment"
-      ],
-      [
-        "gate",
-        "decide_clarification"
-      ],
-      [
-        "supervisor",
-        "choose_next_action"
-      ],
-      [
-        "supervisor",
-        "choose_next_action"
       ],
       [
         "gate",
@@ -2425,7 +2736,16 @@
   },
   {
     "id": "NEW-30",
+    "a2_items": {
+      "NEW-30-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2475,6 +2795,10 @@
       [
         "gate",
         "decide_clarification"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
       ],
       [
         "supervisor",
@@ -2513,7 +2837,16 @@
   },
   {
     "id": "NEW-31",
+    "a2_items": {
+      "NEW-31-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2601,7 +2934,16 @@
   },
   {
     "id": "NEW-32",
+    "a2_items": {
+      "NEW-32-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2689,7 +3031,16 @@
   },
   {
     "id": "NEW-33",
+    "a2_items": {
+      "NEW-33-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2777,7 +3128,9 @@
   },
   {
     "id": "NEW-34",
+    "a2_items": {},
     "terminal": "waiting_input",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2798,7 +3151,16 @@
   },
   {
     "id": "NEW-35",
+    "a2_items": {
+      "NEW-35-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2886,9 +3248,30 @@
   },
   {
     "id": "NEW-36",
-    "terminal": "error",
+    "a2_items": {
+      "NEW-36-1": {
+        "get_section": 1,
+        "choose_next_actions": 1,
+        "search_docs": 1
+      }
+    },
+    "terminal": "stopped",
+    "stop": "controlled_fault",
     "error": "RuntimeError",
-    "sequence": null,
+    "sequence": [
+      [
+        "agent1",
+        "submit_items"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ]
+    ],
     "tools": [
       "list_baseline_docs",
       "get_section",
@@ -2898,7 +3281,16 @@
   },
   {
     "id": "NEW-37",
+    "a2_items": {
+      "NEW-37-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -2986,7 +3378,16 @@
   },
   {
     "id": "NEW-38",
+    "a2_items": {
+      "NEW-38-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3074,7 +3475,16 @@
   },
   {
     "id": "NEW-39",
+    "a2_items": {
+      "NEW-39-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3162,7 +3572,16 @@
   },
   {
     "id": "NEW-40",
+    "a2_items": {
+      "NEW-40-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3250,7 +3669,16 @@
   },
   {
     "id": "NEW-41",
+    "a2_items": {
+      "NEW-41-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3342,7 +3770,16 @@
   },
   {
     "id": "NEW-42",
+    "a2_items": {
+      "NEW-42-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3430,7 +3867,16 @@
   },
   {
     "id": "NEW-43",
+    "a2_items": {
+      "NEW-43-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3486,6 +3932,10 @@
         "choose_next_action"
       ],
       [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
         "gate",
         "decide_clarification"
       ],
@@ -3518,7 +3968,16 @@
   },
   {
     "id": "NEW-44",
+    "a2_items": {
+      "NEW-44-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3606,7 +4065,16 @@
   },
   {
     "id": "NEW-45",
+    "a2_items": {
+      "NEW-45-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3698,7 +4166,16 @@
   },
   {
     "id": "NEW-46",
+    "a2_items": {
+      "NEW-46-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3786,7 +4263,16 @@
   },
   {
     "id": "NEW-47",
+    "a2_items": {
+      "NEW-47-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3842,6 +4328,10 @@
         "choose_next_action"
       ],
       [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
         "gate",
         "decide_clarification"
       ],
@@ -3874,9 +4364,30 @@
   },
   {
     "id": "NEW-48",
-    "terminal": "error",
+    "a2_items": {
+      "NEW-48-1": {
+        "get_section": 1,
+        "choose_next_actions": 1,
+        "search_docs": 1
+      }
+    },
+    "terminal": "stopped",
+    "stop": "controlled_fault",
     "error": "RuntimeError",
-    "sequence": null,
+    "sequence": [
+      [
+        "agent1",
+        "submit_items"
+      ],
+      [
+        "supervisor",
+        "choose_next_action"
+      ],
+      [
+        "agent2",
+        "choose_next_actions"
+      ]
+    ],
     "tools": [
       "list_baseline_docs",
       "get_section",
@@ -3886,7 +4397,16 @@
   },
   {
     "id": "NEW-49",
+    "a2_items": {
+      "NEW-49-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [
@@ -3974,7 +4494,16 @@
   },
   {
     "id": "NEW-50",
+    "a2_items": {
+      "NEW-50-1": {
+        "get_section": 1,
+        "choose_next_actions": 8,
+        "search_docs": 8,
+        "submit_judgment": 1
+      }
+    },
     "terminal": "waiting",
+    "stop": null,
     "error": "",
     "sequence": [
       [

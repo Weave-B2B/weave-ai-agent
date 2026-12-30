@@ -1,0 +1,44 @@
+{
+ "agent1": {
+  "cases": 10,
+  "input_tokens": 5672,
+  "max_input_tokens": 5905,
+  "max_body_bytes": 25256
+ },
+ "agent2": {
+  "cases": 10,
+  "input_tokens": 10425,
+  "max_input_tokens": 12214,
+  "max_body_bytes": 49664,
+  "items": 15
+ },
+ "agent3": {
+  "cases": 10,
+  "input_tokens": 8341,
+  "max_input_tokens": 8624,
+  "max_body_bytes": 33895
+ },
+ "supervisor": {
+  "cases": 12,
+  "input_tokens": 6351,
+  "max_input_tokens": 12034,
+  "max_body_bytes": 47375
+ },
+ "gate": {
+  "cases": 12,
+  "input_tokens": 19000,
+  "max_input_tokens": 19370,
+  "max_body_bytes": 80247
+ },
+ "writer": {
+  "cases": 10,
+  "input_tokens": 6280,
+  "max_input_tokens": 6408,
+  "max_body_bytes": 27628
+ },
+ "activity": {
+  "cases": 10,
+  "input_tokens": 2808,
+  "max_input_tokens": 3940
+ }
+}
